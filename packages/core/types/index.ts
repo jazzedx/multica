@@ -2,6 +2,10 @@ export type { Issue, IssueStatus, BuiltInIssueStatus, IssuePriority, IssueAssign
   IssueDuplicateOf,
   IssueBlocker,
   IssueUnread,
+  IssueRelation,
+  IssueRelationSuggestion,
+  IssueRelationTarget,
+  IssueRelationType,
 } from "./issue";
 export type {
   IssueStatusCategory,
@@ -558,3 +562,5 @@ export type {
   RuntimeDirectoryRequest,
   RuntimeDirectoryStatus,
 } from "./runtime-directory";
+
+export type { IssueRelationInput } from "./api";

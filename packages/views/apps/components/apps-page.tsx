@@ -291,6 +291,7 @@ function AppsDirectory() {
         limit={limit}
         onShowMore={() => setPage({ key: pageKey, limit: limit + PAGE_SIZE })}
         emptyText={emptyText}
+        leading={tab === "in_use" && !needle ? <WelinkBindingCard /> : undefined}
         render={(app) => (
           <DirectoryCard
             key={app.slug}
@@ -421,7 +422,6 @@ function AppsDirectory() {
             {tab === "all" && catalog.data?.partial && (
               <PartialCatalogNotice retrying={catalog.isFetching} onRetry={() => catalog.refetch()} />
             )}
-            {!needle ? <WelinkBindingCard /> : null}
             {content}
             {showPopular && (catalogPending || loaded.directory.popular.length > 0) && (
               <section className="space-y-3">
@@ -460,15 +460,19 @@ function AppGrid({
   limit,
   onShowMore,
   emptyText,
+  leading,
   render,
 }: {
   apps: DirectoryApp[];
   limit: number;
   onShowMore: () => void;
   emptyText: string;
+  /** First grid cell on the in_use tab: the WeLink binding card (VTX-410 UI
+   * unification). Rendered even when the catalog list is empty. */
+  leading?: ReactNode;
   render: (app: DirectoryApp) => ReactNode;
 }) {
-  if (apps.length === 0) {
+  if (apps.length === 0 && !leading) {
     return (
       <p className="rounded-lg border border-dashed px-4 py-6 text-center text-caption text-muted-foreground">
         {emptyText}
@@ -477,7 +481,7 @@ function AppGrid({
   }
   return (
     <>
-      <ul className={GRID_CLASS}>{apps.slice(0, limit).map(render)}</ul>
+      <ul className={GRID_CLASS}>{leading}{apps.slice(0, limit).map(render)}</ul>
       {apps.length > limit && <InfiniteScrollSentinel onVisible={onShowMore} loading={false} rootMargin="400px" />}
     </>
   );

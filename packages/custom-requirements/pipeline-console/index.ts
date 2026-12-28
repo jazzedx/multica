@@ -146,9 +146,12 @@ export {
   type InboxItemData,
 } from "./inbox-model";
 export {
+  buildNudgeComment,
   buildStuckActiveTask,
   buildStuckFollowup,
   isActiveTaskStatus,
+  MAX_NUDGE_NOTE_CHARS,
+  nudgeIdempotencyKey,
   resolveFollowupResumeStatusKey,
   validateFollowupRequest,
   withStuckFollowupTaskRun,
@@ -158,6 +161,27 @@ export {
   type FollowupValidation,
   type StuckFollowupInput,
 } from "./followup-model";
+export {
+  buildProjectTitleMap,
+  parseProjectIds,
+  resolveWorkflowBinding,
+  selectActiveWorkflowId,
+  type NativeWorkflowBinding,
+} from "./workflow-binding";
+export {
+  describeStuckGuidance,
+  INBOX_SLA_HOURS,
+  INBOX_SLA_SECONDS,
+  isInboxOverdue,
+  resolveStuckOwner,
+  resolveWaitedSeconds,
+  stuckNextStep,
+  summarizeInbox,
+  type InboxSummary,
+  type StuckGuidance,
+  type StuckOwner,
+  type StuckOwnerSource,
+} from "./inbox-summary";
 export { WorkflowView } from "./workflow-view";
 export {
   applyWorkflowStepsToMapping,

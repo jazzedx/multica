@@ -1,9 +1,9 @@
 import { ANALYSIS_GATE_SHORT_LABELS, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { chainStageOfRow, nextAnalysisGateOf } from "../../stage-chain/model";
 import {
   allKnowledgeEntries,
   isOpenQuestion,
-  nextGateForStatus,
   openQuestions,
   type DocsCatalog,
   type DocsKnowledgeEntry,
@@ -28,7 +28,7 @@ export interface GateQueueItem {
 
 export function gateQueue(requirements: readonly WorkbenchRequirement[]): GateQueueItem[] {
   return requirements.flatMap((row) => {
-    const gate = nextGateForStatus(row.statusKey);
+    const gate = nextAnalysisGateOf(chainStageOfRow(row));
     if (!gate) return [];
     return [
       {

@@ -180,6 +180,11 @@ func TestTextFlagRequests(t *testing.T) {
 					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						mu.Lock()
 						defer mu.Unlock()
+						if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/issue-relation-suggestions") {
+							w.Header().Set("Content-Type", "application/json")
+							_, _ = w.Write([]byte(`{"items":[]}`))
+							return
+						}
 						requests++
 						if r.Method != command.method || r.URL.Path != command.path {
 							t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)

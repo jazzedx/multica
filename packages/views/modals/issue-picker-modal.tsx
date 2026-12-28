@@ -59,6 +59,8 @@ interface IssuePickerModalProps {
   suggestions?: IssuePickerSuggestionGroup[];
   /** Drops issues from results and suggestions alike; excludeIds always applies. */
   isSelectable?: (issue: IssuePickerCandidate) => boolean;
+  /** Optional content rendered above the search input (e.g. a relation type picker). */
+  children?: React.ReactNode;
 }
 
 const MAX_PICKER_RESULTS = 20;
@@ -100,6 +102,7 @@ export function IssuePickerModal({
   error,
   pending = false,
   isSelectable,
+  children,
 }: IssuePickerModalProps) {
   const { t } = useT("modals");
   const { colorOf, iconOf } = useIssueStatuses(useWorkspaceId());
@@ -379,6 +382,7 @@ export function IssuePickerModal({
         value={activeValue}
         onValueChange={(v) => setActiveSelection({ query: trimmedQuery, value: v })}
       >
+        {children}
         <CommandInput
           placeholder={t(($) => $.issue_picker.search_placeholder)}
           value={query}

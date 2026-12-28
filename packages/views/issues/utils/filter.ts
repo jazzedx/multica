@@ -413,7 +413,7 @@ function issueMatchesRelations(
   return unknown ? undefined : false;
 }
 
-function issueMatchesRelation(
+export function issueMatchesRelation(
   issue: Issue,
   relation: IssueRelationFilter,
   context: IssueRelationContext,

@@ -34,7 +34,7 @@ import { AppLink, useOptionalNavigation } from "../../navigation";
 import { settingsHref } from "./settings-navigation";
 import { useT } from "../../i18n";
 
-export type AccessConnectionMode = "adaptive" | "relay" | "direct";
+export type AccessConnectionMode = "relay" | "direct";
 export type AccessDraft = { relayId: string | null; personal: boolean; connectionMode?: AccessConnectionMode };
 export const directAccess: AccessDraft = { relayId: null, personal: false, connectionMode: "direct" };
 /** "vcs" is a code host, whose members act with their own bound token. */
@@ -82,6 +82,18 @@ export function useValidateRelay(wsId: string) {
         (relay) => relay.id === relayId && relay.status === "online" && !relay.paused,
       )
     ) {
+      throw new Error(t(($) => $.relays.choose));
+    }
+  };
+}
+
+/** Checks that the workspace has at least one online relay for relay mode. */
+export function useValidateRelayMode(wsId: string) {
+  const { t } = useT("settings");
+  const query = useQuery({ ...workspaceRelayChoicesOptions(wsId), enabled: false });
+  return async () => {
+    const { data } = await query.refetch({ throwOnError: true });
+    if (!data?.relays.some((relay) => relay.status === "online" && !relay.paused)) {
       throw new Error(t(($) => $.relays.choose));
     }
   };
@@ -149,6 +161,67 @@ export function AccessSummary({
   );
 }
 
+/** The connection mode of a resource that routes direct or through the relay pool. */
+export function ConnectionModeName({ mode }: { mode?: string | null }) {
+  const { t } = useT("settings");
+  return mode === "relay" ? t(($) => $.relays.mode_relay) : t(($) => $.relays.mode_direct);
+}
+
+/** Selects direct or relay access for connections without a per-resource station picker. */
+export function ConnectionModeField({
+  wsId,
+  mode,
+  disabled,
+  relayDisabled,
+  label,
+  onChange,
+}: {
+  wsId: string;
+  mode: AccessConnectionMode;
+  disabled?: boolean;
+  relayDisabled?: boolean;
+  label?: string;
+  onChange: (mode: AccessConnectionMode) => void;
+}) {
+  const { t } = useT("settings");
+  const query = useQuery(workspaceRelayChoicesOptions(wsId));
+  const id = useId();
+  const online = (query.data?.relays ?? []).some(
+    (relay) => relay.status === "online" && !relay.paused,
+  );
+  const modeItems = [
+    { value: "relay", label: t(($) => $.relays.mode_relay), disabled: !!relayDisabled || !online },
+    { value: "direct", label: t(($) => $.relays.mode_direct) },
+  ];
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label ?? t(($) => $.relays.mode_label)}</Label>
+      <Select
+        items={modeItems}
+        value={mode}
+        disabled={disabled}
+        onValueChange={(value) => value && onChange(value as AccessConnectionMode)}
+      >
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {modeItems.map((o) => (
+            <SelectItem key={o.value} value={o.value} disabled={o.disabled}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-caption text-muted-foreground">
+        {mode === "relay"
+          ? t(($) => $.relays.mode_relay_hint)
+          : t(($) => $.relays.mode_direct_hint)}
+      </p>
+    </div>
+  );
+}
+
 export function RelayRouteField({
   wsId,
   relayId,
@@ -200,7 +273,6 @@ export function RelayRouteField({
   }
   if (mode !== undefined && onModeChange) {
     const modeItems = [
-      { value: "adaptive", label: t(($) => $.relays.mode_adaptive), disabled: !!requireRelay || !!relayDisabled },
       { value: "relay", label: t(($) => $.relays.mode_relay), disabled: !!relayDisabled },
       { value: "direct", label: t(($) => $.relays.mode_direct), disabled: !!requireRelay },
     ];
@@ -227,11 +299,9 @@ export function RelayRouteField({
           </SelectContent>
         </Select>
         <p className="text-caption text-muted-foreground">
-          {mode === "adaptive"
-            ? t(($) => $.relays.mode_adaptive_hint)
-            : mode === "relay"
-              ? t(($) => $.relays.mode_relay_hint)
-              : t(($) => $.relays.mode_direct_hint)}
+          {mode === "relay"
+            ? t(($) => $.relays.mode_relay_hint)
+            : t(($) => $.relays.mode_direct_hint)}
         </p>
       </div>
     );

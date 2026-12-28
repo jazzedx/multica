@@ -154,6 +154,8 @@ const CompanyWorkspaceMemberStatSchema = z
   .object({
     user_id: z.string().catch(""),
     user_name: z.string().catch(""),
+    email: z.string().catch(""),
+    name: z.string().catch(""),
     issues_created: z.number().catch(0),
     issues_done: z.number().catch(0),
     issues_completed: z.number().catch(0),

@@ -57,6 +57,7 @@ import {
 } from "@multica/core/issue-views/sidebar-views";
 import { issueViewTarget } from "@multica/core/issue-views/view-target";
 import { isFilteredBuiltinViewKey } from "@multica/core/issue-views/builtin-issue-views";
+import { MyWorkSegmentBar } from "./components/my-work-segment-bar";
 import {
   isIssueViewModified,
   isIssueViewUndefined,
@@ -627,18 +628,21 @@ export function IssueViewHeader({
         />
       </PageHeader>
       {activeBuiltin === "my_work" && (
-        <div
-          data-testid="my-work-scope-note"
-          className="mx-4 mt-2 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted/50 px-2 py-1.5 text-caption text-muted-foreground"
-        >
-          <span className="min-w-0 flex-1">{t(($) => $.views.my_work_scope_note)}</span>
-          <AppLink
-            href={paths.issues()}
-            className="shrink-0 font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        <>
+          <div
+            data-testid="my-work-scope-note"
+            className="mx-4 mt-2 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted/50 px-2 py-1.5 text-caption text-muted-foreground"
           >
-            {t(($) => $.views.view_all_issues)}
-          </AppLink>
-        </div>
+            <span className="min-w-0 flex-1">{t(($) => $.views.my_work_scope_note)}</span>
+            <AppLink
+              href={paths.issues()}
+              className="shrink-0 font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            >
+              {t(($) => $.views.view_all_issues)}
+            </AppLink>
+          </div>
+          <MyWorkSegmentBar controller={controller} />
+        </>
       )}
       <AnimatePresence initial={false}>
         {needsSetup && (

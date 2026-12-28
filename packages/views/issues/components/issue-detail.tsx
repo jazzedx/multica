@@ -151,6 +151,7 @@ import { SourceContextBadge } from "./source-context-viewer";
 import { AutopilotDescriptionBlock } from "./autopilot-description-block";
 import { RevisionConflictCompare } from "./revision-conflict-compare";
 import { CommentInput } from "./comment-input";
+import { latestIssueWakeupFireId, useWakeupBeam } from "@multica/core/wakeup";
 import { useCommentAnnotations } from "./use-comment-annotations";
 import { CurrentIssueRenderContextProvider } from "../current-issue-render-context";
 import { ResolvedThreadBar } from "./resolved-thread-bar";
@@ -1885,6 +1886,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   } = useIssueTimeline(id, user?.id, activeDeliverableJump?.commentId);
 
   const { data: fetchedTasks, isLoading: commentTasksLoading } = useQuery({ ...issueTasksOptions(id), enabled: !guest });
+  const wakeupBeamFireId = useMemo(() => latestIssueWakeupFireId(fetchedTasks), [fetchedTasks]);
+  const wakeupBeam = useWakeupBeam({ scope: "issue", id, fireId: wakeupBeamFireId, loaded: fetchedTasks !== undefined });
   // Keep open issue views (full page, inbox detail, docked side preview)
   // advancing when the realtime socket is unavailable; zero cost while connected.
   useIssueRealtimeFallbackPolling(wsId, id, !guest && !!issue);
@@ -3708,6 +3711,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     }
     return latest;
   }, [commentRuns, isMobile, isPeek, normalizedTimeline]);
+  const dockedThreadDraftKey = dockedAgentThread ? `reply:${id}:${dockedAgentThread.rootId}` as const : undefined;
 
   if (issueReadState.loadFailed) {
     return (
@@ -5517,10 +5521,15 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 <CommentInput
                   key={`agent-reply:${id}:${dockedAgentThread.rootId}`}
                   issueId={id}
-                  draftKey={`reply:${id}:${dockedAgentThread.rootId}`}
+                  draftKey={dockedThreadDraftKey}
                   placeholder={t(($) => $.reply.agent_placeholder)}
-                  onSubmit={(content, attachmentIds, suppressAgentIds, steerTaskIds, attachments) =>
-                    submitReply(dockedAgentThread.rootId, content, attachmentIds, suppressAgentIds, steerTaskIds, attachments)}
+                  onSubmit={(content, attachmentIds, suppressAgentIds, steerTaskIds, attachments) => {
+                    // A quoted-comment annotation targets that comment instead of the thread root.
+                    const targetId = (dockedThreadDraftKey
+                      ? useCommentDraftStore.getState().drafts[dockedThreadDraftKey]?.replyTarget?.commentId
+                      : undefined) ?? dockedAgentThread.rootId;
+                    return submitReply(targetId, content, attachmentIds, suppressAgentIds, steerTaskIds, attachments);
+                  }}
                   optimistic
                   autoFocus={!highlightCommentId}
                   prominent
@@ -5529,7 +5538,12 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                     const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
                     if (latest) scrollToTimelineBottom(latest.clientId);
                   }}
-                  onAccepted={handleOptimisticCommentAccepted}
+                  wakeupBeam={{ active: wakeupBeam.lit, onDismiss: wakeupBeam.dismiss }}
+                  focusBeam
+                  onAccepted={(commentId) => {
+                    wakeupBeam.acknowledge();
+                    handleOptimisticCommentAccepted(commentId);
+                  }}
                 />
               </div>
             ) : (
@@ -5542,6 +5556,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
                   if (latest) scrollToTimelineBottom(latest.clientId);
                 }}
+                focusBeam
                 annotationComposer={descriptionAnnotations.composer}
                 onAccepted={handleOptimisticCommentAccepted}
                 onEditAnnotation={(annotationId) => descriptionAnnotations.editAnnotation(annotationId, true)}

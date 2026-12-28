@@ -6,6 +6,7 @@ import type { WorkbenchRequirement } from "../workbench-model";
 import { COCKPIT_COPY } from "../copy";
 import { DEV_COPY } from "./copy";
 import {
+  PENDING_ANALYSIS_ITEM_LIMIT,
   createdRequirementRef,
   deliveryBucketOf,
   devGateTitle,
@@ -14,6 +15,9 @@ import {
   directInputPayload,
   groupDeliveryRequirements,
   parseDirectInputResponse,
+  pendingAnalysisDocsHref,
+  pendingAnalysisRequirements,
+  pendingAnalysisStageLabel,
   pendingDevGateFor,
   releaseRequirements,
   sourceTraceLines,
@@ -258,19 +262,25 @@ describe("dev workbench direct input and split projection", () => {
 });
 
 describe("MULT-237 linear pipeline node projection", () => {
-  it("recognises the two linear manual gates", () => {
-    expect(pendingDevGateFor(req({ statusKey: "flow_design_review", status: "方案设计确认" }))).toBe("flow_design_review");
-    expect(pendingDevGateFor(req({ statusKey: "flow_review", status: "人工审核" }))).toBe("flow_review");
+  it("recognises the two linear manual gates and leaves the other linear nodes without a legacy gate", () => {
+    expect(pendingDevGateFor(req({ statusKey: "flow_design_review", status: "方案确认" }))).toBe("flow_design_review");
+    expect(pendingDevGateFor(req({ statusKey: "flow_review", status: "人工验收" }))).toBe("flow_review");
     expect(pendingDevGateFor(req({ statusKey: "flow_design", status: "方案设计" }))).toBeNull();
-    expect(pendingDevGateFor(req({ statusKey: "flow_merge", status: "代码合并" }))).toBeNull();
-    expect(devGateTitle("flow_design_review")).toBe("方案设计确认");
-    expect(devGateTitle("flow_review")).toBe("人工审核");
+    expect(pendingDevGateFor(req({ statusKey: "flow_dev", status: "开发中" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "flow_self_review", status: "AI 代码自审" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "flow_test", status: "业务验证" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "flow_merge", status: "待合并/批量发版" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "blocked", status: "阻塞/需介入" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "backlog", status: "需求池" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "todo", status: "待办" }))).toBeNull();
+    expect(devGateTitle("flow_design_review")).toBe("方案确认");
+    expect(devGateTitle("flow_review")).toBe("人工验收");
   });
 
   it("counts flow_design and flow_design_review rows in the in_dev bucket and lists pending gates", () => {
     const rows = [
       req({ id: "MULT-236", statusKey: "flow_design", status: "方案设计" }),
-      req({ id: "MULT-237", statusKey: "flow_design_review", status: "方案设计确认" }),
+      req({ id: "MULT-237", statusKey: "flow_design_review", status: "方案确认" }),
     ];
     expect(deliveryBucketOf(rows[0]!)).toBe("in_dev");
     const overview = devOverview(rows, [], { slug: "acme" });
@@ -279,7 +289,7 @@ describe("MULT-237 linear pipeline node projection", () => {
     expect(overview.pendingGates[0]).toMatchObject({
       requirementId: "MULT-237",
       gateId: "flow_design_review",
-      gateTitle: "方案设计确认",
+      gateTitle: "方案确认",
       manualGate: true,
       identifier: "MULT-237",
       signoffHref: "/acme/cockpit/pipeline#view=inbox&issue=MULT-237&status=flow_design_review",
@@ -290,7 +300,7 @@ describe("MULT-237 linear pipeline node projection", () => {
     const row = req({
       id: "MULT-237",
       statusKey: "flow_design_review",
-      status: "方案设计确认",
+      status: "方案确认",
       pipelineOwner: { kind: "member", id: "member-1" },
     });
     const projection = devNodeProjection(row, {
@@ -299,7 +309,7 @@ describe("MULT-237 linear pipeline node projection", () => {
     });
     expect(projection).toMatchObject({
       nodeKey: "flow_design_review",
-      nodeLabel: "方案设计确认",
+      nodeLabel: "方案确认",
       ownerKind: "member",
       ownerLabel: "需求负责人",
       manualGate: true,
@@ -307,6 +317,12 @@ describe("MULT-237 linear pipeline node projection", () => {
       nextActionLabel: "去签认",
       signoffHref: "/acme/cockpit/pipeline#view=inbox&issue=MULT-237&status=flow_design_review",
       unknown: false,
+      chainStage: { key: "develop", label: "研发" },
+    });
+    expect(projection.chainStage.trace).toEqual({
+      kind: "pipeline-node",
+      key: "flow_design_review",
+      label: "方案确认",
     });
     const design = devNodeProjection(req({ statusKey: "flow_design", status: "方案设计" }), { slug: "acme" });
     expect(design).toMatchObject({
@@ -314,8 +330,36 @@ describe("MULT-237 linear pipeline node projection", () => {
       pendingConfirmation: false,
       nextActionLabel: "等待方案设计完成",
       signoffHref: null,
+      chainStage: { key: "develop", label: "研发" },
     });
     expect(design.ownerLabel).toBe("未指派");
+    const release = devNodeProjection(req({ statusKey: "flow_review", status: "人工验收" }), { slug: "acme" });
+    expect(release).toMatchObject({
+      nodeLabel: "人工验收",
+      chainStage: { key: "release", label: "发布" },
+    });
+    const blocked = devNodeProjection(req({ statusKey: "blocked", status: "阻塞/需介入" }), { slug: "acme" });
+    expect(blocked).toMatchObject({
+      nodeLabel: "阻塞/需介入",
+      chainStage: { key: "develop", label: "研发", blocked: true },
+    });
+  });
+
+  it("projects flow_test as business validation in the test stage instead of an unknown node", () => {
+    const projection = devNodeProjection(
+      req({ statusKey: "flow_test", status: "业务验证", lifecycle: "unknown", lifecycleLabel: "待识别" }),
+      { slug: "acme" },
+    );
+    expect(projection).toMatchObject({
+      nodeKey: "flow_test",
+      nodeLabel: "业务验证",
+      stageId: "test",
+      manualGate: false,
+      pendingConfirmation: false,
+      nextActionLabel: "等待业务验证",
+      signoffHref: null,
+      unknown: false,
+    });
   });
 
   it("labels an unknown status explicitly", () => {
@@ -327,5 +371,65 @@ describe("MULT-237 linear pipeline node projection", () => {
       nextActionLabel: "待识别",
       signoffHref: null,
     });
+  });
+});
+
+describe("MULT-256 pending analysis requirements", () => {
+  it("selects standard requirements still in the docs slice and keeps input order", () => {
+    const rows = [
+      req({ id: "MULT-248", statusKey: "backlog", status: "待办", lifecycle: "candidate" }),
+      req({ id: "MULT-249", statusKey: "design_spec", status: "方案设计", lifecycle: "analyzing" }),
+      req({ id: "MULT-250", statusKey: "todo", status: "待办", lifecycle: "candidate" }),
+      req({ id: "REQ-LIGHT", statusKey: "backlog", status: "待办", requirementType: "轻量" }),
+      req({ id: "REQ-ARCHIVED", statusKey: "archived", status: "已归档" }),
+      req({ id: "REQ-TERMINATED", statusKey: "cancelled", status: "已取消" }),
+      req({ id: "REQ-DEV", statusKey: "station_7", status: "开发" }),
+    ];
+    const pending = pendingAnalysisRequirements(rows, [rows[6]!]);
+    expect(pending.map((row) => row.id)).toEqual(["MULT-248", "MULT-249", "MULT-250"]);
+  });
+
+  it("excludes rows already present in the dev slice and stale dual-slice rows", () => {
+    const dual = req({
+      id: "MULT-251",
+      statusKey: "station_1",
+      status: "需求调研",
+      workbenchSlices: ["docs", "dev"],
+    });
+    const devRow = req({ id: "MULT-252", statusKey: "backlog", status: "待办" });
+    const rows = [dual, devRow];
+    expect(pendingAnalysisRequirements(rows, [devRow])).toEqual([]);
+  });
+
+  it("labels pending stages from the docs slice for candidate/analyzing, then linear node and status", () => {
+    expect(
+      pendingAnalysisStageLabel(
+        req({ statusKey: "backlog", status: "待办", lifecycle: "candidate" }),
+      ),
+    ).toBe("待分析");
+    expect(
+      pendingAnalysisStageLabel(
+        req({ statusKey: "design_spec", status: "方案设计", lifecycle: "analyzing" }),
+      ),
+    ).toBe("分析中");
+    expect(
+      pendingAnalysisStageLabel(
+        req({ statusKey: "todo", status: "待办", lifecycle: "candidate" }),
+      ),
+    ).toBe("待分析");
+    expect(
+      pendingAnalysisStageLabel(req({ statusKey: "flow_dev", status: "开发中" })),
+    ).toBe("开发中");
+    expect(
+      pendingAnalysisStageLabel(req({ id: "REQ-NOKEY", statusKey: "", status: "待分析" })),
+    ).toBe("待分析");
+  });
+
+  it("builds the docs deep link and limits visible placeholder items", () => {
+    expect(PENDING_ANALYSIS_ITEM_LIMIT).toBe(5);
+    expect(pendingAnalysisDocsHref("acme", "p1", "REQ-0241")).toBe(
+      "/acme/cockpit/docs?project=p1&req=REQ-0241",
+    );
+    expect(pendingAnalysisDocsHref("acme", "p1")).toBe("/acme/cockpit/docs?project=p1");
   });
 });

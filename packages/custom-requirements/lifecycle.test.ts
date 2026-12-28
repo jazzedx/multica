@@ -16,6 +16,7 @@ import {
   requirementOriginOf,
   requirementSlicesOf,
   requirementStages,
+  statusNeedsGateEvidence,
 } from "./lifecycle";
 import {
   normalizeDirectInput,
@@ -63,12 +64,20 @@ describe("requirement lifecycle (derived seven states)", () => {
   it("MULT-237: projects linear pipeline nodes into in_dev without gate_5 timeline evidence", () => {
     const view = requirementLifecycle({
       ...base,
-      statusKey: "station_7",
+      statusKey: "flow_dev",
       approvedGates: [],
     });
     expect(view.state).toBe("in_dev");
     expect(view.label).toBe("研发中");
-    for (const statusKey of ["flow_design", "flow_design_review", "station_7", "stage_4", "flow_review", "flow_merge"]) {
+    for (const statusKey of [
+      "flow_design",
+      "flow_design_review",
+      "flow_dev",
+      "flow_self_review",
+      "flow_test",
+      "flow_review",
+      "flow_merge",
+    ]) {
       expect(requirementLifecycle({ ...base, statusKey, approvedGates: [] }).state).toBe("in_dev");
       expect(requirementSlicesOf({
         requirementType: "标准",
@@ -78,6 +87,14 @@ describe("requirement lifecycle (derived seven states)", () => {
     expect(requirementLifecycle({ ...base, statusKey: "todo" }).state).toBe("candidate");
     expect(requirementLifecycle({ ...base, statusKey: "done" }).state).toBe("released");
     expect(requirementLifecycle({ ...base, statusKey: "cancelled" }).state).toBe("terminated");
+  });
+
+  it("projects flow_test business validation into in_dev without gate_5 timeline evidence", () => {
+    const view = requirementLifecycle({ ...base, statusKey: "flow_test", approvedGates: [] });
+    expect(view.state).toBe("in_dev");
+    expect(view.label).toBe("研发中");
+    expect(statusNeedsGateEvidence("flow_test")).toBe(false);
+    expect(requirementSlicesOf({ requirementType: "标准", lifecycle: view })).toEqual(["dev"]);
   });
 
   it("MULT-237: reports an unknown status key explicitly instead of analyzing", () => {

@@ -1852,6 +1852,53 @@ const IssueBlockerSchema = z.object({
   via: z.string(), closed: z.boolean(),
 });
 
+// Issue relations (VTX-447). Lenient: unknown relation types stay strings so a
+// newer server enum cannot blank the relations section.
+export const IssueRelationSchema = z.object({
+  id: z.string(),
+  issue_id: z.string(),
+  target: z.object({
+    id: z.string(),
+    identifier: z.string(),
+    title: z.string(),
+    status: z.string(),
+    status_category: z.string().optional(),
+  }).loose(),
+  relation_type: z.string(),
+  reason: z.string().default(""),
+  source: z.string().default("manual"),
+  created_by_type: z.string().optional().default(""),
+  created_by_id: z.string().optional().default(""),
+  created_at: z.string().optional().default(""),
+}).loose();
+
+export const ListIssueRelationsResponseSchema = z.object({
+  relations: z.array(IssueRelationSchema).default([]),
+}).loose();
+
+export const IssueRelationSuggestionSchema = z.object({
+  issue: z.object({
+    id: z.string(),
+    identifier: z.string(),
+    title: z.string(),
+    status: z.string(),
+    status_category: z.string().optional(),
+    project: z.object({ id: z.string(), name: z.string() }).optional(),
+    assignee: z.object({ type: z.string(), id: z.string(), name: z.string() }).optional(),
+    updated_at: z.string().optional().default(""),
+  }).loose(),
+  relation_type: z.string(),
+  reason: z.string().default(""),
+  high_similarity: z.boolean().optional().default(false),
+}).loose();
+
+export const IssueRelationSuggestionResponseSchema = z.object({
+  items: z.array(IssueRelationSuggestionSchema).default([]),
+  degraded: z.boolean().optional().default(false),
+}).loose();
+
+export type IssueRelationSuggestionResponse = z.infer<typeof IssueRelationSuggestionResponseSchema>;
+
 const IssueAutopilotOriginSchema = z.object({
   autopilot_id: z.string().optional(),
   autopilot_title: z.string().optional(),
@@ -2923,6 +2970,7 @@ export const TaskUsageResponseSchema = z.object({
 
 export const AgentTaskSchema = z.object({
   wakeup_id: z.string().optional().catch(undefined),
+  wakeup_system_rule: z.string().optional().catch(undefined),
   cancelled_by_comment_change: z.boolean().optional().catch(undefined),
   reassigned_to_task_id: z.string().optional().catch(undefined),
   reassigned_to_agent_id: z.string().optional().catch(undefined),
@@ -6008,7 +6056,7 @@ const AppConnectionMetadataSchema = z.object({
   granted_scopes: z.array(z.string()).optional().catch(undefined),
   site_url: z.string().optional().catch(undefined),
   relay_id: z.string().optional().catch(undefined),
-  connection_mode: z.enum(["adaptive", "relay", "direct"]).optional().catch(undefined),
+  connection_mode: z.enum(["relay", "direct"]).optional().catch(undefined),
 }).loose();
 
 export const AppConnectionSchema = z.object({

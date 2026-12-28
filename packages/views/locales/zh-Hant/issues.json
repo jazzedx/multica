@@ -320,7 +320,9 @@
     "field_labels": "標籤",
     "field_description": "描述",
     "unassigned": "未分配",
-    "close": "關閉"
+    "close": "關閉",
+    "field_activity": "動態",
+    "activity_empty": "暫無動態"
   },
   "dependencies": {
     "marker": "等待 {{identifiers}}",
@@ -1309,7 +1311,8 @@
       "tooltip_client": "用戶端：{{client}}",
       "tooltip_view_log": "檢視對應 MCP 日誌"
     },
-    "sidebar_title": "評論"
+    "sidebar_title": "評論",
+    "wakeup_beam_dismiss": "關閉喚醒流光"
   },
   "reply": {
     "recipients_changed": "回覆目標已變更。請重新確認收件者後再傳送。",
@@ -2399,7 +2402,7 @@
       "confirm_before_advance": "完成後等待人工確認",
       "confirm_before_advance_hint": "智慧體完成本環節後保持目前狀態，由人確認後再進入下一環節。",
       "skippable": "可跳過此環節",
-      "skippable_hint": "確認上一環節時，可以直接跳過本環節進入再下一環節。"
+      "skippable_hint": "在上一環節時，可以直接跳過本環節進入再下一環節。"
     },
     "columns": {
       "new_status": "新建狀態…",
@@ -2512,8 +2515,22 @@
       "empty_title": "還沒有儲存的檢視",
       "empty_description": "在任務列表裡調好篩選和顯示方式，然後另存為檢視。"
     },
-    "my_work_scope_note": "只顯示分配給你，或分配給你擁有的 AI 代理的任務。",
-    "view_all_issues": "查看全部任務"
+    "my_work_scope_note": "顯示分配給你、分配給你擁有的智慧體，或由你發起的任務；\"執行中\"、\"已訂閱\"和收件匣\"待我處理\"仍是獨立入口。",
+    "view_all_issues": "查看全部任務",
+    "my_work_segment_all": "全部與我有關",
+    "my_work_segment_assigned": "我負責的",
+    "my_work_segment_created": "我發起的",
+    "my_work_segment_my_agents": "我的智慧體",
+    "my_work_segment_subscribed": "我訂閱的",
+    "my_work_more": "更多",
+    "my_work_rel_assigned": "我負責的",
+    "my_work_rel_created": "我發起的",
+    "my_work_rel_my_agents": "我的智慧體",
+    "my_work_relation_aria": "與我的關係：{{relations}}",
+    "my_work_updated_aria": "最近更新於 {{time}}",
+    "my_work_empty_segment_title": "這個分段下沒有任務",
+    "my_work_empty_segment_description": "目前篩選下沒有「{{segment}}」的任務；「全部與我有關」下還有 {{count}} 個。",
+    "my_work_empty_show_all": "查看全部與我有關"
   },
   "app_calls": {
     "section_title": "應用",
@@ -2655,7 +2672,23 @@
     "add_blocker_hint": "它們結束後，本任務才開工",
     "add_blocking_hint": "本任務結束後，它們才開工",
     "mark_duplicate_hint": "本任務會被取消",
-    "blocking_picker_hint": "選擇一個要等本任務結束才能開工的任務。"
+    "blocking_picker_hint": "選擇一個要等本任務結束才能開工的任務。",
+    "add_related": "新增關聯任務",
+    "add_related_hint": "關聯一個既有任務",
+    "related_tasks": "關聯任務",
+    "related_reason": "關聯原因：{{reason}}",
+    "related_source_suggestion": "來源：建立任務時由智慧提示建立",
+    "related_source_manual": "來源：使用者手動新增",
+    "remove_related": "取消與 {{identifier}} 的關聯",
+    "add_related_picker_title": "新增關聯任務",
+    "add_related_picker_description": "選擇一個要與此任務關聯的任務。",
+    "related_type_label": "關聯類型",
+    "related_types": {
+      "duplicate": "可能重複",
+      "related": "相關任務",
+      "parent": "父子任務",
+      "dependency": "前置相依"
+    }
   },
   "waiting": {
     "remove": "移除 {{identifier}}",

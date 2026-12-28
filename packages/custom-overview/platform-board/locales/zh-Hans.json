@@ -12,7 +12,7 @@
   "empty_description": "当前公司和工作区范围下没有可展示的工作区。",
   "partial_note": "读取失败的项目显示为「无法获取」，不会显示为 0。",
   "you_are_in": "你所在",
-  "owner_tag": "所有者：{{name}}",
+  "unnamed_workspace": "未命名工作区",
   "controls": {
     "company_label": "公司",
     "company_all": "全部公司",
@@ -45,10 +45,17 @@
     "run_success_rate": "运行成功率",
     "runs_count": "{{n}} 次运行",
     "cost": "费用估算",
+    "cost_help": "按费率表估算。智能体 CLI 自报费用的占比极低（Claude Code、DeepSeek 等不自报），估算值几乎全部来自费率表，与服务商账单可能有差异。",
+    "cost_per_million": "每百万非缓存 Token {{cost}}",
     "attention": "需要关注",
     "blocked_tasks": "{{n}} 个任务阻塞",
     "attention_detail": "失败运行 {{failed}} · 有风险项目 {{risk}}",
-    "blocked_tasks_unit": "个任务阻塞"
+    "blocked_tasks_unit": "个任务阻塞",
+    "attention_source": {
+      "blocked": "阻塞任务",
+      "failedRuns": "失败运行",
+      "atRisk": "有风险项目"
+    }
   },
   "trend": {
     "title": "趋势",
@@ -188,14 +195,18 @@
   },
   "models": {
     "title": "模型与成本",
-    "highlight": "{{models}} 个模型 · {{tokens}} Token · 费用估算 {{cost}}",
+    "highlight": "{{models}} 个模型 · {{tokens}} Token（非缓存）· 费用估算 {{cost}}",
     "kpi": {
       "tokens": "Token 消耗",
       "cost": "费用估算",
-      "cost_help": "服务商上报费用 + 费率表估算；{{runs}} 次运行未上报，不计入。",
+      "cost_help": "按费率表估算；智能体 CLI 自报费用的占比极低，估算值几乎全部来自费率表，与服务商账单可能有差异。",
       "models": "模型 / 服务商",
-      "uncosted": "未上报费用",
-      "uncosted_help": "未上报部分不计入估算，实际账单以服务商为准。"
+      "cache_hit_rate": "缓存命中率",
+      "cache_hit_rate_help": "缓存读 ÷ 总 Token（输入+输出+缓存读+缓存写），反映 prompt caching 的复用效率。",
+      "tokens_help": "输入 + 输出，不含缓存读与缓存写；缓存读见下方构成图与缓存命中率。",
+      "tokens_sub": "输入 + 输出",
+      "unit_cost": "单位成本",
+      "unit_cost_help": "费用估算 ÷ 非缓存 Token（输入+输出）。分母不含缓存读，避免被高缓存命中率稀释。"
     },
     "by_model": "模型构成 · 按 Token 占比",
     "other_models": "其他 {{n}} 个模型",
@@ -236,7 +247,11 @@
       "tokens": "Token",
       "cost": "费用",
       "other": "其他 {{n}} 个模型",
-      "share": "占比"
+      "share": "占比",
+      "non_cache": "非缓存",
+      "cache": "缓存",
+      "expand": "展开 {{model}} 明细",
+      "collapse": "收起 {{model}} 明细"
     },
     "usage_title": "工作区用量明细 · {{workspace}}",
     "usage_trend": "每日 Token 消耗",
@@ -261,18 +276,34 @@
     "highlight": "{{commits}} 次提交 · 智能体提交占比 {{share}} · +{{additions}} / −{{deletions}}",
     "kpi": {
       "commits": "提交次数",
+      "commits_sub": "{{n}} 个仓库 · 已缓存",
       "share": "智能体提交占比",
+      "share_sub": "口径与代码流水线看板一致",
       "share_help": "Multica 智能体产生的提交（确认 + 推断的推送证据）÷ 周期内全部提交；口径与代码流水线看板的「Multica 智能体提交占比」一致。",
-      "additions": "新增行数",
-      "deletions": "删除行数",
-      "repositories": "代码仓数量"
+      "active": "有提交工作区",
+      "active_sub": "其余无提交或仓库未缓存",
+      "lines": "代码行数 ±",
+      "lines_sub": "含生成文件 · 未过滤 · {{share}} 来自 {{workspace}}",
+      "lines_sub_plain": "含生成文件 · 未过滤",
+      "lines_help": "行数来自已缓存的仓库提交记录，含生成文件、未做过滤；未缓存的仓库不计入。"
     },
     "by_workspace": "按工作区 · Multica 智能体提交占比",
     "legend_agent": "Multica 智能体提交",
     "legend_non_agent": "其他（人工 / 外部 AI）",
-    "other": "其他 {{n}} 个工作区",
+    "table": {
+      "workspace": "工作区",
+      "share": "智能体提交占比",
+      "commits": "提交",
+      "repos": "仓库",
+      "lines": "± 行（未过滤生成文件）",
+      "subtitle": "工作区明细 · 仅列有提交的工作区"
+    },
+    "unclassified_help": "提交未带归属标记",
+    "other": "其他 {{n}} 个工作区 · 无提交或仓库未缓存（0 次提交）",
+    "expand_all": "展开全部",
+    "collapse": "收起",
     "commits_count": "{{n}} 次",
-    "note": "行数来自已缓存的仓库提交记录，未缓存的仓库不计入；智能体提交占比口径与代码流水线看板一致。",
+    "note": "行数来自已缓存的仓库提交记录，含生成文件、未做过滤；未缓存的仓库不计入。有提交但未带归属标记的工作区占比显示「—」，不显示为 0 或「无法获取」；读取失败才显示「无法获取」。",
     "repo_count": "{{n}} 个仓库"
   },
   "as_of": "数据截至 {{time}} · 切日时区 {{timezone}}",
@@ -284,7 +315,7 @@
       "members": "成员总数",
       "active": "活跃成员"
     },
-    "by_workspace": "按工作区 · 点行看成员明细",
+    "by_workspace": "按工作区 · 点行看成员明细（页面末尾）",
     "table": {
       "workspace": "工作区",
       "member": "成员",
@@ -302,13 +333,27 @@
       "additions": "新增行数",
       "deletions": "删除行数",
       "repositories": "参与仓库",
-      "models": "使用模型"
+      "models": "使用模型",
+      "created_done": "新建 / 完成",
+      "completion_short": "完成率",
+      "runs_short": "运行（成功）",
+      "expand": "展开"
     },
     "success_short": "成功 {{pct}}%",
     "unattributed": "未归属",
     "nameless": "未命名成员",
     "empty": "本周期内没有成员活动。",
     "note": "成员数据合并同一周期内的任务、贡献分、评论、运行、用量与代码数据；读取失败的项显示「无法获取」。",
-    "other": "其他 {{n}} 个工作区"
+    "other": "其他 {{n}} 个工作区",
+    "only_active": "仅显示有活动成员",
+    "active_summary": "{{workspace}} · {{active}} 名有活动 / {{total}} 名成员",
+    "folded_rest": "其余 {{n}} 名成员本周期零活动（含 test 等服务账号，默认折叠）",
+    "expand_all": "展开全部 {{n}} 个",
+    "collapse": "收起",
+    "expand_row": "展开次级指标",
+    "collapse_row": "收起次级指标",
+    "line_delta": "±行",
+    "line_delta_note": "未过滤生成文件",
+    "models_more": "+{{n}}"
   }
 }

@@ -14,6 +14,7 @@ type ModalType =
   | "issue-add-child"
   | "issue-add-blocker"
   | "issue-add-blocking"
+  | "issue-add-relation"
   | "project-add-issue"
   | "project-rename"
   | "issue-rename"

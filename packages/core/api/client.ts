@@ -53,7 +53,7 @@ import {
 } from "../service-account/schema";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
-import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema, PinProjectIssueResponseSchema, MoveProjectIssueResponseSchema } from "./schemas";
+import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema, PinProjectIssueResponseSchema, MoveProjectIssueResponseSchema, ListIssueRelationsResponseSchema, IssueRelationSuggestionResponseSchema } from "./schemas";
 import { archivedInboxQuery, type ArchivedInboxFilters } from "../inbox/filters";
 import type { ArchivedInboxPage, ArchivedInboxFacets, InboxBatchAction, InboxBatchResult } from "../types/inbox";
 import { parseQoderConnection, parseQoderCatalog, type QoderInput } from "../runtimes/qoder-schema";
@@ -392,6 +392,7 @@ import { createRequestId, createSafeId } from "../utils";
 import { getCurrentSlug, getCurrentWsId } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
 import { DashboardUsageByProjectListSchema, type DashboardUsageByProject } from "./dashboard-usage-by-project";
+import { DashboardUsageByPersonListSchema, type DashboardUsageByPerson } from "./dashboard-usage-by-person";
 import {
   parseExperienceFeedbackComments,
   parseExperienceFeedbackDetail,
@@ -2499,6 +2500,8 @@ export class ApiClient {
     parent_issue_id?: string | null;
     feedback_ref?: string;
     attachment_ids?: string[];
+    link_issue_id?: string;
+    relation_type?: "duplicate" | "related" | "parent" | "dependency";
   }): Promise<{ task_id: string }> {
     return this.fetch("/api/issues/quick-create", {
       method: "POST",
@@ -4104,6 +4107,15 @@ export class ApiClient {
       params,
       DashboardUsageByProjectListSchema,
       "GET /api/dashboard/usage/by-project",
+    );
+  }
+
+  async getDashboardUsageByPerson(params: DashboardRequestParams): Promise<DashboardUsageByPerson[]> {
+    return this.fetchDashboardRows(
+      "/api/dashboard/usage/by-person",
+      params,
+      DashboardUsageByPersonListSchema,
+      "GET /api/dashboard/usage/by-person",
     );
   }
 
@@ -6373,6 +6385,57 @@ export class ApiClient {
       `/api/workspaces/${workspaceId}/experience-feedback${suffix}`,
     );
     return parseExperienceFeedbackList(raw);
+  }
+
+  async listIssueRelations(issueId: string, workspaceSlug?: string) {
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/relations`, {
+      headers: workspaceHeader(workspaceSlug),
+    });
+    const parsed = parseWithFallback(raw, ListIssueRelationsResponseSchema, { relations: [] }, {
+      endpoint: "GET /api/issues/:id/relations",
+    });
+    return parsed.relations as import("../types/issue").IssueRelation[];
+  }
+
+  async createIssueRelation(
+    issueId: string,
+    data: { target_issue_id: string; relation_type: string; reason?: string },
+    workspaceSlug?: string,
+  ) {
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/relations`, {
+      method: "POST",
+      headers: workspaceHeader(workspaceSlug),
+      body: JSON.stringify(data),
+    });
+    return raw as { relation: import("../types/issue").IssueRelation };
+  }
+
+  async deleteIssueRelation(issueId: string, relationId: string, workspaceSlug?: string) {
+    await this.fetch<unknown>(`/api/issues/${issueId}/relations/${relationId}`, {
+      method: "DELETE",
+      headers: workspaceHeader(workspaceSlug),
+    });
+  }
+
+  async suggestIssueRelations(
+    workspaceId: string,
+    data: {
+      title?: string;
+      description?: string;
+      attachment_ids?: string[];
+      project_id?: string | null;
+      parent_issue_id?: string | null;
+      exclude_issue_id?: string | null;
+    },
+    signal?: AbortSignal,
+  ) {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/issue-relation-suggestions`,
+      { method: "POST", body: JSON.stringify(data), ...(signal ? { signal } : {}) },
+    );
+    return parseWithFallback(raw, IssueRelationSuggestionResponseSchema, { items: [], degraded: false }, {
+      endpoint: "POST /api/workspaces/:id/issue-relation-suggestions",
+    });
   }
 
   async similarExperienceFeedback(workspaceId: string, title: string, scene: string) {

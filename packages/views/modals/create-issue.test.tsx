@@ -86,6 +86,8 @@ const mockToastError = vi.hoisted(() => vi.fn());
 // `api.uploadFile(file, ctx, signal)` (MUL-5181 L2). Tests drive uploads by
 // mocking that call; it resolves a plain server Attachment row.
 const mockApiUploadFile = vi.hoisted(() => vi.fn());
+const mockSuggestIssueRelations = vi.hoisted(() => vi.fn());
+const mockCreateComment = vi.hoisted(() => vi.fn());
 
 const sourceContextPanelData = () => ({
   anchor_comment_id: "comment-source",
@@ -387,6 +389,8 @@ vi.mock("@multica/core/api", async () => {
       listProjects: mockListProjects,
       setIssueProperty: mockSetIssueProperty,
       uploadFile: mockApiUploadFile,
+      suggestIssueRelations: mockSuggestIssueRelations,
+      createComment: mockCreateComment,
     },
     ApiError,
     parseWithFallback,
@@ -2846,5 +2850,62 @@ describe("CreateIssueModal", () => {
       expect(toastView.getByText("Issue created")).toBeInTheDocument();
       expect(toastView.queryByRole("button", { name: "Move to Todo & start" })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("Manual create relation suggestions (VTX-447)", () => {
+  const suggestion = {
+    issue: {
+      id: "rel-target-1",
+      identifier: "TES-77",
+      title: "登录后页面空白",
+      status: "in_progress",
+      project: { id: "proj-1", name: "登录项目" },
+      assignee: { type: "member", id: "u-1", name: "张三" },
+      updated_at: "2026-12-24T16:20:00Z",
+    },
+    relation_type: "duplicate",
+    reason: "标题语义一致，均提到登录后页面空白",
+    high_similarity: true,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSuggestIssueRelations.mockResolvedValue({ items: [suggestion], degraded: false });
+    mockCreateIssue.mockResolvedValue({ id: "new-1", identifier: "TES-78" } as unknown as Issue);
+    mockCreateComment.mockResolvedValue({} as never);
+  });
+
+  it("submits the linked suggestion as a relation with the create", async () => {
+    const user = userEvent.setup();
+    mockDraftStore.draft.manual.title = "登录跳转白屏";
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    await user.click(await screen.findByRole("button", { name: "Link to existing task" }));
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledWith(expect.objectContaining({
+      title: "登录跳转白屏",
+      relations: [{
+        issue_id: "rel-target-1",
+        relation_type: "duplicate",
+        reason: "标题语义一致，均提到登录后页面空白",
+        source: "suggestion",
+      }],
+    })));
+  });
+
+  it("appends the draft as a comment instead of creating when the user picks append", async () => {
+    const user = userEvent.setup();
+    mockDraftStore.draft.manual.title = "登录跳转白屏";
+    mockDraftStore.draft.manual.description = "复现步骤：登录后页面空白";
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    await user.click(await screen.findByRole("button", { name: "Append to existing task" }));
+    await waitFor(() => expect(mockCreateComment).toHaveBeenCalledWith(
+      "rel-target-1",
+      expect.stringContaining("登录跳转白屏"),
+      undefined,
+      undefined,
+      undefined,
+    ));
+    expect(mockCreateIssue).not.toHaveBeenCalled();
   });
 });

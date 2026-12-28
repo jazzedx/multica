@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@multica/core/api/errors";
 import { createChatStore, registerChatStore, useChatStore, useRecentContextStore } from "@multica/core/chat";
 import { chatSessionsOptions } from "@multica/core/chat/queries";
+import { chatKeys } from "@multica/core/chat/queries";
 import { issueDetailOptions } from "@multica/core/issues/queries";
 import { getCurrentWsId, setCurrentWorkspace } from "@multica/core/platform";
 import { defaultQueryRetry } from "@multica/core/query-client";
@@ -28,12 +29,17 @@ registerChatStore(
   }),
 );
 
-const context = vi.hoisted(() => ({ getIssue: vi.fn(), getProject: vi.fn(), pathname: "/ws-1/docs" }));
+const context = vi.hoisted(() => ({
+  getIssue: vi.fn(),
+  getProject: vi.fn(),
+  listChatSessionWakeups: vi.fn(),
+  pathname: "/ws-1/docs",
+}));
 // Leave unrelated requests pending while exercising the real context queries.
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/api")>()),
   api: new Proxy({}, {
-    get: (_, key) => key === "getIssue" || key === "getProject" ? context[key] : () => new Promise(() => {}),
+    get: (_, key) => key === "getIssue" || key === "getProject" || key === "listChatSessionWakeups" ? context[key] : () => new Promise(() => {}),
   }),
 }));
 vi.mock("@multica/core/auth", () => ({
@@ -74,6 +80,8 @@ type ChatInputProps = {
   hidden?: boolean;
   contextItems?: { id: string; label: string }[];
   pageContext?: { id: string };
+  wakeupBeam?: { active: boolean; onDismiss: () => void };
+  onSendAccepted?: () => void;
 };
 const chatInputProps = vi.hoisted(() => ({ last: null as ChatInputProps | null }));
 vi.mock("./chat-input", () => ({
@@ -93,6 +101,7 @@ vi.mock("./agent-access-revoked-banner", () => ({ AgentAccessRevokedBanner: () =
 vi.mock("./runtime-required-banner", () => ({ RuntimeRequiredBanner: () => null }));
 
 import { ChatWindow } from "./chat-window";
+import { useWakeupBeamStore } from "@multica/core/wakeup";
 
 // With no session open the session picker's visible label is also "New chat";
 // an open session keeps the header button the only control with that name.
@@ -120,7 +129,7 @@ function renderWindow(extra?: ReactNode) {
     </QueryClientProvider>
   );
   const view = render(tree(extra));
-  return { ...view, rerenderWith: (children?: ReactNode) => view.rerender(tree(children)) };
+  return { ...view, qc, rerenderWith: (children?: ReactNode) => view.rerender(tree(children)) };
 }
 
 // Stands in for an issue page observing the same detail query as the chat.
@@ -341,5 +350,105 @@ describe("ChatWindow minimize and close", () => {
     fireEvent.click(screen.getByRole("button", { name: enChat.window.minimize_tooltip }));
 
     expect(chatInputProps.last?.hidden).toBe(true);
+  });
+});
+
+describe("ChatWindow wakeup beam", () => {
+  const wakeup = {
+    id: "wakeup-1",
+    chat_session_id: session.id,
+    agent_id: "agent-1",
+    title: "Check",
+    instruction: "Check",
+    kind: "at",
+    interval_seconds: null,
+    fire_at: null,
+    next_eval_at: "2026-12-26T00:00:00Z",
+    expires_at: "2026-12-27T00:00:00Z",
+    status: "fired",
+    end_reason: null,
+    ended_at: null,
+    check_count: 0,
+    last_check_note: null,
+    last_checked_at: null,
+    last_task_id: "task-1",
+    last_fired_at: "2026-12-26T01:00:00Z",
+    last_error: null,
+    source_message_id: null,
+    source_task_id: null,
+    created_at: "2026-12-26T00:00:00Z",
+    updated_at: "2026-12-26T00:00:00Z",
+  };
+
+  beforeEach(() => {
+    useWakeupBeamStore.setState({ acked: {} });
+    context.listChatSessionWakeups.mockReset();
+  });
+
+  afterEach(() => {
+    useWakeupBeamStore.setState({ acked: {} });
+    context.listChatSessionWakeups.mockReset();
+  });
+
+  it("lights the chat input after a chat wakeup fires", async () => {
+    context.listChatSessionWakeups.mockResolvedValue([wakeup]);
+    useWakeupBeamStore.setState({ acked: { "chat:session-1": { fireId: "", at: 1 } } });
+
+    renderWindow();
+
+    await waitFor(() => expect(chatInputProps.last?.wakeupBeam?.active).toBe(true));
+    expect(typeof chatInputProps.last?.onSendAccepted).toBe("function");
+  });
+
+  it("keeps the chat input dark when the wakeup was already acknowledged", async () => {
+    context.listChatSessionWakeups.mockResolvedValue([wakeup]);
+    useWakeupBeamStore.setState({ acked: { "chat:session-1": { fireId: "task-1", at: 1 } } });
+
+    renderWindow();
+
+    await waitFor(() => expect(context.listChatSessionWakeups).toHaveBeenCalled());
+    expect(chatInputProps.last?.wakeupBeam?.active).toBe(false);
+  });
+
+  it("keeps the chat input dark while no wakeup has fired", async () => {
+    context.listChatSessionWakeups.mockResolvedValue([{ ...wakeup, last_fired_at: null, last_task_id: null }]);
+    useWakeupBeamStore.setState({ acked: { "chat:session-1": { fireId: "", at: 1 } } });
+
+    renderWindow();
+
+    await waitFor(() => expect(context.listChatSessionWakeups).toHaveBeenCalled());
+    expect(chatInputProps.last?.wakeupBeam?.active).toBe(false);
+  });
+
+  it("stays dark on first visit when the wakeups load asynchronously with a historical fire", async () => {
+    // No local record: the baseline must wait for the query and adopt the
+    // historical fire id instead of treating the pre-load null as empty.
+    context.listChatSessionWakeups.mockResolvedValue([wakeup]);
+
+    renderWindow();
+
+    await waitFor(() => expect(context.listChatSessionWakeups).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(useWakeupBeamStore.getState().acked["chat:session-1"]?.fireId).toBe("task-1"),
+    );
+    expect(chatInputProps.last?.wakeupBeam?.active).toBe(false);
+  });
+
+  it("lights up when a wakeup fires after the session first loads with none", async () => {
+    context.listChatSessionWakeups.mockResolvedValue([{ ...wakeup, last_fired_at: null, last_task_id: null }]);
+
+    const { qc } = renderWindow();
+
+    await waitFor(() =>
+      expect(useWakeupBeamStore.getState().acked["chat:session-1"]?.fireId).toBe(""),
+    );
+    expect(chatInputProps.last?.wakeupBeam?.active).toBe(false);
+
+    context.listChatSessionWakeups.mockResolvedValue([wakeup]);
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: chatKeys.wakeups(session.id) });
+    });
+
+    await waitFor(() => expect(chatInputProps.last?.wakeupBeam?.active).toBe(true));
   });
 });

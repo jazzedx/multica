@@ -320,7 +320,9 @@
     "field_labels": "Метки",
     "field_description": "Описание",
     "unassigned": "Не назначен",
-    "close": "Закрыть"
+    "close": "Закрыть",
+    "field_activity": "Активность",
+    "activity_empty": "Пока нет активности"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
@@ -1395,7 +1397,8 @@
       "tooltip_client": "Клиент: {{client}}",
       "tooltip_view_log": "Открыть журнал MCP"
     },
-    "sidebar_title": "Комментарий"
+    "sidebar_title": "Комментарий",
+    "wakeup_beam_dismiss": "Закрыть подсветку пробуждения"
   },
   "reply": {
     "recipients_changed": "Адресат ответа изменился. Проверьте получателей перед повторной отправкой.",
@@ -2650,7 +2653,7 @@
       "confirm_before_advance": "Ждать подтверждения перед переходом",
       "confirm_before_advance_hint": "Агент оставляет задачу на этом статусе после завершения этапа; человек подтверждает переход к следующему.",
       "skippable": "Разрешить пропуск этапа",
-      "skippable_hint": "При подтверждении предыдущего этапа человек может сразу перейти к следующему."
+      "skippable_hint": "С предыдущего этапа человек может сразу перейти к следующему."
     },
     "columns": {
       "new_status": "Новый статус…",
@@ -2769,8 +2772,22 @@
     "add_filter": "Добавить фильтр",
     "save_view": "Сохранить представление",
     "setup_hint": "Условий пока нет, поэтому в представлении показаны все задачи",
-    "my_work_scope_note": "Показаны только задачи, назначенные вам или принадлежащим вам агентам.",
-    "view_all_issues": "Все задачи"
+    "my_work_scope_note": "Показывает задачи, назначенные вам, назначенные вашим агентам или созданные вами; \"Выполняется\", \"Подписки\" и \"Ждут моего решения\" во \"Входящих\" остаются отдельными разделами.",
+    "view_all_issues": "Все задачи",
+    "my_work_segment_all": "Всё, что меня касается",
+    "my_work_segment_assigned": "Назначено мне",
+    "my_work_segment_created": "Создано мной",
+    "my_work_segment_my_agents": "Мои агенты",
+    "my_work_segment_subscribed": "Подписки",
+    "my_work_more": "Ещё",
+    "my_work_rel_assigned": "Назначено мне",
+    "my_work_rel_created": "Создано мной",
+    "my_work_rel_my_agents": "Мои агенты",
+    "my_work_relation_aria": "Связь с вами: {{relations}}",
+    "my_work_updated_aria": "Обновлено {{time}}",
+    "my_work_empty_segment_title": "В этом сегменте нет задач",
+    "my_work_empty_segment_description": "При текущих фильтрах задач «{{segment}}» нет; в «Всё, что меня касается» осталось {{count}}.",
+    "my_work_empty_show_all": "Показать всё, что меня касается"
   },
   "relation_filter_error": {
     "hint": "Задачи с фильтрами «За которыми я слежу» или «Работа моих агентов» нельзя показать, пока не загрузятся ваши подписки и агенты.",
@@ -2943,7 +2960,23 @@
     "add_blocker_hint": "Эта задача начнётся после её завершения",
     "add_blocking_hint": "Она начнётся после завершения этой задачи",
     "mark_duplicate_hint": "Отменяет эту задачу",
-    "blocking_picker_hint": "Выберите задачу, которая не может начаться, пока не завершится эта."
+    "blocking_picker_hint": "Выберите задачу, которая не может начаться, пока не завершится эта.",
+    "add_related": "Добавить связанную задачу",
+    "add_related_hint": "Связать существующую задачу",
+    "related_tasks": "Связанные задачи",
+    "related_reason": "Причина: {{reason}}",
+    "related_source_suggestion": "Источник: добавлено из подсказок при создании",
+    "related_source_manual": "Источник: добавлено вручную",
+    "remove_related": "Убрать связь с {{identifier}}",
+    "add_related_picker_title": "Добавить связанную задачу",
+    "add_related_picker_description": "Выберите задачу, которую нужно связать с этой.",
+    "related_type_label": "Тип связи",
+    "related_types": {
+      "duplicate": "Возможный дубликат",
+      "related": "Связанная задача",
+      "parent": "Родительская/дочерняя",
+      "dependency": "Предварительное условие"
+    }
   },
   "waiting": {
     "remove": "Удалить {{identifier}}",

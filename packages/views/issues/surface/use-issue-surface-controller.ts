@@ -135,6 +135,10 @@ export interface IssueSurfaceController {
    * Board and compound Swimlane cells. */
   groupBranches?: IssueGroupBranches;
   activeFilters: Omit<IssueFilters, "statusFilters">;
+  /** Who "me" is for the relation filter, plus the viewer's agents and
+   *  subscriptions when the active relation needs them. Rows use it to explain
+   *  which relation put them in My work. */
+  relationContext: IssueRelationContext | undefined;
   /** Any filter that `clearFilters()` would reset is on. Lets an empty surface
    *  say "your filters hid everything" instead of "there is nothing here". */
   hasActiveFilters: boolean;
@@ -1105,6 +1109,7 @@ export function useIssueSurfaceController({
     viewMode: effectiveViewMode,
     allowGantt: allowedModes.has("gantt") && !!projectId,
     ...surfaceData,
+    relationContext,
     isLoading: data.isLoading || workingDependency.pending || unreadDependency.pending,
     workingAgents,
     hasActiveFilters,

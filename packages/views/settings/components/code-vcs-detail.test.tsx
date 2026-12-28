@@ -270,14 +270,13 @@ describe("VCSConnectionDetail", () => {
   it("keeps an HTTP instance direct and disables relay modes", async () => {
     mockUpdateRouting.mockResolvedValue(undefined);
     const user = userEvent.setup();
-    renderDetail({ instance_url: "http://git.acme.dev:3300", relay_id: null, connection_mode: "adaptive" });
+    renderDetail({ instance_url: "http://git.acme.dev:3300", relay_id: null, connection_mode: "relay" });
 
     expect(screen.getByText(/connects directly without a relay station/)).toBeInTheDocument();
     const mode = screen.getByRole("combobox");
     expect(mode).toHaveTextContent("Direct");
 
     await user.click(mode);
-    expect(await screen.findByRole("option", { name: "Adaptive" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("option", { name: "Relay" })).toHaveAttribute("aria-disabled", "true");
     await user.keyboard("{Escape}");
 

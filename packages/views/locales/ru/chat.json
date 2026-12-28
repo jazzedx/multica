@@ -99,7 +99,8 @@
     "change_project_context": "Изменить контекст проекта",
     "remove_project_context": "Удалить контекст проекта",
     "no_projects": "Пока нет проектов",
-    "project_context_unsupported": "Описание проекта не применится — демону этого агента нужно обновление"
+    "project_context_unsupported": "Описание проекта не применится — демону этого агента нужно обновление",
+    "wakeup_beam_dismiss": "Закрыть подсветку пробуждения"
   },
   "queue": {
     "title_one": "{{count}} сообщение в очереди",

@@ -143,6 +143,15 @@ export function dashboardUsageByProjectOptions(wsId: string, days: number, day: 
   });
 }
 
+export function dashboardUsageByPersonOptions(wsId: string, days: number, projectId: string | null, day: UsageDay) {
+  const tz = day.calendar.timeZone;
+  return queryOptions({
+    queryKey: usageKeys.dashboard(wsId, "usage-by-person", days, projectId, tz, day.today),
+    queryFn: () => api.getDashboardUsageByPerson({ days, project_id: projectId ?? undefined, tz }),
+    enabled: !!wsId,
+  });
+}
+
 export function usageProjectListOptions(wsId: string) {
   return queryOptions({
     queryKey: usageKeys.projects(wsId),

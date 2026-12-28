@@ -320,7 +320,9 @@
     "field_labels": "Labels",
     "field_description": "Description",
     "unassigned": "Unassigned",
-    "close": "Close"
+    "close": "Close",
+    "field_activity": "Activity",
+    "activity_empty": "No activity yet"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
@@ -1338,7 +1340,8 @@
       "tooltip_client": "Client: {{client}}",
       "tooltip_view_log": "View MCP log"
     },
-    "sidebar_title": "Comment"
+    "sidebar_title": "Comment",
+    "wakeup_beam_dismiss": "Dismiss wakeup highlight"
   },
   "reply": {
     "recipients_changed": "Reply target changed. Review the recipients before sending again.",
@@ -2483,7 +2486,7 @@
       "confirm_before_advance": "Wait for confirmation before advancing",
       "confirm_before_advance_hint": "The agent stops after this stage and leaves the issue here; a person confirms moving on to the next stage.",
       "skippable": "Allow skipping this stage",
-      "skippable_hint": "When confirming the stage before it, a person can jump straight past this stage."
+      "skippable_hint": "From the stage before it, a person can jump straight past this stage."
     },
     "columns": {
       "new_status": "New status...",
@@ -2598,8 +2601,22 @@
       "empty_title": "No saved views yet",
       "empty_description": "Set up filters and display options in an issue list, then save them as a view."
     },
-    "my_work_scope_note": "Shows only issues assigned to you or to agents you own.",
-    "view_all_issues": "View all issues"
+    "my_work_scope_note": "Shows issues assigned to you, assigned to agents you own, or created by you; \"Running\", \"Subscribed\", and the inbox's \"Needs my attention\" remain separate entry points.",
+    "view_all_issues": "View all issues",
+    "my_work_segment_all": "All related to me",
+    "my_work_segment_assigned": "Assigned to me",
+    "my_work_segment_created": "Created by me",
+    "my_work_segment_my_agents": "My agents",
+    "my_work_segment_subscribed": "Subscribed",
+    "my_work_more": "More",
+    "my_work_rel_assigned": "Assigned to me",
+    "my_work_rel_created": "Created by me",
+    "my_work_rel_my_agents": "My agents",
+    "my_work_relation_aria": "Related to you: {{relations}}",
+    "my_work_updated_aria": "Updated {{time}}",
+    "my_work_empty_segment_title": "No issues in this segment",
+    "my_work_empty_segment_description": "No \"{{segment}}\" issues under the current filters; \"All related to me\" still has {{count}}.",
+    "my_work_empty_show_all": "View all related to me"
   },
   "app_calls": {
     "section_title": "Apps",
@@ -2749,7 +2766,23 @@
     "add_blocker_hint": "This task starts after it ends",
     "add_blocking_hint": "It starts after this task ends",
     "mark_duplicate_hint": "Cancels this task",
-    "blocking_picker_hint": "Select a task that can't start until this one ends."
+    "blocking_picker_hint": "Select a task that can't start until this one ends.",
+    "add_related": "Add related task",
+    "add_related_hint": "Link an existing task",
+    "related_tasks": "Related tasks",
+    "related_reason": "Reason: {{reason}}",
+    "related_source_suggestion": "Source: added from create-issue suggestions",
+    "related_source_manual": "Source: added manually",
+    "remove_related": "Remove relation to {{identifier}}",
+    "add_related_picker_title": "Add related task",
+    "add_related_picker_description": "Choose a task to relate to this one.",
+    "related_type_label": "Relation type",
+    "related_types": {
+      "duplicate": "Possibly duplicate",
+      "related": "Related task",
+      "parent": "Parent/child",
+      "dependency": "Prerequisite"
+    }
   },
   "waiting": {
     "remove": "Remove {{identifier}}",

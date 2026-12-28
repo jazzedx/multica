@@ -228,7 +228,7 @@ describe("builtinSidebarRequest", () => {
       filters: { statuses: ["backlog", "todo", "in_progress", "merged"], include_sub_issues: true },
       sort: { field: "updated_at", direction: "desc" },
     });
-    expect(filters("my_work")).toEqual({ relations: ["assigned", "my_agents"], include_sub_issues: true });
+    expect(filters("my_work")).toEqual({ relations: ["assigned", "my_agents", "created"], include_sub_issues: true });
     expect(filters("subscribed")).toEqual({ relations: ["subscribed"], include_sub_issues: true });
     expect(filters("working", ["i2", "i1"])).toEqual({ working_issue_ids: ["i1", "i2"], include_sub_issues: true });
     expect(filters("working")).toEqual({ working_issue_ids: [], include_sub_issues: true });

@@ -32,7 +32,8 @@ import {
 } from "./components/chat-message-list";
 import { ChatInput } from "./components/chat-input";
 import { ChatQueue } from "./components/chat-queue";
-import { ChatWakeupStrip, useChatWakeups } from "./components/chat-wakeups";
+import { ChatWakeupStrip, useChatWakeupsState } from "./components/chat-wakeups";
+import { latestChatWakeupFireId, useWakeupBeam } from "@multica/core/wakeup";
 import { ChatThreadList } from "./components/chat-thread-list";
 import { ChatSessionHeader } from "./components/chat-session-header";
 import { ChatSessionUsage } from "./components/chat-session-usage";
@@ -115,7 +116,9 @@ function PersonalChatPage() {
   useQuickActionsPendingTimeout(c.activeSessionId ?? null, quickActionsPending);
   // Toast when an accepted refresh later fails in the daemon (async half).
   useQuickActionsFailureToast(c.activeSessionId ?? null);
-  const wakeups = useChatWakeups(c.activeSessionId);
+  const { wakeups, loaded: wakeupsLoaded } = useChatWakeupsState(c.activeSessionId);
+  const wakeupFireId = useMemo(() => latestChatWakeupFireId(wakeups), [wakeups]);
+  const wakeupBeam = useWakeupBeam({ scope: "chat", id: c.activeSessionId ?? "", fireId: wakeupFireId, loaded: wakeupsLoaded });
   const regenerateQuickActions = useRegenerateChatQuickActions();
   const annotations = useChatAnnotations({
     sessionId: c.activeSessionId,
@@ -566,6 +569,8 @@ function PersonalChatPage() {
         isProjectUpdating={c.isProjectUpdating}
         focusRequest={c.focusInputRequest}
         annotations={annotations}
+        wakeupBeam={{ active: wakeupBeam.lit, onDismiss: wakeupBeam.dismiss }}
+        onSendAccepted={wakeupBeam.acknowledge}
       />
     </div>
   );

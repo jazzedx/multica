@@ -71,6 +71,36 @@ export function workspaceCompany(row: Pick<CompanyUsageWorkspace, "owner_email">
   return companyOfEmail(row.owner_email);
 }
 
+/** 工作区显示名：name 优先，其次 slug；都为空返回 ""，由组件换成「未命名工作区」。 */
+export function workspaceName(
+  row: Pick<CompanyUsageWorkspace, "name" | "slug">,
+): string {
+  return row.name.trim() || row.slug.trim();
+}
+
+/** 所有者显示名：owner_name 优先，其次 owner_email 的 @ 前缀；都无返回 ""。 */
+export function ownerDisplayName(
+  row: Pick<CompanyUsageWorkspace, "owner_name" | "owner_email">,
+): string {
+  const name = row.owner_name.trim();
+  if (name) return name;
+  const email = row.owner_email.trim();
+  const at = email.indexOf("@");
+  return at > 0 ? email.slice(0, at) : "";
+}
+
+/** hover 内容：名称 · [公司全名 · ]所有者名；空段过滤。 */
+export function workspaceTitle(
+  name: string,
+  owner: string,
+  companyFullName: string | null,
+): string {
+  return [name, companyFullName ?? "", owner]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function workspaceMatchesCompany(
   row: Pick<CompanyUsageWorkspace, "owner_email">,
   company: CompanyFilter,
@@ -230,6 +260,56 @@ export function changeOf(current: number | null | undefined, previous: number | 
   return current - previous;
 }
 
+export type AttentionSource = "blocked" | "failedRuns" | "atRisk";
+
+export interface AttentionSummary {
+  value: number;
+  source: AttentionSource;
+  previous: number | null;
+}
+
+/** Non-negative finite metric, or 0 for missing / unreadable input. */
+function attentionValue(value: number | null | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return 0;
+  return value;
+}
+
+function attentionPrevious(value: number | null | undefined): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  return value;
+}
+
+/**
+ * The "needs attention" KPI: the largest of blocked tasks, failed runs and
+ * at-risk projects. Ties keep the first in fixed order
+ * blocked → failedRuns → atRisk; previous follows the winning source.
+ */
+export function attentionSummary(input: {
+  blocked: number | null | undefined;
+  runsFailed: number | null | undefined;
+  atRisk: number | null | undefined;
+  previousBlocked?: number | null;
+  previousRunsFailed?: number | null;
+  previousAtRisk?: number | null;
+}): AttentionSummary {
+  let value = attentionValue(input.blocked);
+  let source: AttentionSource = "blocked";
+  let previous = attentionPrevious(input.previousBlocked);
+  const failedRuns = attentionValue(input.runsFailed);
+  if (failedRuns > value) {
+    value = failedRuns;
+    source = "failedRuns";
+    previous = attentionPrevious(input.previousRunsFailed);
+  }
+  const atRisk = attentionValue(input.atRisk);
+  if (atRisk > value) {
+    value = atRisk;
+    source = "atRisk";
+    previous = attentionPrevious(input.previousAtRisk);
+  }
+  return { value, source, previous };
+}
+
 /** Difference of two rates in percentage points. */
 export function rateChangeOf(
   current: number | null | undefined,
@@ -239,37 +319,101 @@ export function rateChangeOf(
   return (current - previous) * 100;
 }
 
+export interface ModelFamily {
+  family: string;
+  /** The routing prefix including its trailing slash, or "" when unrouted. */
+  route: string;
+}
+
+/** Splits "wei-s/claude-opus-5-5" into route "wei-s/" and family "claude-opus-5-5". */
+export function parseModelFamily(model: string): ModelFamily {
+  const slash = model.indexOf("/");
+  if (slash <= 0 || slash === model.length - 1) return { family: model, route: "" };
+  return { family: model.slice(slash + 1), route: model.slice(0, slash + 1) };
+}
+
 export interface ModelShareRow {
   key: string;
   provider: string;
   model: string;
+  routes: string[];
   tokens: number;
   share: number;
 }
 
-/** Provider/model rows sorted by token share, largest first. */
-export function modelShares(models: readonly CompanyUsageModel[]): ModelShareRow[] {
+interface AggregatedModelRow {
+  key: string;
+  provider: string;
+  model: string;
+  routes: string[];
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  tokens: number;
+  share: number;
+  cost: number;
+}
+
+/** Folds routed and direct rows of the same provider + model family into one row. */
+function aggregateModelFamilies(models: readonly CompanyUsageModel[]): AggregatedModelRow[] {
   const total = models.reduce((sum, model) => sum + modelTotalTokens(model), 0);
-  return models
-    .map((model) => {
-      const tokens = modelTotalTokens(model);
-      return {
-        key: `${model.provider}\u0000${model.model}`,
+  const rows = new Map<string, AggregatedModelRow>();
+  for (const model of models) {
+    const { family, route } = parseModelFamily(model.model);
+    const key = `${model.provider}\u0000${family}`;
+    let row = rows.get(key);
+    if (!row) {
+      row = {
+        key,
         provider: model.provider,
-        model: model.model,
-        tokens,
-        share: total > 0 ? tokens / total : 0,
+        model: family,
+        routes: [],
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        tokens: 0,
+        share: 0,
+        cost: 0,
       };
-    })
+      rows.set(key, row);
+    }
+    row.input += model.input_tokens;
+    row.output += model.output_tokens;
+    row.cacheRead += model.cache_read_tokens;
+    row.cacheWrite += model.cache_write_tokens;
+    row.tokens += modelTotalTokens(model);
+    row.cost += modelCost(model);
+    if (route && !row.routes.includes(route)) row.routes.push(route);
+  }
+  return [...rows.values()]
+    .map((row) => ({
+      ...row,
+      routes: [...row.routes].sort(),
+      share: total > 0 ? row.tokens / total : 0,
+    }))
     .sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
 }
 
-/** Distinct models and providers in a usage list. */
+/** Provider/model-family rows sorted by token share, largest first. */
+export function modelShares(models: readonly CompanyUsageModel[]): ModelShareRow[] {
+  return aggregateModelFamilies(models).map((row) => ({
+    key: row.key,
+    provider: row.provider,
+    model: row.model,
+    routes: row.routes,
+    tokens: row.tokens,
+    share: row.share,
+  }));
+}
+
+/** Distinct model families and providers in a usage list. */
 export function modelCounts(models: readonly CompanyUsageModel[]): { models: number; providers: number } {
   const modelKeys = new Set<string>();
   const providers = new Set<string>();
   for (const model of models) {
-    modelKeys.add(`${model.provider}\u0000${model.model}`);
+    modelKeys.add(`${model.provider}\u0000${parseModelFamily(model.model).family}`);
     if (model.provider) providers.add(model.provider);
   }
   return { models: modelKeys.size, providers: providers.size };
@@ -464,11 +608,47 @@ export function tokenComposition(models: readonly CompanyUsageModel[]): TokenCom
   return sum;
 }
 
-/** One provider/model line of the model detail table. */
+/** Non-cached tokens: input + output (excludes both cache directions). */
+export function nonCacheTokens(composition: TokenComposition): number {
+  return composition.input + composition.output;
+}
+
+/** cache_read ÷ all four token kinds (0..1); null when the total is zero. */
+export function cacheHitRatePercent(composition: TokenComposition): number | null {
+  if (composition.total <= 0) return null;
+  return composition.cacheRead / composition.total;
+}
+
+/**
+ * Estimated cost per million non-cached tokens (USD). The denominator is
+ * input + output so the figure is not diluted by cache reads (94.7% of the
+ * instance's tokens). Null when either side is missing or the token count is
+ * zero.
+ */
+export function costPerMillionNonCache(cost: number | null, composition: TokenComposition | null): number | null {
+  if (cost === null || composition === null) return null;
+  const tokens = nonCacheTokens(composition);
+  if (tokens <= 0) return null;
+  return (cost / tokens) * 1_000_000;
+}
+
+/** One-decimal percent: 0.947 → "94.7%". */
+export function formatPercent1(ratio: number): string {
+  return `${(ratio * 100).toFixed(1)}%`;
+}
+
+/** USD with thousands separators: ≥$100 whole dollars, below that two decimals. */
+export function formatUsdGrouped(n: number): string {
+  if (n >= 100) return `$${Math.round(n).toLocaleString("en-US")}`;
+  return `$${n.toFixed(2)}`;
+}
+
+/** One provider/model-family line of the model detail table. */
 export interface ModelDetailRow {
   key: string;
   provider: string;
   model: string;
+  routes: string[];
   input: number;
   output: number;
   cacheRead: number;
@@ -478,26 +658,21 @@ export interface ModelDetailRow {
   cost: number;
 }
 
-/** Per-model rows with the four token kinds, share and cost, largest first. */
+/** Per-model-family rows with the four token kinds, share and cost, largest first. */
 export function modelDetailRows(models: readonly CompanyUsageModel[]): ModelDetailRow[] {
-  const total = models.reduce((sum, model) => sum + modelTotalTokens(model), 0);
-  return models
-    .map((model) => {
-      const tokens = modelTotalTokens(model);
-      return {
-        key: `${model.provider}\u0000${model.model}`,
-        provider: model.provider,
-        model: model.model,
-        input: model.input_tokens,
-        output: model.output_tokens,
-        cacheRead: model.cache_read_tokens,
-        cacheWrite: model.cache_write_tokens,
-        tokens,
-        share: total > 0 ? tokens / total : 0,
-        cost: modelCost(model),
-      };
-    })
-    .sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
+  return aggregateModelFamilies(models).map((row) => ({
+    key: row.key,
+    provider: row.provider,
+    model: row.model,
+    routes: row.routes,
+    input: row.input,
+    output: row.output,
+    cacheRead: row.cacheRead,
+    cacheWrite: row.cacheWrite,
+    tokens: row.tokens,
+    share: row.share,
+    cost: row.cost,
+  }));
 }
 
 /** One member's row in the member detail table. */
@@ -569,6 +744,104 @@ export function memberDetailRows(
     );
   });
   return list;
+}
+
+/** 万制紧凑行数：9,999 / 1万 / 29.6万 / 1.2亿。负值保留负号。 */
+export function formatLineCount(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  if (abs < 10_000) return value.toLocaleString("en-US");
+  if (abs < 100_000_000) return `${trimLineDecimal(value / 10_000)}万`;
+  return `${trimLineDecimal(value / 100_000_000)}亿`;
+}
+
+function trimLineDecimal(value: number): string {
+  const fixed = value.toFixed(1).replace(/\.0$/, "");
+  const [whole, fraction] = fixed.split(".");
+  const grouped = Number(whole).toLocaleString("en-US");
+  return fraction === undefined ? grouped : `${grouped}.${fraction}`;
+}
+
+export type CodeRowState = "unreadable" | "zero" | "unclassified" | "classified";
+
+/** 代码量明细排序：按工作区提交数降序，空值视为 -1，同值按名称。 */
+export function sortCodeWorkspaceRows<
+  T extends Pick<CompanyUsageWorkspace, "name" | "code">,
+>(rows: readonly T[]): T[] {
+  return [...rows].sort(
+    (a, b) =>
+      (b.code.commits ?? -1) - (a.code.commits ?? -1) || a.name.localeCompare(b.name),
+  );
+}
+
+/** 行状态：提交数为空 = 读取失败；0 = 零提交已缓存；>0 时按归属是否为空区分。 */
+export function codeRowState(
+  row: Pick<CompanyUsageWorkspace, "code" | "origin">,
+): CodeRowState {
+  const commits = row.code.commits;
+  if (commits === null) return "unreadable";
+  if (commits <= 0) return "zero";
+  if (row.origin === null || row.origin.total <= 0) return "unclassified";
+  return "classified";
+}
+
+/** 行数文本：空值返回「—」，有值带符号并用万/亿紧凑制。 */
+export function codeLinesText(
+  additions: number | null,
+  deletions: number | null,
+): { additions: string; deletions: string } {
+  return {
+    additions: additions === null ? "—" : `+${formatLineCount(additions)}`,
+    deletions: deletions === null ? "—" : `−${formatLineCount(deletions)}`,
+  };
+}
+
+/** 行数贡献最大的工作区及占比（按新增行数），用于第四格副行。 */
+export function topLineWorkspace(
+  rows: readonly Pick<CompanyUsageWorkspace, "name" | "slug" | "code">[],
+): { name: string; share: number } | null {
+  let total = 0;
+  let best: { name: string; value: number } | null = null;
+  for (const row of rows) {
+    const value = row.code.additions;
+    if (value === null || value <= 0) continue;
+    total += value;
+    if (best === null || value > best.value) {
+      best = { name: row.name.trim() || row.slug.trim(), value };
+    }
+  }
+  if (best === null || total <= 0 || best.name === "") return null;
+  return { name: best.name, share: Math.round((best.value / total) * 100) };
+}
+
+/** 成员是否在周期内有活动（任务 / 运行 / 评论 / Token / 提交任一 > 0）。 */
+export function isActiveMemberRow(row: MemberDetailRow): boolean {
+  const stat = row.stat;
+  const taskActive =
+    stat !== null && (stat.issues_created > 0 || stat.issues_done > 0 || stat.issues_completed > 0);
+  const interactActive = stat !== null && (stat.runs > 0 || stat.comments > 0);
+  return taskActive || interactActive || row.tokens > 0 || (row.code?.commits ?? 0) > 0;
+}
+
+/** 成员是否非人工账号：账号类型为 service/test，或成员名册可读但该用户不在名册内。 */
+export function isNonHumanMemberRow(row: MemberDetailRow, statsAvailable: boolean): boolean {
+  const kind = row.stat ? (row.stat as { kind?: unknown }).kind : undefined;
+  if (typeof kind === "string" && (kind === "service" || kind === "test")) return true;
+  return statsAvailable && row.userId !== "" && row.stat === null;
+}
+
+/** 按默认展示规则把成员明细行分为默认展示与底部聚合两组，保持原排序。 */
+export function splitMemberDetailRows(
+  rows: readonly MemberDetailRow[],
+  statsAvailable: boolean,
+): { active: MemberDetailRow[]; folded: MemberDetailRow[] } {
+  const active: MemberDetailRow[] = [];
+  const folded: MemberDetailRow[] = [];
+  for (const row of rows) {
+    if (isNonHumanMemberRow(row, statsAvailable) || !isActiveMemberRow(row)) folded.push(row);
+    else active.push(row);
+  }
+  return { active, folded };
 }
 
 /** One day of a workspace's token usage on the report's date axis. */

@@ -23,12 +23,17 @@ import {
   buildSplitArtifactFeatures,
   flattenSplitArtifactFeatures,
   mergeSplitArtifactStory,
+  splitArtifactActiveStories,
   splitArtifactCanAccept,
   splitArtifactDecisions,
   splitArtifactPrecheck,
+  splitArtifactPrdSource,
   splitArtifactStoriesFromDraft,
   splitArtifactStoriesFromSuggestions,
   splitArtifactDraftChildren,
+  splitArtifactStoryAcceptance,
+  splitArtifactStoryStatus,
+  splitArtifactVersion,
   type SplitArtifactStory,
 } from "./docs-split-artifact-model";
 import type { DocsCatalog } from "./model";
@@ -163,6 +168,15 @@ export function DocsSplitArtifactPanel({
     [stories],
   );
   const flatStories = useMemo(() => flattenSplitArtifactFeatures(features), [features]);
+  const activeStories = useMemo(() => splitArtifactActiveStories(flatStories), [flatStories]);
+  const version = useMemo(
+    () => splitArtifactVersion(comments, requirement.id),
+    [comments, requirement.id],
+  );
+  const prdSource = useMemo(
+    () => splitArtifactPrdSource(catalog, requirement.id),
+    [catalog, requirement.id],
+  );
   const precheck = useMemo(
     () => splitArtifactPrecheck(flatStories, sourceOptions),
     [flatStories, sourceOptions],
@@ -254,7 +268,7 @@ export function DocsSplitArtifactPanel({
   };
 
   const createChildren = async () => {
-    if (busy || !confirmed || flatStories.length === 0) return;
+    if (busy || !confirmed || activeStories.length === 0) return;
     setBusy("create");
     setError(null);
     setNotice(null);
@@ -318,12 +332,17 @@ export function DocsSplitArtifactPanel({
           {copy.title(requirement.title)}
         </p>
         <div className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
-          <span data-split-artifact-version>{copy.versionLabel}</span>
+          {version !== null ? (
+            <span data-split-artifact-version>{`v${version}`}</span>
+          ) : null}
           <Badge variant={confirmed ? "secondary" : "outline"} data-split-artifact-status>
             {statusLabel}
           </Badge>
+          {prdSource ? (
+            <span data-split-artifact-source>{copy.prdSourceLabel(prdSource.revision)}</span>
+          ) : null}
           <span data-split-artifact-summary>
-            {copy.summary(features.length, flatStories.length)}
+            {copy.summary(features.length, activeStories.length)}
           </span>
         </div>
       </header>
@@ -427,13 +446,18 @@ export function DocsSplitArtifactPanel({
                   {feature.title || copy.ungroupedFeature}
                 </span>
                 <span className="text-caption text-muted-foreground">
-                  {copy.featureStories(feature.stories.length)}
+                  {copy.featureStories(
+                    feature.stories.filter((story) => !story.mergedInto?.trim()).length,
+                  )}
                 </span>
               </div>
               {collapsed ? null : (
                 <ul className="grid gap-1">
                   {feature.stories.map((story) => {
                     const selected = story.id === selectedStoryId;
+                    const status = splitArtifactStoryStatus(story, decisions);
+                    const acceptance = splitArtifactStoryAcceptance(story);
+                    const merged = status === "merged";
                     return (
                       <li key={story.id} data-split-story={story.id}>
                         <button
@@ -446,14 +470,29 @@ export function DocsSplitArtifactPanel({
                           onClick={() => setSelectedStoryId(story.id)}
                           className={`flex w-full min-w-0 items-start gap-1.5 rounded-md border px-2 py-1 text-left ${focusRing()} ${
                             selected ? "border-primary bg-primary/5" : "border-transparent hover:bg-muted/40"
-                          }`}
+                          } ${merged ? "opacity-60" : ""}`}
                         >
                           <Badge variant="outline" className="shrink-0 font-mono">
                             {story.id}
                           </Badge>
-                          <span className="min-w-0 flex-1 break-words text-caption text-foreground">
-                            {story.title}
+                          <span className="grid min-w-0 flex-1 gap-0.5">
+                            <span className="break-words text-caption text-foreground">
+                              {story.title}
+                            </span>
+                            <span
+                              data-split-story-acceptance
+                              className="break-words text-caption text-muted-foreground"
+                            >
+                              {copy.acceptanceLine(acceptance ?? copy.acceptanceMissing)}
+                            </span>
                           </span>
+                          <Badge
+                            variant="outline"
+                            data-split-story-status={status}
+                            data-split-story-status-value={status}
+                          >
+                            {copy.storyStatus[status]}
+                          </Badge>
                           <Badge
                             variant={story.sources.length > 0 ? "secondary" : "outline"}
                             data-split-story-source-state={
@@ -481,7 +520,7 @@ export function DocsSplitArtifactPanel({
           className="grid gap-1.5 rounded-lg border bg-background p-2.5"
         >
           <p className="text-label font-medium text-foreground">{copy.detailTitle}</p>
-          {adjusting ? (
+          {adjusting && !selectedStory.mergedInto ? (
             <div className="grid gap-1.5">
               <label className="grid gap-1 text-caption text-muted-foreground">
                 {copy.editTitleLabel}
@@ -530,6 +569,19 @@ export function DocsSplitArtifactPanel({
                   : copy.detailNoSources}
               </p>
               <div className="flex flex-wrap gap-1">
+                <Badge
+                  variant="outline"
+                  data-split-story-detail-status={
+                    splitArtifactStoryStatus(selectedStory, decisions)
+                  }
+                >
+                  {copy.storyStatus[splitArtifactStoryStatus(selectedStory, decisions)]}
+                </Badge>
+                {selectedStory.mergedInto ? (
+                  <Badge variant="outline" data-split-story-merged>
+                    {copy.mergedInto(selectedStory.mergedInto)}
+                  </Badge>
+                ) : null}
                 {selectedStory.independentAcceptance ? (
                   <Badge variant="outline">{copy.acceptanceBadge}</Badge>
                 ) : null}
@@ -539,12 +591,14 @@ export function DocsSplitArtifactPanel({
               </div>
             </div>
           )}
-          <SplitSourcePicker
-            index={Math.max(0, flatStories.findIndex((story) => story.id === selectedStory.id))}
-            sources={selectedStory.sources}
-            options={sourceOptions}
-            onChange={(next) => updateStory(selectedStory.id, { sources: next })}
-          />
+          {selectedStory.mergedInto ? null : (
+            <SplitSourcePicker
+              index={Math.max(0, flatStories.findIndex((story) => story.id === selectedStory.id))}
+              sources={selectedStory.sources}
+              options={sourceOptions}
+              onChange={(next) => updateStory(selectedStory.id, { sources: next })}
+            />
+          )}
         </section>
       ) : null}
 
@@ -592,6 +646,9 @@ export function DocsSplitArtifactPanel({
               </div>
             </div>
           ))}
+          <p data-split-decisions-hint className="break-words text-caption text-muted-foreground">
+            {copy.decisionsHint}
+          </p>
         </section>
       ) : null}
 
@@ -678,7 +735,7 @@ export function DocsSplitArtifactPanel({
               size="xs"
               variant="outline"
               data-split-save-draft
-              disabled={busy !== null || flatStories.length === 0}
+              disabled={busy !== null || activeStories.length === 0}
               onClick={() => void saveDraft()}
             >
               {busy === "save" ? <LoaderCircle className="size-3 animate-spin" aria-hidden="true" /> : null}
@@ -702,10 +759,10 @@ export function DocsSplitArtifactPanel({
             size="xs"
             variant="outline"
             data-split-create-children
-            disabled={busy !== null || !confirmed || flatStories.length === 0}
+            disabled={busy !== null || !confirmed || activeStories.length === 0}
             onClick={() => void createChildren()}
           >
-            {copy.createAction(flatStories.length)}
+            {copy.createAction(activeStories.length)}
           </Button>
         </div>
         {!canAccept && !confirmed ? (

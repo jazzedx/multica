@@ -27,6 +27,7 @@ type welinkInstallFixture struct {
 	lastAuth     string
 	lastSendBody map[string]any
 	lastCode     string
+	lastPath     string
 	lastEmployee string
 	server       *httptest.Server
 	upstream     *welink.RealUpstream
@@ -91,6 +92,7 @@ func newWelinkInstallFixture(t *testing.T, name string) *welinkInstallFixture {
 func (f *welinkInstallFixture) serve(w http.ResponseWriter, r *http.Request) {
 	f.fakeMu.Lock()
 	defer f.fakeMu.Unlock()
+	f.lastPath = r.URL.Path
 	switch r.URL.Path {
 	case "/api/auth/v2/tickets":
 		_, _ = w.Write([]byte(`{"code":"0","ticket":"test-ticket","expiresIn":7200}`))
@@ -107,6 +109,11 @@ func (f *welinkInstallFixture) serve(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		f.lastCode = r.Form.Get("code")
 		_, _ = w.Write([]byte(`{"code":"60001","message":"success","access_token":"user-token","expires_in":7200}`))
+	case "/api/auth/v1/tickets":
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.lastCode = body["code"]
+		_, _ = w.Write([]byte(`{"code":"0","message":"ok","access_token":"user-token","expires_in":7200}`))
 	case "/api/auth/v1/userid":
 		_, _ = w.Write([]byte(`{"code":"0","message":"ok","userId":"wl-user-42"}`))
 	case "/api/contact/v1/users/accounts":
@@ -364,6 +371,9 @@ func TestWelinkBinding_OAuthCallbackAndEmployeeFallback(t *testing.T) {
 	if lastCode != "oauth-code" {
 		t.Errorf("oauth code sent = %q", lastCode)
 	}
+	if f.lastPath != "/api/oauth2/v1/token" {
+		t.Errorf("oauth exchange hit %s, want the backendlogin token endpoint", f.lastPath)
+	}
 	var boundUser, source, status string
 	if err := testPool.QueryRow(context.Background(), `
 		SELECT welink_user_id, source, status FROM welink_user_binding WHERE user_id = $1`, f.member).
@@ -413,5 +423,97 @@ func TestWelinkBinding_OAuthCallbackAndEmployeeFallback(t *testing.T) {
 	}
 	if afterUnbind.Status != welinkBindingUnbound || afterUnbind.WelinkUserID != "" || afterUnbind.Source != "" || afterUnbind.BoundAt != nil {
 		t.Errorf("after unbind = %+v", afterUnbind)
+	}
+}
+
+func TestWelinkBinding_LightappEntryAndBind(t *testing.T) {
+	f := newWelinkInstallFixture(t, "lightapp")
+	if w := f.save(t, f.root, "app-1", "secret-1"); w.Code != http.StatusOK {
+		t.Fatalf("save status = %d: %s", w.Code, w.Body.String())
+	}
+
+	// Default mode: begin also returns the login-free entry URL carrying the state.
+	w := httptest.NewRecorder()
+	testHandler.BeginWelinkBinding(w, newRequestAs(f.member, http.MethodPost, "/api/welink/bind/begin", BeginWelinkBindingRequest{WorkspaceID: f.adminID}))
+	if w.Code != http.StatusOK {
+		t.Fatalf("begin status = %d: %s", w.Code, w.Body.String())
+	}
+	var beginResp BeginWelinkBindingResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &beginResp); err != nil {
+		t.Fatal(err)
+	}
+	entryURL, err := url.Parse(beginResp.LightappEntryURL)
+	if err != nil || entryURL.Path != "/api/welink/entry" || entryURL.Host != "app.example.test" {
+		t.Fatalf("entry URL = %q (err %v)", beginResp.LightappEntryURL, err)
+	}
+	state := entryURL.Query().Get("state")
+	if state == "" {
+		t.Fatal("entry URL carries no state")
+	}
+
+	// The lightapp bind posts the JSAPI code with the state and binds as lightapp.
+	w = httptest.NewRecorder()
+	testHandler.BindWelinkLightapp(w, newRequestAs(f.member, http.MethodPost, "/api/welink/bind/lightapp", LightappBindRequest{State: state, Code: "jsapi-code-1"}))
+	if w.Code != http.StatusOK {
+		t.Fatalf("lightapp bind status = %d: %s", w.Code, w.Body.String())
+	}
+	var bindResp WelinkBindingResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &bindResp); err != nil {
+		t.Fatal(err)
+	}
+	if bindResp.Status != welinkBindingBound || bindResp.WelinkUserID != "wl-user-42" || bindResp.Source != "lightapp" {
+		t.Errorf("lightapp binding = %+v", bindResp)
+	}
+	f.fakeMu.Lock()
+	lastCode := f.lastCode
+	f.fakeMu.Unlock()
+	if lastCode != "jsapi-code-1" {
+		t.Errorf("code sent to upstream = %q", lastCode)
+	}
+	if f.lastPath != "/api/auth/v1/tickets" {
+		t.Errorf("lightapp exchange hit %s, want /api/auth/v1/tickets", f.lastPath)
+	}
+	var source string
+	if err := testPool.QueryRow(context.Background(), `SELECT source FROM welink_user_binding WHERE user_id = $1`, f.member).Scan(&source); err != nil {
+		t.Fatal(err)
+	}
+	if source != "lightapp" {
+		t.Errorf("binding row source = %q", source)
+	}
+
+	// A consumed state cannot be replayed.
+	w = httptest.NewRecorder()
+	testHandler.BindWelinkLightapp(w, newRequestAs(f.member, http.MethodPost, "/api/welink/bind/lightapp", LightappBindRequest{State: state, Code: "jsapi-code-2"}))
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("replayed state status = %d, want 400: %s", w.Code, w.Body.String())
+	}
+
+	// oauth mode omits the entry URL (rollback switch).
+	t.Setenv("MULTICA_WELINK_BIND_MODE", "oauth")
+	w = httptest.NewRecorder()
+	testHandler.BeginWelinkBinding(w, newRequestAs(f.member, http.MethodPost, "/api/welink/bind/begin", BeginWelinkBindingRequest{WorkspaceID: f.adminID}))
+	if w.Code != http.StatusOK {
+		t.Fatalf("begin status = %d: %s", w.Code, w.Body.String())
+	}
+	var oauthResp BeginWelinkBindingResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &oauthResp); err != nil {
+		t.Fatal(err)
+	}
+	if oauthResp.LightappEntryURL != "" {
+		t.Errorf("oauth mode still returns entry URL %q", oauthResp.LightappEntryURL)
+	}
+
+	// The entry page embeds the app id and the JSAPI script, never the secret.
+	w = httptest.NewRecorder()
+	testHandler.WelinkEntryPage(w, newRequestAs(f.member, http.MethodGet, "/api/welink/entry", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("entry page status = %d ct = %q", w.Code, w.Header().Get("Content-Type"))
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "hwh5-cloudonline.js") || !strings.Contains(body, "app-1") || !strings.Contains(body, "/api/welink/bind/lightapp") {
+		t.Error("entry page missing SDK/app id/bind endpoint")
+	}
+	if strings.Contains(body, "secret-1") {
+		t.Error("entry page leaks the app secret")
 	}
 }

@@ -1671,6 +1671,20 @@ type IssueReaction struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type IssueRelationLink struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	IssueID       pgtype.UUID        `json:"issue_id"`
+	TargetIssueID pgtype.UUID        `json:"target_issue_id"`
+	RelationType  string             `json:"relation_type"`
+	Reason        string             `json:"reason"`
+	Source        string             `json:"source"`
+	CreatedByType string             `json:"created_by_type"`
+	CreatedByID   pgtype.UUID        `json:"created_by_id"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 type IssueSourceContext struct {
 	ID               pgtype.UUID        `json:"id"`
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
@@ -2264,6 +2278,17 @@ type ProjectMember struct {
 	UserID      pgtype.UUID        `json:"user_id"`
 	AddedBy     pgtype.UUID        `json:"added_by"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type ProjectResearchReview struct {
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	ProjectID     pgtype.UUID        `json:"project_id"`
+	Revision      int64              `json:"revision"`
+	State         []byte             `json:"state"`
+	UpdatedByType string             `json:"updated_by_type"`
+	UpdatedByID   pgtype.UUID        `json:"updated_by_id"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
 type ProjectResource struct {

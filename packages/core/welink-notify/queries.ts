@@ -232,14 +232,19 @@ export async function getWelinkBinding(): Promise<WelinkBinding> {
   );
 }
 
-export async function beginWelinkBinding(workspaceId: string): Promise<{ authorize_url: string }> {
-  return parseWithFallback<{ authorize_url: string }>(
+export async function beginWelinkBinding(
+  workspaceId: string,
+): Promise<{ authorize_url: string; lightapp_entry_url: string }> {
+  return parseWithFallback<{ authorize_url: string; lightapp_entry_url: string }>(
     await api.request("/api/welink/bind/begin", {
       method: "POST",
       body: JSON.stringify({ workspace_id: workspaceId }),
     }),
-    z.object({ authorize_url: z.string().catch("") }).loose(),
-    { authorize_url: "" },
+    z.object({
+      authorize_url: z.string().catch(""),
+      lightapp_entry_url: z.string().catch(""),
+    }).loose(),
+    { authorize_url: "", lightapp_entry_url: "" },
     { endpoint: "POST /api/welink/bind/begin" },
   );
 }

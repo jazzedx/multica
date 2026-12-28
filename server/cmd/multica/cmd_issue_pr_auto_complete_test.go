@@ -59,6 +59,10 @@ func TestRunIssueUpdatePRAutoComplete(t *testing.T) {
 			var calls []string
 			path := "/api/issues/" + prAutoCompleteTestIssueID
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/issue-relation-suggestions") {
+					_, _ = w.Write([]byte(`{"items":[]}`))
+					return
+				}
 				calls = append(calls, r.Method+" "+r.URL.Path)
 				switch r.URL.Path {
 				case path:
@@ -137,6 +141,10 @@ func TestRunIssueCreatePRAutoComplete(t *testing.T) {
 			t.Chdir(t.TempDir())
 			var calls []string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/issue-relation-suggestions") {
+					_, _ = w.Write([]byte(`{"items":[]}`))
+					return
+				}
 				calls = append(calls, r.Method+" "+r.URL.Path)
 				switch r.URL.Path {
 				case "/api/issues":

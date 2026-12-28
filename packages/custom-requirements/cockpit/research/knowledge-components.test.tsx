@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { RESEARCH_COPY } from "./copy";
@@ -9,7 +10,7 @@ import type {
   KnowledgeBaseEntry,
   ProjectKnowledgeBase,
 } from "./model";
-import { buildBacklinkIndex, buildPageCatalog, type PageRef } from "./knowledge-model";
+import { buildBacklinkIndex, buildPageCatalog, filterKnowledgePages, type PageRef } from "./knowledge-model";
 import { KnowledgeDirectory } from "./knowledge-directory";
 import { KnowledgeIndex } from "./knowledge-index";
 import { KnowledgeLint } from "./knowledge-lint";
@@ -286,15 +287,37 @@ describe("KnowledgeDirectory", () => {
     ]);
     const pages = buildPageCatalog(model);
     const onSelectPage = vi.fn();
-    render(
-      <KnowledgeDirectory
-        catalog={model}
-        pages={pages}
-        changes={{}}
-        selectedEntryId="BP-001"
-        onSelectPage={onSelectPage}
-      />,
-    );
+    function Harness() {
+      const [query, setQuery] = useState({
+        search: "",
+        categoryKey: "",
+        secondaryType: "",
+        flowStage: "",
+      });
+      const filtered = filterKnowledgePages(pages, {
+        search: query.search,
+        categoryKey: query.categoryKey,
+        secondaryType: query.secondaryType,
+        flowStage: query.flowStage,
+      });
+      const hasFilter = Boolean(
+        query.search.trim() || query.categoryKey || query.secondaryType || query.flowStage,
+      );
+      return (
+        <KnowledgeDirectory
+          catalog={model}
+          pages={filtered}
+          changes={{}}
+          selectedEntryId="BP-001"
+          onSelectPage={onSelectPage}
+          query={query}
+          onQueryChange={setQuery}
+          hasFilter={hasFilter}
+          onClear={() => setQuery({ search: "", categoryKey: "", secondaryType: "", flowStage: "" })}
+        />
+      );
+    }
+    render(<Harness />);
     const nav = screen.getByRole("navigation", { name: RESEARCH_COPY.knowledge.directoryLabel });
     expect(nav.querySelectorAll("[data-directory-category]")).toHaveLength(6);
     expect(within(nav).getByText(RESEARCH_COPY.knowledge.flowStage["AS-IS"])).toBeTruthy();

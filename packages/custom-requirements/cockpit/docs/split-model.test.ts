@@ -126,6 +126,17 @@ describe("MULT-159 split suggestions, editable G2 drafts and batch create payloa
     ]);
   });
 
+  it("keeps optional acceptance of split suggestions and omits blank values", () => {
+    const suggestions = parseSplitSuggestions([
+      { title: "对比表", acceptance: " 展示推荐理由 " },
+      { title: "标签" },
+      { title: "空口径", acceptance: "  " },
+    ]);
+    expect(suggestions[0]?.acceptance).toBe("展示推荐理由");
+    expect("acceptance" in (suggestions[1] ?? {})).toBe(false);
+    expect("acceptance" in (suggestions[2] ?? {})).toBe(false);
+  });
+
   it("builds editable drafts and validates them with the shared split rules", () => {
     const drafts = splitDraftFromSuggestions([
       {

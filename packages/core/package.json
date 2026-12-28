@@ -53,6 +53,7 @@
     "./issues/canonical-id": "./issues/canonical-id.ts",
     "./issues/queries": "./issues/queries.ts",
     "./issues/blockers": "./issues/blockers.ts",
+    "./issues/relations": "./issues/relations.ts",
     "./issues/wakeups": "./issues/wakeups.ts",
     "./issues/delivery": "./issues/delivery.ts",
     "./issues/environments": "./issues/environments.ts",
@@ -77,6 +78,10 @@
     "./issues/config": "./issues/config/index.ts",
     "./issues/config/status": "./issues/config/status.ts",
     "./issues/config/priority": "./issues/config/priority.ts",
+    "./wakeup": "./wakeup/index.ts",
+    "./wakeup/wakeup-beam": "./wakeup/wakeup-beam.ts",
+    "./wakeup/wakeup-beam-store": "./wakeup/wakeup-beam-store.ts",
+    "./wakeup/use-wakeup-beam": "./wakeup/use-wakeup-beam.ts",
     "./issues/stores": "./issues/stores/index.ts",
     "./issues/stores/view-store-context": "./issues/stores/view-store-context.tsx",
     "./issues/stores/*": "./issues/stores/*.ts",
@@ -255,7 +260,8 @@
     "./autopilots/stores": "./autopilots/stores/index.ts",
     "./runtimes/qoder": "./runtimes/qoder.ts",
     "./undo": "./undo/index.ts",
-    "./docs": "./docs/index.ts"
+    "./docs": "./docs/index.ts",
+    "./issue-views/my-work-segment-store": "./issue-views/my-work-segment-store.ts"
   },
   "dependencies": {
     "@formatjs/intl-localematcher": "catalog:",

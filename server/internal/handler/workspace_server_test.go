@@ -68,7 +68,7 @@ func TestWorkspaceServerAuthorizationAndCredentials(t *testing.T) {
 	h.VCSSecretBox = box
 	out := call("POST", base, cfg, 201)
 	var s serverSummary
-	if e := json.Unmarshal([]byte(out), &s); e != nil || !s.HasSecret || s.ID == "" {
+	if e := json.Unmarshal([]byte(out), &s); e != nil || !s.HasSecret || s.ID == "" || s.ConnectionMode != connectionModeDirect {
 		t.Fatal(out, e)
 	}
 	url := base + "/" + s.ID

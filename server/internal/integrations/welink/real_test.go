@@ -61,6 +61,22 @@ func newFakeWelink(t *testing.T) *fakeWelink {
 		}
 		_, _ = w.Write([]byte(`{"code":"60001","message":"success","access_token":"` + f.oauthToken + `","expires_in":7200}`))
 	})
+	mux.HandleFunc("/api/auth/v1/tickets", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["type"] != "u" || body["client_id"] == "" || body["client_secret"] == "" {
+			_, _ = w.Write([]byte(`{"code":"411000","message":"bad request"}`))
+			return
+		}
+		switch body["code"] {
+		case "":
+			_, _ = w.Write([]byte(`{"code":"41501","message":"code abnormal"}`))
+		case "expired-code":
+			_, _ = w.Write([]byte(`{"code":"41503","message":"code expired, cannot be reused"}`))
+		default:
+			_, _ = w.Write([]byte(`{"code":"0","message":"ok","access_token":"` + f.oauthToken + `","expires_in":7200}`))
+		}
+	})
 	mux.HandleFunc("/api/auth/v1/userid", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-wlk-Authorization") != f.oauthToken {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -226,5 +242,23 @@ func TestRealUpstream_AuthorizeURL(t *testing.T) {
 		if !strings.Contains(url, want) {
 			t.Errorf("authorize URL %q missing %q", url, want)
 		}
+	}
+}
+
+func TestRealUpstream_ExchangeLightappCode(t *testing.T) {
+	f := newFakeWelink(t)
+	up := f.upstream()
+	id, err := up.ExchangeLightappCode(t.Context(), "lightapp-code-1")
+	if err != nil {
+		t.Fatalf("exchange: %v", err)
+	}
+	if id != f.userInfoID {
+		t.Errorf("userId = %q, want %q", id, f.userInfoID)
+	}
+	if _, err := up.ExchangeLightappCode(t.Context(), "expired-code"); err == nil || !strings.Contains(err.Error(), "41503") {
+		t.Errorf("expired code err = %v", err)
+	}
+	if _, err := up.ExchangeLightappCode(t.Context(), ""); err == nil {
+		t.Error("empty code should fail")
 	}
 }

@@ -102,6 +102,66 @@ func rehydratePreparationError(message, kind string) error {
 	}
 }
 
+// preparationHelperOutputLimit caps how much of the helper's stdout and stderr
+// is carried in the error and the daemon log line. A failing helper can print
+// an arbitrarily long trace; keeping the head and the tail preserves the
+// opening context and the final error line without letting one bad run flood
+// daemon.log.
+const preparationHelperOutputLimit = 32 * 1024
+
+// preparationHelperFailure is a preparation helper that exited without
+// producing a usable response. It keeps everything needed to tell what failed
+// from daemon.log alone: which helper ran, which action it was asked to
+// perform, its exit code, and what it wrote to stdout and stderr.
+type preparationHelperFailure struct {
+	Helper   string
+	Action   string
+	ExitCode int
+	Stdout   string
+	Stderr   string
+	Err      error
+}
+
+func newPreparationHelperFailure(command []string, action string, err error, stdout, stderr string) *preparationHelperFailure {
+	failure := &preparationHelperFailure{
+		Helper:   command[0],
+		Action:   action,
+		ExitCode: -1,
+		Stdout:   boundPreparationHelperOutput(stdout),
+		Stderr:   boundPreparationHelperOutput(stderr),
+		Err:      err,
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		failure.ExitCode = exitErr.ExitCode()
+	}
+	return failure
+}
+
+func boundPreparationHelperOutput(s string) string {
+	if len(s) <= preparationHelperOutputLimit {
+		return strings.TrimSpace(s)
+	}
+	half := preparationHelperOutputLimit / 2
+	return strings.TrimSpace(s[:half]) + "\n...[truncated]...\n" + strings.TrimSpace(s[len(s)-half:])
+}
+
+func (e *preparationHelperFailure) Unwrap() error { return e.Err }
+
+func (e *preparationHelperFailure) Error() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "execenv: preparation helper failed: %v (helper=%s action=%s exit_code=%d",
+		e.Err, e.Helper, e.Action, e.ExitCode)
+	if e.Stdout != "" {
+		fmt.Fprintf(&b, " stdout=%q", e.Stdout)
+	}
+	if e.Stderr != "" {
+		fmt.Fprintf(&b, " stderr=%q", e.Stderr)
+	}
+	b.WriteString(")")
+	return b.String()
+}
+
 // PrepareIsolated executes Prepare in a killable helper process. command must
 // name the current multica binary followed by PreparationHelperArg in
 // production; accepting a slice also lets tests use the Go test binary as the
@@ -191,10 +251,18 @@ func runPreparationProcess(ctx context.Context, command []string, request prepar
 		return nil, context.Cause(ctx)
 	}
 	if err != nil {
-		if detail := strings.TrimSpace(stderr.String()); detail != "" {
-			return nil, fmt.Errorf("execenv: preparation helper failed: %w: %s", err, detail)
+		failure := newPreparationHelperFailure(command, request.Action, err, stdout.String(), stderr.String())
+		if logger != nil {
+			logger.Error("execenv: preparation helper failed",
+				"helper", failure.Helper,
+				"action", failure.Action,
+				"exit_code", failure.ExitCode,
+				"stdout", failure.Stdout,
+				"stderr", failure.Stderr,
+				"error", err,
+			)
 		}
-		return nil, fmt.Errorf("execenv: preparation helper failed: %w", err)
+		return nil, failure
 	}
 	if writeErr != nil {
 		return nil, fmt.Errorf("execenv: write preparation request: %w", writeErr)

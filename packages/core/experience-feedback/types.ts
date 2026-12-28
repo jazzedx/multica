@@ -44,6 +44,24 @@ const feedbackIssueSchema = z.object({
 
 export type ExperienceFeedbackLinkedIssue = z.infer<typeof feedbackIssueSchema>;
 
+const linkedIssueActivitySchema = z.object({
+  type: z.string().catch("activity"),
+  id: z.string().catch(""),
+  actor_type: z.string().catch(""),
+  actor_id: z.string().catch(""),
+  actor_name: z.string().optional().catch(undefined),
+  created_at: z.string().catch(""),
+  action: z.string().optional().catch(undefined),
+  details: z.record(z.string(), z.unknown()).optional().catch(undefined),
+  content: z.string().optional().catch(undefined),
+  comment_type: z.string().optional().catch(undefined),
+  coalesced_count: z.number().optional().catch(undefined),
+});
+
+export type ExperienceFeedbackLinkedIssueActivity = z.infer<
+  typeof linkedIssueActivitySchema
+>;
+
 /** Read-only detail of a linked task from another workspace (VTX-452). */
 export const ExperienceFeedbackLinkedIssueDetailSchema = z.object({
   id: z.string(),
@@ -73,6 +91,12 @@ export const ExperienceFeedbackLinkedIssueDetailSchema = z.object({
       }),
     )
     .catch([]),
+  /** The task's read-only timeline: comments and system events, oldest first. */
+  activity: z.array(linkedIssueActivitySchema).catch([]),
+  /** Display names for actors referenced by activity text, keyed "type:id". */
+  actor_names: z.record(z.string(), z.string()).catch({}),
+  /** Display names for custom status keys referenced by activity text. */
+  status_names: z.record(z.string(), z.string()).catch({}),
   read_only: z.boolean().catch(true),
 });
 

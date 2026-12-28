@@ -61,7 +61,7 @@ it("explains the unavailable state when the app is not connected", async () => {
   request.mockResolvedValue({ status: "unbound", welink_user_id: "", source: "", bound_at: null, available: false });
   renderCard();
   await waitFor(() => expect(screen.getByTestId("welink-bind-card")).toBeTruthy());
-  expect(screen.getByTestId("welink-bind-card").textContent).toContain("not connected yet");
+  expect(screen.getByTestId("welink-bind-card").textContent).toContain("Not connected");
   expect(screen.queryByTestId("welink-bind-connect")).toBeNull();
   expect(screen.queryByTestId("welink-bind-employee")).toBeNull();
 });
@@ -94,10 +94,10 @@ it("shows the bound account and unbinds it", async () => {
   });
   renderCard();
   await waitFor(() => expect(screen.getByTestId("welink-bind-card").textContent).toContain("wl-user-42"));
-  expect(screen.getByTestId("welink-bind-status").textContent).toBe("Bound");
+  expect(screen.getByTestId("welink-bind-status").textContent).toContain("Bound");
   await userEvent.click(screen.getByTestId("welink-bind-unbind"));
   await waitFor(() => expect(request).toHaveBeenCalledWith("/api/welink/bind", expect.objectContaining({ method: "DELETE" })));
-  await waitFor(() => expect(screen.getByTestId("welink-bind-status").textContent).toBe("Not bound"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-status").textContent).toContain("Not bound"));
 });
 
 it("shows the delivery-failed state for a needs_follow binding", async () => {
@@ -118,11 +118,16 @@ it("binds through the employee-number fallback", async () => {
     if (path === "/api/welink/bind/employee-no") {
       return { status: "bound", welink_user_id: "wl-emp-7", source: "employee_no", bound_at: "2026-12-25T06:00:00Z", available: true };
     }
+    if (path === "/api/welink/bind/begin") {
+      return { authorize_url: "https://open.welink.huaweicloud.com/oauth2/v1/authorize?client_id=app-1&state=s" };
+    }
     return { status: "unbound", welink_user_id: "", source: "", bound_at: null, available: true };
   });
   renderCard();
-  await waitFor(() => expect(screen.getByTestId("welink-bind-employee")).toBeTruthy());
-  await userEvent.click(screen.getByTestId("welink-bind-employee"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-connect")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-connect"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-tab-employee"));
   await userEvent.type(screen.getByTestId("welink-employee-input"), "E001");
   await userEvent.click(screen.getByTestId("welink-employee-submit"));
   await waitFor(() => expect(request).toHaveBeenCalledWith(
@@ -132,3 +137,22 @@ it("binds through the employee-number fallback", async () => {
   const call = request.mock.calls.find((c) => c[0] === "/api/welink/bind/employee-no")!;
   expect(JSON.parse(call[1].body as string)).toEqual({ employee_no: "E001" });
 });
+
+it("closes the dialog and toasts when the scan binds while it is open", async () => {
+  let bound = false;
+  request.mockImplementation(async (path: string) => {
+    if (path === "/api/welink/bind/begin") {
+      return { authorize_url: "https://open.welink.huaweicloud.com/oauth2/v1/authorize?client_id=app-1&state=s" };
+    }
+    return bound
+      ? { status: "bound", welink_user_id: "wl-user-9", source: "lightapp", bound_at: "2026-12-28T11:07:17Z", available: true }
+      : { status: "unbound", welink_user_id: "", source: "", bound_at: null, available: true };
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-connect")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-connect"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  bound = true; // the phone-side scan lands; the open dialog's poll must notice
+  await waitFor(() => expect(screen.queryByTestId("welink-bind-qr-dialog")).toBeNull(), { timeout: 9000 });
+  expect(toast.success).toHaveBeenCalled();
+}, 15000);

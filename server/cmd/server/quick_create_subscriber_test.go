@@ -55,6 +55,8 @@ func TestQuickCreateFailure_DoesNotSubscribeRequester(t *testing.T) {
 		pgtype.UUID{},
 		pgtype.UUID{},
 		nil,
+		pgtype.UUID{},
+		"",
 	)
 	if err != nil {
 		t.Fatalf("EnqueueQuickCreateTask: %v", err)
@@ -124,6 +126,8 @@ func TestQuickCreateFailure_SurfacesAgentOutput(t *testing.T) {
 		pgtype.UUID{},
 		pgtype.UUID{},
 		nil,
+		pgtype.UUID{},
+		"",
 	)
 	if err != nil {
 		t.Fatalf("EnqueueQuickCreateTask: %v", err)
@@ -196,6 +200,8 @@ func TestQuickCreateLookupFault_WritesUnconfirmedInbox(t *testing.T) {
 		pgtype.UUID{},
 		pgtype.UUID{},
 		nil,
+		pgtype.UUID{},
+		"",
 	)
 	if err != nil {
 		t.Fatalf("EnqueueQuickCreateTask: %v", err)
@@ -277,6 +283,8 @@ func TestQuickCreateFailure_RedactsAgentOutput(t *testing.T) {
 		pgtype.UUID{},
 		pgtype.UUID{},
 		nil,
+		pgtype.UUID{},
+		"",
 	)
 	if err != nil {
 		t.Fatalf("EnqueueQuickCreateTask: %v", err)
@@ -346,6 +354,8 @@ func TestQuickCreateLookupCancelled_StillWritesUnconfirmedInbox(t *testing.T) {
 		pgtype.UUID{},
 		pgtype.UUID{},
 		nil,
+		pgtype.UUID{},
+		"",
 	)
 	if err != nil {
 		t.Fatalf("EnqueueQuickCreateTask: %v", err)

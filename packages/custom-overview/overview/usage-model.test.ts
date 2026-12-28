@@ -11,7 +11,9 @@ import {
   RESTRICTED_AGENTS_ROW_ID,
   agentLabel,
   buildAgentDetailRows,
+  buildPersonDetailRows,
   buildProjectDetailRows,
+  UNATTRIBUTED_PERSON_KEY,
   dailyTrend,
   filterUsageTable,
   foldRunsByRole,
@@ -171,8 +173,8 @@ describe("usage-model", () => {
 
   it("filters and sorts the usage table", () => {
     const rows: UsageTableRow[] = [
-      { key: "a", label: "Alpha", models: ["claude"], providers: ["anthropic"], runs: 2, failed: 0, cancelled: 0, input: 10, output: 1, cacheRead: 0, cacheWrite: 0, tokens: 11, avgSeconds: 2, costUsd: 1, costCoverage: "reported" },
-      { key: "b", label: "Beta", models: ["gpt"], providers: ["openai"], runs: 0, failed: 1, cancelled: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0, avgSeconds: null, costUsd: 0, costCoverage: "unknown" },
+      { key: "a", label: "Alpha", models: ["claude"], providers: ["anthropic"], runs: 2, failed: 0, cancelled: 0, input: 10, output: 1, cacheRead: 0, cacheWrite: 0, tokens: 11, totalSeconds: 4, avgSeconds: 2, costUsd: 1, costCoverage: "reported" },
+      { key: "b", label: "Beta", models: ["gpt"], providers: ["openai"], runs: 0, failed: 1, cancelled: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0, totalSeconds: null, avgSeconds: null, costUsd: 0, costCoverage: "unknown" },
     ];
     expect(filterUsageTable(rows, { search: "cla", model: "", usage: "all" }).map((row) => row.key)).toEqual(["a"]);
     expect(filterUsageTable(rows, { search: "", model: "gpt", usage: "all" }).map((row) => row.key)).toEqual(["b"]);
@@ -207,11 +209,55 @@ describe("usage-model", () => {
       ["p2", "Two", 5],
       ["p1", "One", 0],
     ]);
-    expect(rows[1]).toMatchObject({ runs: 2, failed: 1, avgSeconds: 30 });
-    expect(rows[2]).toMatchObject({ runs: 0, avgSeconds: null });
+    expect(rows[1]).toMatchObject({ runs: 2, failed: 1, totalSeconds: 60, avgSeconds: 30 });
+    expect(rows[2]).toMatchObject({ runs: 0, totalSeconds: null, avgSeconds: null });
     // Nothing outside the listed projects: no rest row.
     expect(buildProjectDetailRows(projects, [{ project_id: "p1", models: usage(1), ...runtime }], "Other")
       .map((r) => r.key)).toEqual(["p1", "p2"]);
+  });
+});
+
+describe("person detail rows", () => {
+  const model = (name: string, input: number, output = 0) => ({
+    provider: "anthropic", model: name, input_tokens: input, output_tokens: output,
+    cache_read_tokens: 0, cache_write_tokens: 0,
+  });
+
+  it("folds each person's models with their share of that person's tokens", () => {
+    const rows = buildPersonDetailRows([
+      {
+        user_id: "u1", user_name: "Alice", total_seconds: 60, task_count: 4, failed_count: 1, cancelled_count: 0,
+        models: [model("claude-opus-5-5", 600), model("glm-5.3-flash", 200)],
+      },
+      {
+        user_id: "u2", user_name: "Bob", total_seconds: 0, task_count: 0, failed_count: 0, cancelled_count: 0,
+        models: [],
+      },
+      {
+        user_id: "", user_name: "", total_seconds: 10, task_count: 1, failed_count: 0, cancelled_count: 0,
+        models: [model("claude-opus-5-5", 100)],
+      },
+    ], "Unattributed");
+
+    expect(rows.map((row) => [row.key, row.label, row.tokens])).toEqual([
+      ["u1", "Alice", 800],
+      [UNATTRIBUTED_PERSON_KEY, "Unattributed", 100],
+      ["u2", "Bob", 0],
+    ]);
+    expect(rows[0]).toMatchObject({ runs: 4, failed: 1, totalSeconds: 60, avgSeconds: 15 });
+    expect(rows[0]!.modelUsage).toEqual([
+      { key: "anthropic\u0000claude-opus-5-5", provider: "anthropic", model: "claude-opus-5-5", tokens: 600, share: 0.75 },
+      { key: "anthropic\u0000glm-5.3-flash", provider: "anthropic", model: "glm-5.3-flash", tokens: 200, share: 0.25 },
+    ]);
+    expect(rows[2]).toMatchObject({ runs: 0, totalSeconds: null, avgSeconds: null, modelUsage: [] });
+  });
+
+  it("gives a person with no tokens zero shares instead of dividing by zero", () => {
+    const [row] = buildPersonDetailRows([{
+      user_id: "u1", user_name: "Alice", total_seconds: 0, task_count: 0, failed_count: 0, cancelled_count: 0,
+      models: [model("claude-opus-5-5", 0)],
+    }], "Unattributed");
+    expect(row!.modelUsage![0]!.share).toBe(0);
   });
 });
 
@@ -246,7 +292,7 @@ describe("agent detail rows", () => {
   it("keeps agents whose runs reported no tokens, with their failures", () => {
     const rows = buildAgentDetailRows(usage, runtime, label);
     expect(rows.map((row) => row.key)).toEqual(["a1", "a2"]);
-    expect(rows[1]).toMatchObject({ label: "name-a2", runs: 2, failed: 2, tokens: 0, avgSeconds: 10 });
+    expect(rows[1]).toMatchObject({ label: "name-a2", runs: 2, failed: 2, tokens: 0, totalSeconds: 20, avgSeconds: 10 });
     expect(filterUsageTable(rows, { search: "", model: "", usage: "without" }).map((row) => row.key)).toEqual(["a2"]);
     expect(filterUsageTable(rows, { search: "", model: "", usage: "with" }).map((row) => row.key)).toEqual(["a1"]);
   });

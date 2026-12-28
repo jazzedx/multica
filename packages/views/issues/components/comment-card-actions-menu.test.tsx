@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { forwardRef, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { TimelineEntry } from "@multica/core/types";
@@ -57,6 +57,7 @@ vi.mock("../../editor", async () => ({
 
 import { CommentCard } from "./comment-card";
 import { findContextMenuScope } from "../../common/context-menu-scope";
+import { registerReplyComposerFocus } from "./composer-focus";
 
 function comment(
   id: string,
@@ -85,10 +86,12 @@ function renderThread(
     resolvable = true,
     canCreateSubIssue = true,
     onPinToggle,
+    hideReplyComposer = false,
   }: {
     resolvable?: boolean;
     canCreateSubIssue?: boolean;
     onPinToggle?: (commentId: string, pinned: boolean) => void;
+    hideReplyComposer?: boolean;
   } = {},
 ) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -107,6 +110,7 @@ function renderThread(
         onCreateSubIssue={canCreateSubIssue ? vi.fn() : undefined}
         onResolveToggle={resolvable ? vi.fn() : undefined}
         onPinToggle={onPinToggle}
+        hideReplyComposer={hideReplyComposer}
       />
     </QueryClientProvider>,
   );
@@ -322,5 +326,20 @@ describe("CommentCard — pinning", () => {
     renderThread(comment("root", null), []);
     expect(await openMenuLayout(0)).not.toContain("Pin to top");
     expect(screen.queryByText("Pinned")).toBeNull();
+  });
+});
+
+describe("CommentCard — reply focus", () => {
+  it("focuses the mounted thread composer when the inline reply box is hidden", async () => {
+    const focusDocked = vi.fn();
+    const release = registerReplyComposerFocus("reply:issue-1:root", focusDocked);
+    try {
+      renderThread(comment("root", null), [], { hideReplyComposer: true });
+      fireEvent.click(screen.getAllByRole("button", { name: "Comment actions" })[0]!);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Reply" }));
+      await waitFor(() => expect(focusDocked).toHaveBeenCalledTimes(1));
+    } finally {
+      release();
+    }
   });
 });

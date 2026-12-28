@@ -320,7 +320,9 @@
     "field_labels": "标签",
     "field_description": "描述",
     "unassigned": "未分配",
-    "close": "关闭"
+    "close": "关闭",
+    "field_activity": "动态",
+    "activity_empty": "暂无动态"
   },
   "dependencies": {
     "marker": "等待 {{identifiers}}",
@@ -1309,7 +1311,8 @@
       "tooltip_client": "客户端：{{client}}",
       "tooltip_view_log": "查看对应 MCP 日志"
     },
-    "sidebar_title": "评论"
+    "sidebar_title": "评论",
+    "wakeup_beam_dismiss": "关闭唤醒流光"
   },
   "reply": {
     "recipients_changed": "回复目标已变更。重新发送前请先确认接收方。",
@@ -2399,7 +2402,7 @@
       "confirm_before_advance": "完成后等待人工确认",
       "confirm_before_advance_hint": "智能体完成本环节后保持当前状态，由人确认后再进入下一环节。",
       "skippable": "可跳过此环节",
-      "skippable_hint": "确认上一环节时，可以直接跳过本环节进入再下一环节。"
+      "skippable_hint": "在上一环节时，可以直接跳过本环节进入再下一环节。"
     },
     "columns": {
       "new_status": "新建状态...",
@@ -2512,8 +2515,22 @@
       "empty_title": "还没有保存的视图",
       "empty_description": "在任务列表里调好筛选和显示方式，然后另存为视图。"
     },
-    "my_work_scope_note": "只显示分配给你，或分配给你拥有的智能体的任务。",
-    "view_all_issues": "查看全部任务"
+    "my_work_scope_note": "显示分配给你、分配给你拥有的智能体，或由你发起的任务；\"运行中\"、\"已订阅\"和收件箱\"待我处理\"仍是独立入口。",
+    "view_all_issues": "查看全部任务",
+    "my_work_segment_all": "全部与我有关",
+    "my_work_segment_assigned": "我负责的",
+    "my_work_segment_created": "我发起的",
+    "my_work_segment_my_agents": "我的智能体",
+    "my_work_segment_subscribed": "我订阅的",
+    "my_work_more": "更多",
+    "my_work_rel_assigned": "我负责的",
+    "my_work_rel_created": "我发起的",
+    "my_work_rel_my_agents": "我的智能体",
+    "my_work_relation_aria": "与我的关系：{{relations}}",
+    "my_work_updated_aria": "最近更新于 {{time}}",
+    "my_work_empty_segment_title": "这个分段下没有任务",
+    "my_work_empty_segment_description": "当前筛选下没有\"{{segment}}\"的任务；\"全部与我有关\"下还有 {{count}} 个。",
+    "my_work_empty_show_all": "查看全部与我有关"
   },
   "app_calls": {
     "section_title": "应用",
@@ -2655,7 +2672,23 @@
     "add_blocker_hint": "它们结束后，本任务才开工",
     "add_blocking_hint": "本任务结束后，它们才开工",
     "mark_duplicate_hint": "本任务会被取消",
-    "blocking_picker_hint": "选择一个要等本任务结束才能开工的任务。"
+    "blocking_picker_hint": "选择一个要等本任务结束才能开工的任务。",
+    "add_related": "添加关联任务",
+    "add_related_hint": "关联一个已有任务",
+    "related_tasks": "关联任务",
+    "related_reason": "关联原因：{{reason}}",
+    "related_source_suggestion": "来源：新建任务时由智能提示建立",
+    "related_source_manual": "来源：用户手动添加",
+    "remove_related": "取消与 {{identifier}} 的关联",
+    "add_related_picker_title": "添加关联任务",
+    "add_related_picker_description": "选择一个要与此任务关联的任务。",
+    "related_type_label": "关联类型",
+    "related_types": {
+      "duplicate": "可能重复",
+      "related": "相关任务",
+      "parent": "父子任务",
+      "dependency": "前置依赖"
+    }
   },
   "waiting": {
     "remove": "移除 {{identifier}}",

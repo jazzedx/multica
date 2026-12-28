@@ -99,6 +99,18 @@ type IssueCreateParams struct {
 	// Its immutable snapshot and cloned attachment rows commit in the same
 	// transaction as the new issue.
 	SourceContext *SourceContextCapture
+	// Relations are the issue_relation_link rows written with the new issue (VTX-447).
+	// Each target was validated by the caller; parent/dependency mirror their
+	// structural edge inside the same transaction.
+	Relations []IssueRelationCreate
+}
+
+// IssueRelationCreate is one relation written atomically with issue creation.
+type IssueRelationCreate struct {
+	TargetIssueID pgtype.UUID
+	RelationType  string
+	Reason        string
+	Source        string
 }
 
 // IssueCreateOpts groups optional knobs for IssueService.Create. Most
@@ -305,7 +317,14 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 	}
 	defer tx.Rollback(ctx)
 	qtx := s.Queries.WithTx(tx)
-	if len(p.BlockedBy) > 0 || p.Stage.Valid {
+	hasDependencyRelation := false
+	for _, rel := range p.Relations {
+		if rel.RelationType == "dependency" {
+			hasDependencyRelation = true
+			break
+		}
+	}
+	if len(p.BlockedBy) > 0 || p.Stage.Valid || hasDependencyRelation {
 		if err = qtx.LockIssueBlockerGraph(ctx, p.WorkspaceID); err != nil {
 			return IssueCreateResult{}, err
 		}
@@ -545,6 +564,31 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 	for _, blockerID := range p.BlockedBy {
 		if err = AddIssueBlocker(ctx, qtx, p.WorkspaceID, issue.ID, blockerID, p.CreatorType, p.CreatorID); err != nil {
 			return IssueCreateResult{}, err
+		}
+	}
+	for _, rel := range p.Relations {
+		if rel.RelationType == "dependency" {
+			if err = AddIssueBlocker(ctx, qtx, p.WorkspaceID, issue.ID, rel.TargetIssueID, p.CreatorType, p.CreatorID); err != nil {
+				return IssueCreateResult{}, err
+			}
+		}
+		if rel.RelationType == "parent" && !issue.ParentIssueID.Valid {
+			if _, err = tx.Exec(ctx, `UPDATE issue SET parent_issue_id=$3, revision=revision+1, updated_at=now()
+				WHERE workspace_id=$1 AND id=$2 AND parent_issue_id IS NULL`, p.WorkspaceID, issue.ID, rel.TargetIssueID); err != nil {
+				return IssueCreateResult{}, fmt.Errorf("set parent from relation: %w", err)
+			}
+		}
+		if _, err = qtx.CreateIssueRelation(ctx, db.CreateIssueRelationParams{
+			WorkspaceID:   p.WorkspaceID,
+			IssueID:       issue.ID,
+			TargetIssueID: rel.TargetIssueID,
+			RelationType:  rel.RelationType,
+			Reason:        rel.Reason,
+			Source:        rel.Source,
+			CreatedByType: p.CreatorType,
+			CreatedByID:   p.CreatorID,
+		}); err != nil {
+			return IssueCreateResult{}, fmt.Errorf("create issue relation: %w", err)
 		}
 	}
 	if p.PRAutoCompleteDisabled {

@@ -443,6 +443,9 @@ deleted_inbox AS (
 deleted_issue_blockers AS (
  DELETE FROM issue_blocker WHERE workspace_id=$1
 ),
+deleted_issue_relations AS (
+ DELETE FROM issue_relation_link WHERE workspace_id=$1
+),
 deleted_issue_dependencies AS (
     DELETE FROM issue_dependency
     WHERE issue_id IN (SELECT id FROM ws_issues)
@@ -912,6 +915,11 @@ deleted_delivery_packages AS (
     -- (project delete cleans it up in the handler), so teardown removes it
     -- here, before the projects it describes.
     DELETE FROM delivery_package WHERE delivery_package.workspace_id = $1
+),
+deleted_project_research_reviews AS (
+    -- Research workbench review state (MULT-267) also has no foreign key to
+    -- project; project delete removes it in the handler, teardown here.
+    DELETE FROM project_research_review WHERE project_research_review.workspace_id = $1
 )
 DELETE FROM project WHERE project.workspace_id = $1;
 

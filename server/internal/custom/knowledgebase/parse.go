@@ -26,6 +26,11 @@ var (
 	evidenceRefPattern      = regexp.MustCompile(`(?i)^MAT-\d{3,}#p-\d{2,}$`)
 )
 
+var (
+	paragraphMetaLinePattern = regexp.MustCompile(`^(?:[-*]\s+)?段落元信息\s*[：:]\s*(.+)$`)
+	paragraphAnchorPattern   = regexp.MustCompile(`(?i)^p-\d{2,}$`)
+)
+
 // Limits for the knowledge-page fields added by the LLM-wiki knowledge layer.
 const (
 	maxEntryKeyPoints         = 20
@@ -46,6 +51,7 @@ var materialHeaderFields = map[string]bool{
 	"采集时间": true, "关联需求": true, "处理状态": true,
 	"解析状态": true, "解析进度": true, "解析错误": true, "解析方式": true,
 	"解析更新于": true, "主题": true, "发言人": true, "原文来源": true,
+	"段落元信息": true, "原文只读": true,
 }
 
 // DocRef is one workspace doc mentioned by a stable id or mention link.
@@ -60,32 +66,45 @@ type MaterialAttachment struct {
 	URL  string `json:"url"`
 }
 
+// MaterialParagraphMeta is optional per-paragraph evidence metadata written in
+// the material header (`段落元信息`). Missing fields inherit the material.
+type MaterialParagraphMeta struct {
+	Anchor      string `json:"anchor"`
+	Source      string `json:"source,omitempty"`
+	CollectedAt string `json:"collected_at,omitempty"`
+	Speaker     string `json:"speaker,omitempty"`
+	Role        string `json:"role,omitempty"`
+	Position    string `json:"position,omitempty"`
+}
+
 // MaterialDoc is a parsed `01 原始素材` document.
 type MaterialDoc struct {
-	DocID               string               `json:"doc_id,omitempty"`
-	DocTitle            string               `json:"doc_title"`
-	Revision            int64                `json:"revision,omitempty"`
-	MaterialID          string               `json:"material_id"`
-	Name                string               `json:"name"`
-	MaterialType        string               `json:"material_type"`
-	Source              string               `json:"source"`
-	CollectedAt         string               `json:"collected_at"`
-	RelatedRequirements []string             `json:"related_requirements"`
-	Status              string               `json:"status"`
-	SourceDocIDs        []string             `json:"source_doc_ids,omitempty"`
-	SearchableText      string               `json:"searchable_text"`
-	Attachments         []MaterialAttachment `json:"attachments,omitempty"`
-	Extracted           bool                 `json:"extracted"`
-	ExtractedEntryIDs   []string             `json:"extracted_entry_ids,omitempty"`
-	Issues              []string             `json:"issues,omitempty"`
-	ParseStatus         string               `json:"parse_status,omitempty"`
-	ParseProgress       int                  `json:"parse_progress,omitempty"`
-	ParseError          string               `json:"parse_error,omitempty"`
-	ParseMethod         string               `json:"parse_method,omitempty"`
-	ParseUpdatedAt      string               `json:"parse_updated_at,omitempty"`
-	Topics              []string             `json:"topics,omitempty"`
-	Speaker             string               `json:"speaker,omitempty"`
-	OriginalSource      string               `json:"original_source,omitempty"`
+	DocID               string                  `json:"doc_id,omitempty"`
+	DocTitle            string                  `json:"doc_title"`
+	Revision            int64                   `json:"revision,omitempty"`
+	MaterialID          string                  `json:"material_id"`
+	Name                string                  `json:"name"`
+	MaterialType        string                  `json:"material_type"`
+	Source              string                  `json:"source"`
+	CollectedAt         string                  `json:"collected_at"`
+	RelatedRequirements []string                `json:"related_requirements"`
+	Status              string                  `json:"status"`
+	SourceDocIDs        []string                `json:"source_doc_ids,omitempty"`
+	SearchableText      string                  `json:"searchable_text"`
+	Attachments         []MaterialAttachment    `json:"attachments,omitempty"`
+	Extracted           bool                    `json:"extracted"`
+	ExtractedEntryIDs   []string                `json:"extracted_entry_ids,omitempty"`
+	Issues              []string                `json:"issues,omitempty"`
+	ParseStatus         string                  `json:"parse_status,omitempty"`
+	ParseProgress       int                     `json:"parse_progress,omitempty"`
+	ParseError          string                  `json:"parse_error,omitempty"`
+	ParseMethod         string                  `json:"parse_method,omitempty"`
+	ParseUpdatedAt      string                  `json:"parse_updated_at,omitempty"`
+	Topics              []string                `json:"topics,omitempty"`
+	Speaker             string                  `json:"speaker,omitempty"`
+	OriginalSource      string                  `json:"original_source,omitempty"`
+	ParagraphMeta       []MaterialParagraphMeta `json:"paragraph_meta,omitempty"`
+	OriginalReadonly    bool                    `json:"original_readonly"`
 }
 
 // ChangeRecord is one line of a knowledge entry's 变更记录: who changed which
@@ -247,6 +266,10 @@ func ParseMaterialDoc(docTitle, content string) MaterialDoc {
 	if raw, ok := valueOrAlias("原文来源"); ok {
 		doc.OriginalSource = raw
 	}
+	if raw, ok := valueOrAlias("原文只读"); ok {
+		doc.OriginalReadonly = markerTrue(raw)
+	}
+	doc.ParagraphMeta = extractParagraphMeta(content)
 	doc.SourceDocIDs = uniqueStrings(extractDocMentionIDs(doc.Source))
 	doc.SearchableText = searchableText(content)
 	doc.Attachments = extractMaterialAttachments(content)
@@ -260,6 +283,95 @@ func ParseMaterialDoc(docTitle, content string) MaterialDoc {
 }
 
 const maxMaterialTopics = 12
+
+func markerTrue(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	return strings.HasPrefix(trimmed, "是") ||
+		strings.EqualFold(trimmed, "true") ||
+		strings.EqualFold(trimmed, "只读")
+}
+
+// extractParagraphMeta reads optional `段落元信息` lines before the first `## `
+// heading. Malformed lines, unknown keys and duplicate anchors are ignored.
+func extractParagraphMeta(content string) []MaterialParagraphMeta {
+	var result []MaterialParagraphMeta
+	seen := map[string]bool{}
+	inFence := false
+	for _, line := range splitLines(content) {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if !inFence && anyHeadingAfterH1.MatchString(trimmed) {
+			break
+		}
+		if inFence {
+			continue
+		}
+		match := paragraphMetaLinePattern.FindStringSubmatch(trimmed)
+		if match == nil {
+			continue
+		}
+		entry, ok := parseParagraphMetaEntry(match[1])
+		if !ok || seen[entry.Anchor] {
+			continue
+		}
+		seen[entry.Anchor] = true
+		result = append(result, entry)
+	}
+	return result
+}
+
+func parseParagraphMetaEntry(raw string) (MaterialParagraphMeta, bool) {
+	line := strings.TrimSpace(raw)
+	if line == "" {
+		return MaterialParagraphMeta{}, false
+	}
+	anchor := line
+	rest := ""
+	if idx := strings.IndexAny(line, " \t"); idx >= 0 {
+		anchor = line[:idx]
+		rest = strings.TrimSpace(line[idx:])
+	}
+	anchor = strings.ToLower(strings.TrimSpace(anchor))
+	if !paragraphAnchorPattern.MatchString(anchor) {
+		return MaterialParagraphMeta{}, false
+	}
+	entry := MaterialParagraphMeta{Anchor: anchor}
+	for _, part := range strings.FieldsFunc(rest, func(r rune) bool { return r == '；' || r == ';' }) {
+		token := strings.TrimSpace(part)
+		if token == "" {
+			continue
+		}
+		idx := strings.IndexAny(token, "=＝")
+		if idx < 0 {
+			continue
+		}
+		delimLen := 1
+		if strings.HasPrefix(token[idx:], "＝") {
+			delimLen = len("＝")
+		}
+		key := strings.TrimSpace(token[:idx])
+		value := strings.TrimSpace(token[idx+delimLen:])
+		if value == "" {
+			continue
+		}
+		switch key {
+		case "来源":
+			entry.Source = value
+		case "时间", "采集时间":
+			entry.CollectedAt = value
+		case "发言人":
+			entry.Speaker = value
+		case "角色":
+			entry.Role = value
+		case "位置":
+			entry.Position = value
+		}
+	}
+	return entry, true
+}
 
 // splitMaterialTopics splits the `主题` front-matter value on Chinese/ASCII
 // commas and ideographic commas, dropping blanks, deduping and capping at 12.

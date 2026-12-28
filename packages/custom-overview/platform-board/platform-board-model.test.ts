@@ -1,8 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { CompanyMemberActivity, CompanyUsageModel, CompanyUsageWorkspace } from "@multica/core/company-usage";
+import zhHans from "./locales/zh-Hans.json";
+import en from "./locales/en.json";
 import {
   activePercent,
+  attentionSummary,
   buildPreviousTrend,
   buildTrend,
   changeOf,
@@ -11,9 +14,25 @@ import {
   dateTickIndexes,
   daysUntil,
   agentUsageRows,
+  codeLinesText,
+  codeRowState,
+  formatLineCount,
+  sortCodeWorkspaceRows,
+  topLineWorkspace,
+  isActiveMemberRow,
+  isNonHumanMemberRow,
   memberDetailRows,
+  splitMemberDetailRows,
+  type MemberDetailRow,
+  cacheHitRatePercent,
+  costPerMillionNonCache,
+  formatPercent1,
+  formatUsdGrouped,
+  modelCounts,
   modelDetailRows,
   modelShares,
+  nonCacheTokens,
+  parseModelFamily,
   PLATFORM_BOARD_PERIODS,
   projectUsageRows,
   tokenComposition,
@@ -26,8 +45,11 @@ import {
   projectSummary,
   rateChangeOf,
   runSuccessRate,
+  ownerDisplayName,
   sortWorkspacesByMembers,
   splitTop,
+  workspaceName,
+  workspaceTitle,
   workspaceTaskOutcome,
   workspaceUsageMembers,
 } from "./platform-board-model";
@@ -401,5 +423,307 @@ describe("retired overview measures (VTX-416)", () => {
       key: "",
       name: "No project",
     });
+  });
+});
+
+describe("workspace identity labels", () => {
+  it("prefers the name, falls back to the slug, then to an empty string", () => {
+    expect(workspaceName({ name: "Vertex-AI", slug: "vertex-ai" })).toBe("Vertex-AI");
+    expect(workspaceName({ name: "  ", slug: "vertex-ai" })).toBe("vertex-ai");
+    expect(workspaceName({ name: "", slug: "" })).toBe("");
+    expect(workspaceName({ name: "  ", slug: "  " })).toBe("");
+  });
+
+  it("prefers the owner name, falls back to the email prefix, then to an empty string", () => {
+    expect(ownerDisplayName({ owner_name: "赵磊", owner_email: "zhaolei@poissonsoft.com" })).toBe("赵磊");
+    expect(ownerDisplayName({ owner_name: "", owner_email: "fallback@poissonsoft.com" })).toBe("fallback");
+    expect(ownerDisplayName({ owner_name: "  ", owner_email: "owner" })).toBe("");
+    expect(ownerDisplayName({ owner_name: "", owner_email: "" })).toBe("");
+  });
+
+  it("joins the name, company and owner with the middle dot, skipping empty parts", () => {
+    expect(workspaceTitle("泊松协作", "赵磊", "泊松软件")).toBe("泊松协作 · 泊松软件 · 赵磊");
+    expect(workspaceTitle("泊松协作", "赵磊", null)).toBe("泊松协作 · 赵磊");
+    expect(workspaceTitle("泊松协作", "", "泊松软件")).toBe("泊松协作 · 泊松软件");
+    expect(workspaceTitle("泊松协作", "", null)).toBe("泊松协作");
+    expect(workspaceTitle("", "", null)).toBe("");
+  });
+});
+
+describe("member detail activity split", () => {
+  const stat = (overrides: Record<string, unknown> = {}) => ({
+    user_id: "u1",
+    user_name: "Alice",
+    issues_created: 0,
+    issues_done: 0,
+    issues_completed: 0,
+    priority_score: 0,
+    priority_score_completed: 0,
+    comments: 0,
+    runs: 0,
+    runs_succeeded: 0,
+    runs_failed: 0,
+    ...overrides,
+  });
+  const row = (overrides: Partial<MemberDetailRow> = {}): MemberDetailRow => ({
+    userId: "u1",
+    name: "Alice",
+    stat: stat() as MemberDetailRow["stat"],
+    code: null,
+    models: [],
+    tokens: 0,
+    cost: 0,
+    ...overrides,
+  });
+
+  it("formats line counts in ten-thousands and hundred-millions", () => {
+    expect(formatLineCount(0)).toBe("0");
+    expect(formatLineCount(9_999)).toBe("9,999");
+    expect(formatLineCount(10_000)).toBe("1万");
+    expect(formatLineCount(52_000)).toBe("5.2万");
+    expect(formatLineCount(296_000)).toBe("29.6万");
+    expect(formatLineCount(100_000_000)).toBe("1亿");
+    expect(formatLineCount(120_000_000)).toBe("1.2亿");
+    expect(formatLineCount(-52_000)).toBe("-5.2万");
+    expect(formatLineCount(Number.NaN)).toBe("—");
+  });
+
+  it("sorts code workspace rows by commits descending with null last", () => {
+    const row = (name: string, commits: number | null) =>
+      workspace({ name, code: { repositories: 1, commits, additions: 0, deletions: 0, refreshed_at: null } });
+    const sorted = sortCodeWorkspaceRows([
+      row("Beta", 10),
+      row("Alpha", 10),
+      row("Unreadable", null),
+      row("Geoshape", 327),
+      row("Zero", 0),
+    ]);
+    expect(sorted.map((r) => r.name)).toEqual(["Geoshape", "Alpha", "Beta", "Zero", "Unreadable"]);
+  });
+
+  it("classifies code workspace rows into four states", () => {
+    const base = workspace();
+    const origin = { total: 20, multica: 12, multica_inferred: 0, ai_outside: 2, other: 6, agent_share: 0.6 };
+    expect(
+      codeRowState({ ...base, code: { ...base.code, commits: null } }),
+    ).toBe("unreadable");
+    expect(
+      codeRowState({ ...base, code: { ...base.code, commits: 0 }, origin }),
+    ).toBe("zero");
+    expect(
+      codeRowState({ ...base, code: { ...base.code, commits: 327 }, origin: null }),
+    ).toBe("unclassified");
+    expect(
+      codeRowState({ ...base, code: { ...base.code, commits: 327 }, origin: { ...origin, total: 0 } }),
+    ).toBe("unclassified");
+    expect(
+      codeRowState({ ...base, code: { ...base.code, commits: 20 }, origin }),
+    ).toBe("classified");
+  });
+
+  it("formats code line deltas in ten-thousands with an em dash for unreadable sides", () => {
+    expect(codeLinesText(25_910_000, 1_610_000)).toEqual({
+      additions: "+2,591万",
+      deletions: "−161万",
+    });
+    expect(codeLinesText(120_000_000, null)).toEqual({ additions: "+1.2亿", deletions: "—" });
+    expect(codeLinesText(null, null)).toEqual({ additions: "—", deletions: "—" });
+  });
+
+  it("finds the top line-contributing workspace and its share", () => {
+    const rows = [
+      workspace({ name: "Vertex-AI", code: { repositories: 1, commits: 1, additions: 920, deletions: 0, refreshed_at: null } }),
+      workspace({ name: "Geoshape", code: { repositories: 1, commits: 1, additions: 80, deletions: 0, refreshed_at: null } }),
+      workspace({ name: "Unreadable", code: { repositories: 0, commits: null, additions: null, deletions: null, refreshed_at: null } }),
+    ];
+    expect(topLineWorkspace(rows)).toEqual({ name: "Vertex-AI", share: 92 });
+    expect(topLineWorkspace([rows[2]!])).toBeNull();
+  });
+
+  it("treats tasks, runs, comments, tokens or commits as activity", () => {
+    expect(isActiveMemberRow(row({ stat: stat({ issues_created: 1 }) as MemberDetailRow["stat"] }))).toBe(true);
+    expect(isActiveMemberRow(row({ stat: stat({ issues_completed: 1 }) as MemberDetailRow["stat"] }))).toBe(true);
+    expect(isActiveMemberRow(row({ stat: stat({ runs: 1 }) as MemberDetailRow["stat"] }))).toBe(true);
+    expect(isActiveMemberRow(row({ stat: stat({ comments: 1 }) as MemberDetailRow["stat"] }))).toBe(true);
+    expect(isActiveMemberRow(row({ tokens: 1 }))).toBe(true);
+    expect(isActiveMemberRow(row({ code: { user_id: "u1", commits: 1, additions: 0, deletions: 0, repositories: 0 } }))).toBe(true);
+    expect(isActiveMemberRow(row())).toBe(false);
+    expect(isActiveMemberRow(row({ stat: null, code: null, tokens: 0 }))).toBe(false);
+  });
+
+  it("folds service and test accounts and users outside the member roster", () => {
+    expect(isNonHumanMemberRow(row({ stat: stat({ kind: "service", runs: 5 }) as MemberDetailRow["stat"] }), true)).toBe(true);
+    expect(isNonHumanMemberRow(row({ stat: stat({ kind: "test", runs: 5 }) as MemberDetailRow["stat"] }), true)).toBe(true);
+    expect(isNonHumanMemberRow(row({ stat: stat({ kind: "human" }) as MemberDetailRow["stat"] }), true)).toBe(false);
+    expect(isNonHumanMemberRow(row({ stat: null }), true)).toBe(true);
+    expect(isNonHumanMemberRow(row({ stat: null }), false)).toBe(false);
+    expect(isNonHumanMemberRow(row({ userId: "", stat: null }), true)).toBe(false);
+  });
+
+  it("splits active and folded rows while keeping their order", () => {
+    const rows = [
+      row({ userId: "u1", name: "Alice", stat: stat({ issues_created: 3 }) as MemberDetailRow["stat"] }),
+      row({ userId: "u2", name: "Bob", tokens: 10 }),
+      row({ userId: "u3", name: "Zed" }),
+      row({ userId: "u-svc", name: "test-bot", stat: stat({ kind: "service", runs: 5 }) as MemberDetailRow["stat"] }),
+      row({ userId: "u4", name: "Carol", stat: null, tokens: 5 }),
+    ];
+    const { active, folded } = splitMemberDetailRows(rows, true);
+    expect(active.map((entry) => entry.userId)).toEqual(["u1", "u2"]);
+    expect(folded.map((entry) => entry.userId)).toEqual(["u3", "u-svc", "u4"]);
+    const unreadable = splitMemberDetailRows(rows, false);
+    expect(unreadable.active.map((entry) => entry.userId)).toEqual(["u1", "u2", "u4"]);
+    expect(unreadable.folded.map((entry) => entry.userId)).toEqual(["u3", "u-svc"]);
+  });
+});
+
+describe("model families and cost ratios (VTX-481)", () => {
+  it("splits a route prefix from the model family", () => {
+    expect(parseModelFamily("wei-s/claude-opus-5-5")).toEqual({ family: "claude-opus-5-5", route: "wei-s/" });
+    expect(parseModelFamily("claude-opus-5-5")).toEqual({ family: "claude-opus-5-5", route: "" });
+    expect(parseModelFamily("a/b/c")).toEqual({ family: "b/c", route: "a/" });
+    expect(parseModelFamily("trailing/")).toEqual({ family: "trailing/", route: "" });
+    expect(parseModelFamily("")).toEqual({ family: "", route: "" });
+  });
+
+  it("merges routed and direct rows of the same model family", () => {
+    const models = [
+      model({ model: "claude-opus-5-5", input_tokens: 390, output_tokens: 0, uncosted_input_tokens: 390, uncosted_output_tokens: 0 }),
+      model({ model: "wei-s/claude-opus-5-5", input_tokens: 190, output_tokens: 0, uncosted_input_tokens: 190, uncosted_output_tokens: 0 }),
+      model({ provider: "other", model: "claude-opus-5-5", input_tokens: 420, output_tokens: 0, uncosted_input_tokens: 420, uncosted_output_tokens: 0 }),
+    ];
+    const shares = modelShares(models);
+    expect(shares).toHaveLength(2);
+    const claude = shares.find((row) => row.provider === "claude")!;
+    expect(claude.model).toBe("claude-opus-5-5");
+    expect(claude.tokens).toBe(580);
+    expect(claude.share).toBeCloseTo(0.58);
+    expect(claude.routes).toEqual(["wei-s/"]);
+    expect(shares.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(1);
+
+    const details = modelDetailRows(models);
+    const detail = details.find((row) => row.provider === "claude")!;
+    expect(detail).toMatchObject({ model: "claude-opus-5-5", input: 580, routes: ["wei-s/"] });
+    expect(details.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(1);
+
+    expect(modelCounts(models)).toEqual({ models: 2, providers: 2 });
+    expect(modelCounts([model({ provider: "", model: "wei-s/m" }), model({ provider: "", model: "m" })])).toEqual({
+      models: 1,
+      providers: 0,
+    });
+  });
+
+  it("computes non-cached tokens and the cache hit rate", () => {
+    const composition = { input: 100, output: 10, cacheRead: 40, cacheWrite: 5, total: 155 };
+    expect(nonCacheTokens(composition)).toBe(110);
+    expect(cacheHitRatePercent(composition)).toBeCloseTo(40 / 155);
+    expect(cacheHitRatePercent({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 })).toBeNull();
+    expect(formatPercent1(0.947)).toBe("94.7%");
+  });
+
+  it("computes cost per million non-cached tokens and handles missing data", () => {
+    const comp = tokenComposition([
+      model({ input_tokens: 900, output_tokens: 100, cache_read_tokens: 9_000, cache_write_tokens: 0 }),
+    ]);
+    expect(costPerMillionNonCache(null, comp)).toBeNull();
+    expect(costPerMillionNonCache(10, null)).toBeNull();
+    // Denominator is input + output (1,000), cache reads (9,000) must not dilute it.
+    expect(costPerMillionNonCache(10, comp)).toBe(10_000);
+    expect(costPerMillionNonCache(10, tokenComposition([]))).toBeNull();
+  });
+
+  it("formats USD with thousands separators", () => {
+    expect(formatUsdGrouped(35_019)).toBe("$35,019");
+    expect(formatUsdGrouped(17_135)).toBe("$17,135");
+    expect(formatUsdGrouped(140)).toBe("$140");
+    expect(formatUsdGrouped(12.5)).toBe("$12.50");
+    expect(formatUsdGrouped(0)).toBe("$0.00");
+  });
+});
+
+describe("model and cost locale copy (VTX-481)", () => {
+  it("names the new metrics in both languages", () => {
+    expect(zhHans.models.kpi.cache_hit_rate).toContain("缓存命中率");
+    expect(zhHans.models.detail.non_cache).toBe("非缓存");
+    expect(zhHans.models.detail.cache).toBe("缓存");
+    expect(zhHans.models.highlight).toContain("非缓存");
+    expect(zhHans.models.highlight).toContain("费用估算");
+    expect(zhHans.models.kpi.tokens_help).toContain("不含缓存读与缓存写");
+    expect(en.models.kpi.cache_hit_rate).toBe("Cache hit rate");
+    expect(en.models.detail.non_cache).toBe("Non-cached");
+    expect(en.models.detail.cache).toBe("Cached");
+  });
+
+  it("drops the cost coverage metric and names unit cost instead", () => {
+    expect(zhHans.models.kpi).not.toHaveProperty("cost_coverage");
+    expect(zhHans.kpi).not.toHaveProperty("cost_coverage");
+    expect(zhHans.models.kpi).not.toHaveProperty("uncosted");
+    expect(zhHans.models.kpi.unit_cost).toBe("单位成本");
+    expect(zhHans.kpi.cost_per_million).toContain("每百万非缓存 Token");
+    expect(zhHans.kpi.cost_help).toContain("费率表");
+    expect(en.models.kpi.unit_cost).toBe("Unit cost");
+    expect(en.models.kpi).not.toHaveProperty("cost_coverage");
+  });
+});
+
+describe("attentionSummary (VTX-482)", () => {
+  it("takes the largest metric and breaks ties in fixed order", () => {
+    expect(attentionSummary({ blocked: 0, runsFailed: 1563, atRisk: 2 })).toEqual({
+      value: 1563,
+      source: "failedRuns",
+      previous: null,
+    });
+    expect(attentionSummary({ blocked: 5, runsFailed: 1563, atRisk: 2 }).source).toBe("failedRuns");
+    expect(attentionSummary({ blocked: 7, runsFailed: 3, atRisk: 2 })).toEqual({
+      value: 7,
+      source: "blocked",
+      previous: null,
+    });
+    expect(attentionSummary({ blocked: 0, runsFailed: 0, atRisk: 0 })).toEqual({
+      value: 0,
+      source: "blocked",
+      previous: null,
+    });
+    expect(attentionSummary({ blocked: null, runsFailed: undefined, atRisk: Number.NaN })).toEqual({
+      value: 0,
+      source: "blocked",
+      previous: null,
+    });
+    expect(attentionSummary({ blocked: 5, runsFailed: 5, atRisk: 5 }).source).toBe("blocked");
+    expect(attentionSummary({ blocked: 2, runsFailed: 5, atRisk: 5 }).source).toBe("failedRuns");
+    expect(attentionSummary({ blocked: -3, runsFailed: 4, atRisk: 1 }).value).toBe(4);
+  });
+
+  it("follows the winning source for the previous period", () => {
+    expect(
+      attentionSummary({
+        blocked: 5,
+        runsFailed: 1563,
+        atRisk: 2,
+        previousBlocked: 3,
+        previousRunsFailed: 1400,
+        previousAtRisk: 1,
+      }),
+    ).toEqual({ value: 1563, source: "failedRuns", previous: 1400 });
+    expect(
+      attentionSummary({ blocked: 7, runsFailed: 3, atRisk: 2, previousBlocked: 4, previousRunsFailed: 5 }),
+    ).toEqual({ value: 7, source: "blocked", previous: 4 });
+  });
+});
+
+describe("page order and aggregate copy (VTX-482)", () => {
+  it("names the attention source and moves the members subtitle in both languages", () => {
+    expect(zhHans.kpi.attention_source).toEqual({
+      blocked: "阻塞任务",
+      failedRuns: "失败运行",
+      atRisk: "有风险项目",
+    });
+    expect(en.kpi.attention_source).toEqual({
+      blocked: "Blocked tasks",
+      failedRuns: "Failed runs",
+      atRisk: "At-risk projects",
+    });
+    expect(zhHans.members.by_workspace).toBe("按工作区 · 点行看成员明细（页面末尾）");
+    expect(en.members.by_workspace).toBe("By workspace · select a row for member detail (end of page)");
   });
 });

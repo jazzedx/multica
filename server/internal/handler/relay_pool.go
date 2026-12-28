@@ -16,13 +16,12 @@ import (
 
 // Connection modes accepted for relay-capable resources.
 const (
-	connectionModeAdaptive = "adaptive"
-	connectionModeRelay    = "relay"
-	connectionModeDirect   = "direct"
+	connectionModeRelay  = "relay"
+	connectionModeDirect = "direct"
 )
 
 func validConnectionMode(mode string) bool {
-	return mode == connectionModeAdaptive || mode == connectionModeRelay || mode == connectionModeDirect
+	return mode == connectionModeRelay || mode == connectionModeDirect
 }
 
 // connectionModeOrDefault treats an unknown or empty stored value as direct,
@@ -36,7 +35,7 @@ func connectionModeOrDefault(mode string) string {
 
 // usesRelay reports whether a connection mode routes through the relay pool.
 func usesRelay(mode string) bool {
-	return mode == connectionModeRelay || mode == connectionModeAdaptive
+	return mode == connectionModeRelay
 }
 
 type relayPoolConfig struct {

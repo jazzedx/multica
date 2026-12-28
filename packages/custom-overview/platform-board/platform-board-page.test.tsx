@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { TooltipProvider } from "@multica/ui/components/ui/tooltip";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -133,6 +134,8 @@ function workspace(index: number, overrides: Record<string, unknown> = {}) {
       ? [
           { user_id: "u-1", user_name: "Alice", issues_created: 3, issues_done: 2, issues_completed: 2, priority_score: 1, priority_score_completed: 1, comments: 1, runs: 12, runs_succeeded: 11, runs_failed: 1 },
           { user_id: "u-2", user_name: "Bob", issues_created: 1, issues_done: 1, issues_completed: 1, priority_score: 1, priority_score_completed: 1, comments: 0, runs: 5, runs_succeeded: 5, runs_failed: 0 },
+          { user_id: "u-zed", user_name: "Zed", issues_created: 0, issues_done: 0, issues_completed: 0, priority_score: 0, priority_score_completed: 0, comments: 0, runs: 0, runs_succeeded: 0, runs_failed: 0 },
+          { user_id: "u-svc", user_name: "test-bot", kind: "service", issues_created: 0, issues_done: 0, issues_completed: 0, priority_score: 0, priority_score_completed: 0, comments: 0, runs: 5, runs_succeeded: 5, runs_failed: 0 },
         ]
       : [],
     member_code: index === 1
@@ -265,10 +268,21 @@ function report(overrides: Record<string, unknown> = {}) {
 function page(children: ReactNode) {
   return (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      {children}
+      <TooltipProvider delay={0}>{children}</TooltipProvider>
     </QueryClientProvider>
   );
 }
+
+async function hover(element: HTMLElement) {
+  await act(async () => {
+    fireEvent.pointerEnter(element, { pointerType: "mouse" });
+    fireEvent.mouseEnter(element);
+    fireEvent.pointerMove(element, { pointerType: "mouse" });
+    fireEvent.mouseMove(element);
+  });
+}
+
+const tooltip = () => document.querySelector("[data-slot='tooltip-content']") as HTMLElement | null;
 
 function answer(data: unknown = report()) {
   state.request.mockImplementation(async (path: string) => {
@@ -293,7 +307,7 @@ it("renders the KPI band, trend and activity ranking", async () => {
   expect(screen.getByTestId("trend-chart")).toBeTruthy();
   expect(screen.getByTestId("activity-ranking")).toBeTruthy();
   expect(screen.getByTestId("kpi-active-members").textContent).toContain("150");
-  expect(screen.getByTestId("kpi-attention").textContent).toContain("4");
+  expect(screen.getByTestId("kpi-attention").textContent).toContain("15");
   const rows = within(screen.getByTestId("activity-ranking")).getAllByRole("listitem");
   expect(rows).toHaveLength(10);
   expect(screen.getByTestId("rank-rest")).toBeTruthy();
@@ -520,32 +534,40 @@ it("uses the prototype's categorical colors for the four trend dimensions", asyn
   await waitFor(() => expect(screen.getByTestId("trend-current").getAttribute("stroke")).toBe("var(--chart-cat-6)"));
 });
 
-it("shows the workspace owner's name on the ranking row", async () => {
+it("shows the workspace owner in the ranking row tooltip instead of a chip", async () => {
   answer();
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
 
   const owned = screen.getByTestId("ws-row-ws-1");
-  const ownerTag = owned.querySelector("[data-testid='owner-tag']");
-  expect(ownerTag).not.toBeNull();
-  expect(ownerTag!.getAttribute("title")).toBe("Owner 01");
-  expect(ownerTag!.classList.contains("whitespace-nowrap")).toBe(true);
-  expect(ownerTag!.classList.contains("shrink-0")).toBe(true);
+  expect(owned.querySelector("[data-testid='owner-tag']")).toBeNull();
+  const name = within(owned).getByText("Workspace 01");
+  expect(name.getAttribute("title")).toBeNull();
+  await hover(name);
+  const content = tooltip();
+  expect(content).not.toBeNull();
+  expect(content!.textContent).toContain("Owner 01");
+  expect(content!.textContent).toContain("Workspace 01");
+  expect(content!.classList.contains("dark")).toBe(true);
   // The viewer's own membership tag is independent of who owns the workspace.
   expect(within(owned).getByText("you_are_in")).toBeTruthy();
 
   const other = screen.getByTestId("ws-row-ws-2");
-  expect(other.querySelector("[data-testid='owner-tag']")?.getAttribute("title")).toBe("Owner 02");
   expect(within(other).queryByText("you_are_in")).toBeNull();
+  await hover(within(other).getByText("Workspace 02"));
+  expect(tooltip()!.textContent).toContain("Owner 02");
 });
 
-it("omits the owner tag when the workspace has no owner name", async () => {
+it("falls back to the owner email prefix when the owner has no name", async () => {
   const data = report();
   data.workspaces[0] = { ...data.workspaces[0]!, owner_name: "" };
   answer(data);
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
-  expect(screen.getByTestId("ws-row-ws-1").querySelector("[data-testid='owner-tag']")).toBeNull();
+  const row = screen.getByTestId("ws-row-ws-1");
+  expect(row.querySelector("[data-testid='owner-tag']")).toBeNull();
+  await hover(within(row).getByText("Workspace 01"));
+  expect(tooltip()!.textContent).toContain("owner1");
 });
 
 it("stacks the ranking row below the container breakpoint so tags stay in their column", async () => {
@@ -561,7 +583,7 @@ it("stacks the ranking row below the container breakpoint so tags stay in their 
   expect(row.querySelector("[data-testid='rank-bar']")?.className).toContain("@xl:col-start-3");
 });
 
-it("keeps the company tag on one line and truncates long workspace names", async () => {
+it("renders the company as muted text on one line and truncates long workspace names", async () => {
   const longName = `A-very-long-workspace-name-${"x".repeat(120)}`;
   const data = report();
   data.workspaces[0] = { ...data.workspaces[0]!, name: longName };
@@ -570,17 +592,20 @@ it("keeps the company tag on one line and truncates long workspace names", async
   await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
 
   const row = screen.getByTestId("ws-row-ws-1");
-  const tag = row.querySelector("[data-company]");
-  expect(tag).not.toBeNull();
-  expect(tag!.classList.contains("whitespace-nowrap")).toBe(true);
-  expect(tag!.classList.contains("shrink-0")).toBe(true);
+  const company = row.querySelector("[data-company]");
+  expect(company).not.toBeNull();
+  expect(company!.textContent).toBe("companies.hustcad");
+  expect(company!.classList.contains("whitespace-nowrap")).toBe(true);
+  expect(company!.classList.contains("shrink-0")).toBe(true);
+  expect(company!.classList.contains("rounded-sm")).toBe(false);
+  expect(company!.classList.contains("bg-info/10")).toBe(false);
   expect(row.className).not.toContain("minmax(120px,180px)");
 
   const name = within(row).getByText(longName);
   expect(name.classList.contains("min-w-0")).toBe(true);
   expect(name.classList.contains("flex-1")).toBe(true);
   expect(name.classList.contains("truncate")).toBe(true);
-  expect(name.getAttribute("title")).toBe(longName);
+  expect(name.getAttribute("title")).toBeNull();
 
   fireEvent.click(screen.getByTestId("section-toggle-agents"));
   await waitFor(() => expect(screen.getByTestId("section-agents").getAttribute("data-open")).toBe("true"));
@@ -588,7 +613,55 @@ it("keeps the company tag on one line and truncates long workspace names", async
   expect(cellName.classList.contains("min-w-0")).toBe(true);
   expect(cellName.classList.contains("flex-1")).toBe(true);
   expect(cellName.classList.contains("truncate")).toBe(true);
-  expect(cellName.getAttribute("title")).toBe(longName);
+  expect(cellName.getAttribute("title")).toBeNull();
+});
+
+it("drops the company segment when the company filter names one company", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("company-select")).toBeTruthy());
+  fireEvent.mouseDown(screen.getByTestId("company-select"));
+  const poisson = await screen.findByRole("option", { name: "companies.poisson" });
+  fireEvent.mouseMove(poisson);
+  fireEvent.click(poisson);
+  await waitFor(() => expect(screen.getByTestId("company-select").textContent).toContain("companies.poisson"));
+
+  expect(screen.getByTestId("activity-ranking").querySelectorAll("[data-company]")).toHaveLength(0);
+  for (const id of ["agents", "tasks", "projects", "models", "code", "members"] as const) {
+    fireEvent.click(screen.getByTestId(`section-toggle-${id}`));
+    await waitFor(() => expect(screen.getByTestId(`section-${id}`).getAttribute("data-open")).toBe("true"));
+    const section = screen.getByTestId(`section-${id}`);
+    expect(section.querySelectorAll("[data-company]")).toHaveLength(0);
+    expect(within(section).queryByText("you_are_in")).toBeNull();
+  }
+});
+
+it("keeps the company text in all-companies mode and the viewer tag only in the ranking", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
+  expect(within(screen.getByTestId("activity-ranking")).getByText("you_are_in")).toBeTruthy();
+  expect(screen.getByTestId("activity-ranking").querySelectorAll("[data-company]").length).toBeGreaterThan(0);
+
+  for (const id of ["agents", "tasks", "projects", "models", "code", "members"] as const) {
+    fireEvent.click(screen.getByTestId(`section-toggle-${id}`));
+    await waitFor(() => expect(screen.getByTestId(`section-${id}`).getAttribute("data-open")).toBe("true"));
+    const section = screen.getByTestId(`section-${id}`);
+    expect(section.querySelectorAll("[data-company]").length).toBeGreaterThan(0);
+    expect(within(section).queryByText("you_are_in")).toBeNull();
+  }
+});
+
+it("falls back to the unnamed workspace label when name and slug are empty", async () => {
+  const data = report();
+  data.workspaces[0] = { ...data.workspaces[0]!, name: "", slug: "" };
+  answer(data);
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
+  const row = screen.getByTestId("ws-row-ws-1");
+  expect(row.textContent).toContain("unnamed_workspace");
+  await hover(within(row).getByText("unnamed_workspace"));
+  expect(tooltip()!.textContent).toContain("Owner 01");
 });
 
 it("shows the project progress accordion with risk-sorted rows", async () => {
@@ -760,12 +833,484 @@ it("shows the member detail accordion for the selected workspace", async () => {
   expect(within(section).getByText("members.empty")).toBeTruthy();
 });
 
+async function openMembers() {
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-toggle-members")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-members"));
+  await waitFor(() => expect(screen.getByTestId("section-members").getAttribute("data-open")).toBe("true"));
+  return screen.getByTestId("section-members");
+}
+
+it("shows only active members by default with an 8-column main table", async () => {
+  answer();
+  const section = await openMembers();
+  expect(screen.getByTestId("members-scope-label").textContent).toContain("members.only_active");
+  expect(screen.getByTestId("members-scope-label").textContent).toContain("members.active_summary");
+  expect(within(section).getAllByTestId(/^member-row-/)).toHaveLength(3);
+  expect(within(section).queryByText("Zed")).toBeNull();
+  expect(within(section).queryByText("test-bot")).toBeNull();
+  expect(within(screen.getByTestId("member-detail-table")).getAllByRole("columnheader")).toHaveLength(8);
+});
+
+it("expands a member row into the secondary metrics strip", async () => {
+  answer();
+  await openMembers();
+  const button = screen.getByTestId("member-expand-u-1");
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.getByTestId("member-detail-u-1")).toBeTruthy());
+  const detail = screen.getByTestId("member-detail-u-1");
+  expect(detail.textContent).toContain("members.table.priority_score");
+  expect(detail.textContent).toContain("members.table.priority_score_completed");
+  expect(detail.textContent).toContain("members.table.comments");
+  expect(detail.textContent).toContain("members.table.repositories");
+  expect(detail.textContent).toContain("members.line_delta");
+  // The line-count caveat moved from inline text into the dark help tooltip.
+  expect(detail.textContent).not.toContain("members.line_delta_note");
+  expect(detail.querySelector('[data-testid="line-delta-tooltip"]')).not.toBeNull();
+  expect(detail.textContent).toContain("members.table.models");
+  expect(detail.textContent).toContain("claude-opus-5-5");
+  expect(detail.textContent).toContain("glm-5.3-flash");
+  expect(detail.textContent).toContain("+300");
+  expect(detail.textContent).toContain("−40");
+  fireEvent.click(screen.getByTestId("member-expand-u-1"));
+  await waitFor(() => expect(screen.queryByTestId("member-detail-u-1")).toBeNull());
+});
+
+it("truncates the model list in the expanded strip and shows the full list in a tooltip", async () => {
+  const data = report();
+  const first = data.workspaces[0]!;
+  data.workspaces[0] = {
+    ...first,
+    member_models: [
+      ...(first.member_models ?? []),
+      { ...model("model-d", 10), user_id: "u-1", user_name: "Alice" },
+      { ...model("model-e", 10), user_id: "u-1", user_name: "Alice" },
+    ],
+  };
+  answer(data);
+  await openMembers();
+  fireEvent.click(screen.getByTestId("member-expand-u-1"));
+  await waitFor(() => expect(screen.getByTestId("member-detail-u-1")).toBeTruthy());
+  const detail = screen.getByTestId("member-detail-u-1");
+  expect(detail.textContent).toContain("members.models_more");
+  // No native title: the full model list lives in the design-system tooltip.
+  expect(detail.querySelector('[title*="model-e"]')).toBeNull();
+  const trigger = detail.querySelector('[data-testid="models-tooltip"]');
+  expect(trigger).not.toBeNull();
+  // Same hover sequence as board-help-tooltip.test.tsx: Base UI opens on
+  // pointer enter + move, inside one act.
+  await act(async () => {
+    fireEvent.pointerEnter(trigger!, { pointerType: "mouse" });
+    fireEvent.mouseEnter(trigger!);
+    fireEvent.pointerMove(trigger!, { pointerType: "mouse" });
+    fireEvent.mouseMove(trigger!);
+  });
+  // Base UI tooltip popup uses data-slot, not role="tooltip" (same as board-help-tooltip.test.tsx).
+  await waitFor(() => {
+    const content = document.querySelector("[data-slot='tooltip-content']");
+    expect(content).not.toBeNull();
+    expect(content!.textContent).toContain("model-d");
+  });
+});
+
+it("shows a dash for repositories and line delta when a member has no code record", async () => {
+  answer();
+  await openMembers();
+  fireEvent.click(screen.getByTestId("member-expand-unattributed"));
+  await waitFor(() => expect(screen.getByTestId("member-detail-unattributed")).toBeTruthy());
+  const detail = screen.getByTestId("member-detail-unattributed");
+  expect(detail.textContent).toContain("members.table.repositories —");
+  expect(detail.textContent).toContain("members.line_delta —");
+  expect(detail.textContent).not.toContain("+0");
+  expect(detail.textContent).not.toContain("−0");
+});
+
+it("folds zero-activity and service accounts into an expandable rest row", async () => {
+  answer();
+  await openMembers();
+  const toggle = screen.getByTestId("member-rest-toggle");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByTestId("member-rest-row").textContent).toContain("members.folded_rest");
+  fireEvent.click(toggle);
+  await waitFor(() => expect(screen.getByTestId("member-rest-toggle").getAttribute("aria-expanded")).toBe("true"));
+  expect(screen.getByTestId("member-row-u-zed")).toBeTruthy();
+  expect(screen.getByTestId("member-row-u-svc")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("member-rest-toggle"));
+  await waitFor(() => expect(screen.queryByTestId("member-row-u-zed")).toBeNull());
+  expect(screen.queryByTestId("member-row-u-svc")).toBeNull();
+});
+
+async function openCode() {
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-toggle-code")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-code"));
+  await waitFor(() => expect(screen.getByTestId("section-code").getAttribute("data-open")).toBe("true"));
+  return screen.getByTestId("section-code");
+}
+
+it("shows a four-cell code KPI band with line warnings and a 5-column table header", async () => {
+  answer(
+    report({
+      code: { repositories: 87, commits: 4_171, additions: 25_910_000, deletions: 1_610_000 },
+      workspaces: Array.from({ length: 12 }, (_, i) =>
+        workspace(i + 1, {
+          code: {
+            repositories: i < 5 ? 2 : 0,
+            commits: i < 5 ? 100 - i : 0,
+            additions: i === 0 ? 23_880_000 : i < 5 ? 1_000 : 0,
+            deletions: i === 0 ? 1_350_000 : 0,
+          },
+        }),
+      ),
+    }),
+  );
+  const section = await openCode();
+  const kpis = section.querySelectorAll("dl")[0] as HTMLElement;
+  expect(kpis.querySelectorAll("dt")).toHaveLength(4);
+  const dts = Array.from(kpis.querySelectorAll("dt")).map((dt) => dt.textContent);
+  expect(dts).toEqual([
+    "code.kpi.commits",
+    "code.kpi.share",
+    "code.kpi.active",
+    "code.kpi.lines",
+  ]);
+  const dds = kpis.querySelectorAll("dd");
+  expect(dds[0]?.textContent).toContain("4,171");
+  expect(dds[2]?.textContent).toContain("5 / 12");
+  expect(dds[3]?.textContent).toMatch(/^\+[0-9,.]+(万|亿)( \/ −[0-9,.]+(万|亿))?$/);
+  expect(dds[3]?.textContent).toContain("2,591万");
+  expect(kpis.textContent).toContain("code.kpi.commits_sub");
+  expect(kpis.textContent).toContain("code.kpi.active_sub");
+  expect(kpis.textContent).toContain("code.kpi.lines_sub");
+  const thead = screen.getByTestId("code-thead");
+  expect(thead.querySelectorAll("th")).toHaveLength(5);
+  expect(thead.textContent).toContain("code.table.workspace");
+  expect(thead.textContent).toContain("code.table.share");
+  expect(thead.textContent).toContain("code.table.commits");
+  expect(thead.textContent).toContain("code.table.repos");
+  expect(thead.textContent).toContain("code.table.lines");
+});
+
+it("sorts by commits and shows three states for Geoshape, zero and unreadable rows", async () => {
+  const base = workspace(1, {
+    code: { repositories: 9, commits: 2_261, additions: 23_880_000, deletions: 1_350_000 },
+  });
+  const origin = {
+    total: 20,
+    multica: 12,
+    multica_inferred: 0,
+    ai_outside: 2,
+    other: 6,
+    agent_share: 0.6,
+  };
+  const geoshape = workspace(2, {
+    id: "ws-geoshape",
+    name: "Geoshape",
+    slug: "geoshape",
+    origin: null,
+    code: { repositories: 1, commits: 327, additions: 12_000, deletions: 400 },
+  });
+  const zero = workspace(3, {
+    id: "ws-zero",
+    name: "烟机协同",
+    slug: "yanji",
+    origin,
+    code: { repositories: 6, commits: 0, additions: 0, deletions: 0 },
+  });
+  const unreadable = workspace(4, {
+    id: "ws-unreadable",
+    name: "PLM-AI",
+    slug: "plm-ai",
+    origin: null,
+    code: { repositories: null, commits: null, additions: null, deletions: null },
+  });
+  answer(report({ workspaces: [base, geoshape, zero, unreadable] }));
+  await openCode();
+
+  const geoshapeRow = screen.getByTestId("code-row-ws-geoshape");
+  const geoshapeCells = geoshapeRow.querySelectorAll("td");
+  expect(geoshapeCells).toHaveLength(5);
+  expect(geoshapeCells[1]?.textContent).toContain("no_rate");
+  expect(geoshapeCells[1]?.textContent).not.toContain("unavailable");
+  // help-tip is a Tooltip trigger button: the copy lives in aria-label, not title.
+  expect(geoshapeCells[1]?.querySelector("[data-testid='help-tip']")?.getAttribute("aria-label")).toBe(
+    "code.unclassified_help",
+  );
+  expect(geoshapeCells[2]?.textContent).toContain("code.commits_count");
+
+  const zeroRow = screen.getByTestId("code-row-ws-zero");
+  expect(zeroRow.querySelectorAll("td")[2]?.textContent).toContain("code.commits_count");
+  expect(zeroRow.querySelectorAll("td")[1]?.textContent).toContain("no_rate");
+
+  const unreadableRow = screen.getByTestId("code-row-ws-unreadable");
+  expect(unreadableRow.querySelectorAll("td")[1]?.textContent).toContain("unavailable");
+  expect(unreadableRow.querySelectorAll("td")[2]?.textContent).toContain("unavailable");
+  expect(unreadableRow.querySelectorAll("td")[4]?.textContent).toContain("—");
+  expect(unreadableRow.textContent).not.toContain("+0");
+  expect(unreadableRow.textContent).not.toContain("−0");
+
+  const visibleIds = Array.from(
+    screen.getByTestId("code-table").querySelectorAll("tbody tr[data-testid^='code-row-']"),
+  ).map((row) => row.getAttribute("data-testid"));
+  expect(visibleIds).toContain("code-row-ws-geoshape");
+  expect(visibleIds.indexOf("code-row-ws-geoshape")).toBeLessThan(
+    visibleIds.indexOf("code-row-ws-zero"),
+  );
+});
+
+it("expands the aggregated code workspaces row and collapses it again", async () => {
+  answer();
+  await openCode();
+  const toggle = screen.getByTestId("code-rest-toggle");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.textContent).toContain("code.other");
+  const initialRows = screen.getAllByTestId(/^code-row-/);
+  expect(initialRows).toHaveLength(5);
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(screen.getByTestId("code-rest-toggle").getAttribute("aria-expanded")).toBe("true"),
+  );
+  expect(screen.getAllByTestId(/^code-row-/)).toHaveLength(12);
+  expect(screen.getAllByTestId(/^code-row-/).length).toBe(12);
+  fireEvent.click(screen.getByTestId("code-rest-toggle"));
+  await waitFor(() =>
+    expect(screen.getByTestId("code-rest-toggle").getAttribute("aria-expanded")).toBe("false"),
+  );
+  expect(screen.getAllByTestId(/^code-row-/)).toHaveLength(5);
+});
+
 it("shows the code accordion with the repository count", async () => {
   answer();
-  render(page(<PlatformBoardPage />) as never);
-  await waitFor(() => expect(screen.getByTestId("section-code")).toBeTruthy());
-  fireEvent.click(screen.getByTestId("section-toggle-code"));
-  await waitFor(() => expect(screen.getByTestId("code-row-ws-1")).toBeTruthy());
-  expect(screen.getByTestId("section-code").textContent).toContain("code.kpi.repositories");
+  await openCode();
+  expect(screen.getByTestId("section-code").textContent).toContain("code.kpi.commits_sub");
   expect(screen.getByTestId("code-row-ws-1").textContent).toContain("code.repo_count");
+});
+
+it("uses categorical colors and percentages in the token composition (VTX-481)", async () => {
+  answer(
+    report({
+      models: [
+        { ...model("claude-opus-5-5", 1_000, 100), cache_read_tokens: 900, cache_write_tokens: 50 },
+      ],
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-models")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-models"));
+  await waitFor(() => expect(screen.getByTestId("stack-bar")).toBeTruthy());
+
+  const allowed = new Set([
+    "var(--chart-cat-1)",
+    "var(--chart-cat-2)",
+    "var(--chart-cat-3)",
+    "var(--chart-cat-4)",
+  ]);
+  const segments = Array.from(screen.getByTestId("stack-bar").children) as HTMLElement[];
+  expect(segments.length).toBeGreaterThan(0);
+  for (const segment of segments) {
+    expect(allowed.has(segment.style.background)).toBe(true);
+  }
+
+  const section = screen.getByTestId("section-models");
+  const legend = Array.from(section.querySelectorAll("span")).filter((node) =>
+    /\([0-9]+\.[0-9]%\)/.test(node.textContent ?? ""),
+  ) as HTMLElement[];
+  expect(legend.length).toBeGreaterThanOrEqual(4);
+  const swatches = legend
+    .map((node) => node.querySelector("span[aria-hidden='true']") as HTMLElement | null)
+    .filter((node): node is HTMLElement => node !== null);
+  expect(swatches.length).toBeGreaterThanOrEqual(4);
+  for (const swatch of swatches) {
+    expect(allowed.has(swatch.style.background)).toBe(true);
+  }
+  const legendText = legend.map((node) => node.textContent ?? "").join(" | ");
+  expect(legendText).toMatch(/models\.composition\.input\s+\S+\s+\([0-9]+\.[0-9]%\)/);
+});
+
+it("shows cache hit rate, non-cached tokens, estimated cost and unit cost KPIs (VTX-481)", async () => {
+  answer(
+    report({
+      models: [
+        { ...model("claude-opus-5-5", 1_000, 100), cache_read_tokens: 900, cache_write_tokens: 50 },
+      ],
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-models")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-models"));
+  await waitFor(() => expect(screen.getByTestId("stack-bar")).toBeTruthy());
+
+  const kpiValue = (labelKey: string): string => {
+    const label = screen.getByText(labelKey);
+    const cell = label.closest("dt")?.parentElement;
+    const value = cell?.querySelector("dd");
+    return value?.textContent ?? "";
+  };
+  expect(kpiValue("models.kpi.cache_hit_rate")).toMatch(/^[0-9.]+%$/);
+  expect(kpiValue("models.kpi.cache_hit_rate")).toBe("43.9%");
+  expect(kpiValue("models.kpi.tokens")).toBe("1.1k");
+  expect(kpiValue("models.kpi.tokens")).not.toContain("2.1k");
+  expect(kpiValue("models.kpi.unit_cost")).toMatch(/^\$[0-9.,]+\s*\/\s*M$/);
+  expect(screen.queryByLabelText("models.kpi.cost_coverage")).toBeNull();
+  expect(screen.queryByLabelText("models.kpi.uncosted")).toBeNull();
+  expect(screen.getByLabelText("models.kpi.tokens_help")).toBeTruthy();
+});
+
+it("shows the estimated cost as the page-level headline with unit cost as the sub-line", async () => {
+  answer(
+    report({
+      models: [
+        {
+          ...model("claude-opus-5-5", 1_000, 0),
+          uncosted_input_tokens: 999,
+        },
+      ],
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("kpi-cost")).toBeTruthy());
+  const cell = screen.getByTestId("kpi-cost");
+  expect(cell.textContent).toContain("kpi.cost");
+  expect(cell.textContent).not.toContain("kpi.cost_coverage");
+  const headline = cell.querySelector("dd")?.textContent ?? "";
+  expect(headline).toMatch(/^\$[0-9.,]+/);
+  expect(cell.textContent).toContain("kpi.cost_per_million");
+});
+
+it("merges routed model families, collapses the detail table to seven columns and expands rows (VTX-481)", async () => {
+  answer(
+    report({
+      models: [
+        { ...model("claude-opus-5-5", 390), cost_usd_ticks: 35_019 * 10_000_000_000 },
+        { ...model("wei-s/claude-opus-5-5", 190), cost_usd_ticks: 0 },
+      ],
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-models")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-models"));
+  await waitFor(() => expect(screen.getByTestId("model-detail-claude\u0000claude-opus-5-5")).toBeTruthy());
+
+  const section = screen.getByTestId("section-models");
+  const table = section.querySelector("table") as HTMLTableElement;
+  expect(table.querySelectorAll("thead th")).toHaveLength(7);
+  expect(within(table).getAllByTestId(/^model-detail-/)).toHaveLength(1);
+
+  const feeCells = Array.from(table.querySelectorAll('tbody tr[data-testid^="model-detail-"]')).map(
+    (row) => row.querySelectorAll("td")[row.querySelectorAll("td").length - 1]?.textContent ?? "",
+  );
+  for (const fee of feeCells) {
+    expect(fee).toMatch(/^\$[0-9,]+(\.[0-9]+)?$/);
+  }
+  expect(feeCells[0]).toBe("$35,019");
+
+  const expand = screen.getByTestId("model-expand-claude\u0000claude-opus-5-5");
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(expand);
+  await waitFor(() => expect(expand.getAttribute("aria-expanded")).toBe("true"));
+  const expanded = document.getElementById("model-detail-extra-claude\u0000claude-opus-5-5");
+  expect(expanded).toBeTruthy();
+  expect(expanded!.textContent).toContain("models.detail.input");
+  expect(expanded!.textContent).toContain("models.detail.output");
+  expect(expanded!.textContent).toContain("models.detail.cache_read");
+  expect(expanded!.textContent).toContain("models.detail.cache_write");
+});
+
+it("orders the seven sections from activity to members (VTX-482)", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-activity")).toBeTruthy());
+  const order = Array.from(document.querySelectorAll('[data-testid^="section-"]'))
+    .map((node) => node.getAttribute("data-testid") ?? "")
+    .filter((id) => !id.startsWith("section-toggle-"))
+    .map((id) => id.replace(/^section-/, ""));
+  expect(order).toEqual(["activity", "agents", "tasks", "projects", "models", "code", "members"]);
+});
+
+it("shows the largest attention value without warning color when nothing is blocked (VTX-482)", async () => {
+  answer(
+    report({
+      tasks: {
+        created: 90,
+        done: 72,
+        closed: 6,
+        completed: 72,
+        blocked: 0,
+        daily: days.map((date, i) => ({ date, created: 5 + i, completed: 4 + i })),
+      },
+      agents: {
+        total: 24,
+        runs: 2000,
+        runs_succeeded: 437,
+        runs_failed: 1563,
+        runs_cancelled: 5,
+        daily: [],
+      },
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("kpi-attention")).toBeTruthy());
+  const cell = screen.getByTestId("kpi-attention");
+  expect(cell.querySelector("dd")?.textContent).toContain("1,563");
+  expect(cell.querySelector("dd")?.className).not.toContain("text-warning");
+});
+
+it("warns on the attention value when blocked tasks exist (VTX-482)", async () => {
+  answer(
+    report({
+      tasks: {
+        created: 90,
+        done: 72,
+        closed: 6,
+        completed: 72,
+        blocked: 5,
+        daily: days.map((date, i) => ({ date, created: 5 + i, completed: 4 + i })),
+      },
+      agents: {
+        total: 24,
+        runs: 200,
+        runs_succeeded: 196,
+        runs_failed: 4,
+        runs_cancelled: 0,
+        daily: [],
+      },
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("kpi-attention")).toBeTruthy());
+  const cell = screen.getByTestId("kpi-attention");
+  expect(cell.querySelector("dd")?.textContent).toContain("5");
+  expect(cell.querySelector("dd")?.className).toContain("text-warning");
+});
+
+it("expands and collapses the remaining workspaces in tasks, models and members (VTX-482)", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-activity")).toBeTruthy());
+  for (const key of ["tasks", "models", "members"] as const) {
+    fireEvent.click(screen.getByTestId(`section-toggle-${key}`));
+    await waitFor(() => expect(screen.getByTestId(`section-${key}`).getAttribute("data-open")).toBe("true"));
+    const toggle = screen.getByTestId(`${key}-rest-toggle`);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(screen.getByTestId(`${key}-rest-toggle`).getAttribute("aria-expanded")).toBe("true"),
+    );
+    expect(within(screen.getByTestId(`section-${key}`)).getAllByTestId(/rest-row-/)).toHaveLength(7);
+    fireEvent.click(screen.getByTestId(`${key}-rest-toggle`));
+    await waitFor(() =>
+      expect(screen.getByTestId(`${key}-rest-toggle`).getAttribute("aria-expanded")).toBe("false"),
+    );
+    expect(within(screen.getByTestId(`section-${key}`)).queryAllByTestId(/rest-row-/)).toHaveLength(0);
+  }
+});
+
+it("shows the moved members subtitle (VTX-482)", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-members")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-members"));
+  await waitFor(() => expect(screen.getByTestId("section-members").getAttribute("data-open")).toBe("true"));
+  expect(screen.getByTestId("section-members").textContent).toContain("members.by_workspace");
 });

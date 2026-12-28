@@ -44,9 +44,9 @@ import {
   ServerAgentAccessLabel,
 } from "../../resources/server-agent-access";
 import {
-  RelayRouteField,
-  RelayRouteName,
-  useValidateRelay,
+  ConnectionModeField,
+  ConnectionModeName,
+  useValidateRelayMode,
 } from "./relay-access";
 import { SettingsReadOnlyNotice, SettingsTab } from "./settings-layout";
 
@@ -228,7 +228,7 @@ function ConnectionList({ ws }: { ws: string }) {
                 <p className="break-all text-caption text-muted-foreground">
                   {s.protocol.toUpperCase()} · {s.host}:{s.port} ·{" "}
                   <ServerAgentAccessLabel ws={ws} server={s} /> ·{" "}
-                  <RelayRouteName wsId={ws} relayId={s.relay_id} />
+                  <ConnectionModeName mode={s.connection_mode ?? (s.relay_id ? "relay" : "direct")} />
                 </p>
                 {result && (
                   <p
@@ -347,9 +347,11 @@ function ConnectionForm({
 }) {
   const t = useResourceText();
   const actions = useServerActions(ws);
-  const validateRelay = useValidateRelay(ws);
+  const validateRelayMode = useValidateRelayMode(ws);
   const { t: settingsText } = useT("settings");
-  const [relayId, setRelayId] = useState(server?.relay_id ?? null);
+  const [connectionMode, setConnectionMode] = useState<"relay" | "direct">(
+    server?.connection_mode === "relay" || server?.relay_id ? "relay" : "direct",
+  );
   const [agentAccess, setAgentAccess] = useState<ServerAgentAccess>(
     server?.agent_access ?? "selected",
   );
@@ -394,8 +396,8 @@ function ConnectionForm({
   const transfer = protocol === "sftp" || protocol === "ftp";
   const sameTarget =
     !!server &&
-    relayId === (server.relay_id ?? null) &&
-    (!relayId ||
+    connectionMode === (server.connection_mode ?? (server.relay_id ? "relay" : "direct")) &&
+    (connectionMode !== "relay" ||
       !transfer ||
       (root.trim() || DEFAULT_TRANSFER_ROOT) ===
         (server.root_path || DEFAULT_TRANSFER_ROOT)) &&
@@ -439,7 +441,7 @@ function ConnectionForm({
     }
     const input: ConnectionInput = {
       name: name.trim(),
-      relay_id: relayId,
+      connection_mode: connectionMode,
       host: host.trim(),
       port: Number(port),
       protocol,
@@ -461,9 +463,9 @@ function ConnectionForm({
     setChallenge(null);
     setResult(null);
     try {
-      if (relayId) {
+      if (connectionMode === "relay") {
         try {
-          await validateRelay(relayId);
+          await validateRelayMode();
         } catch {
           setResult("relay_unavailable");
           return;
@@ -482,10 +484,10 @@ function ConnectionForm({
       const fp = requestedFingerprint(e);
       if (fp) setChallenge({ fingerprint: fp, intent });
       else if (
-        relayId &&
+        connectionMode === "relay" &&
         e instanceof ApiError &&
-        e.status === 503 &&
-        e.message === "workspace relay unavailable"
+        (e.status === 503 && e.message === "workspace relay unavailable" ||
+          e.status === 400 && e.message === "relay is unavailable in this workspace")
       )
         setResult("relay_unavailable");
       else if (e instanceof ApiError && e.status === 403)
@@ -552,19 +554,19 @@ function ConnectionForm({
               </select>
             </Field>
             <div className="sm:col-span-2">
-              <RelayRouteField
+              <ConnectionModeField
                 wsId={ws}
-                relayId={relayId}
+                mode={connectionMode}
                 disabled={busy}
                 onChange={(next) => {
-                  if (next === relayId) return;
-                  setRelayId(next);
+                  if (next === connectionMode) return;
+                  setConnectionMode(next);
                   setFingerprint("");
                   setSecret("");
                   clear();
                 }}
               />
-              {relayId && (
+              {connectionMode === "relay" && (
                 <p className="mt-1.5 text-caption text-muted-foreground">
                   {secure
                     ? settingsText(($) => $.relays.ssh_target_hint)

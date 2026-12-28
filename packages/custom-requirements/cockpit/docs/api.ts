@@ -361,11 +361,17 @@ export async function askAnalysisAssistant(input: {
   return parseAnalysisAssistantReply(raw);
 }
 
+export interface RequirementGateChoice {
+  itemId: string;
+  optionId: string;
+}
+
 export interface RequirementGateRequest {
   issueId: string;
   gateId: string;
   note?: string;
   architectureChanged?: boolean;
+  choices?: RequirementGateChoice[];
 }
 
 export interface RecordedGateDocument {
@@ -375,12 +381,38 @@ export interface RecordedGateDocument {
   revision: number;
 }
 
+export interface RequirementGateDecision {
+  itemId: string;
+  question: string;
+  optionId: string;
+  label: string;
+}
+
 export interface RequirementGateResult {
   issueId: string;
   gateId: string;
   gateTitle: string;
   approvedGates: string[];
   recordedDocuments: RecordedGateDocument[];
+  decisions: RequirementGateDecision[];
+  comment: string;
+}
+
+export interface GateDecisionRequest {
+  issueId: string;
+  gateId: string;
+  itemId: string;
+  optionId: string;
+}
+
+export interface GateDecisionResult {
+  issueId: string;
+  gateId: string;
+  itemId: string;
+  optionId: string;
+  optionLabel: string;
+  question: string;
+  commentId: string;
   comment: string;
 }
 
@@ -409,6 +441,22 @@ export function parseGateResult(raw: unknown): RequirementGateResult {
         ];
       })
     : [];
+  const decisions = Array.isArray(record.decisions)
+    ? record.decisions.flatMap((entry) => {
+        const item = asRecord(entry);
+        if (!item) return [];
+        const itemId = typeof item.itemId === "string" ? item.itemId : "";
+        if (!itemId) return [];
+        return [
+          {
+            itemId,
+            question: typeof item.question === "string" ? item.question : "",
+            optionId: typeof item.optionId === "string" ? item.optionId : "",
+            label: typeof item.label === "string" ? item.label : "",
+          },
+        ];
+      })
+    : [];
   return {
     issueId: typeof record.issueId === "string" ? record.issueId : "",
     gateId: typeof record.gateId === "string" ? record.gateId : "",
@@ -417,6 +465,7 @@ export function parseGateResult(raw: unknown): RequirementGateResult {
       ? record.approvedGates.filter((entry): entry is string => typeof entry === "string")
       : [],
     recordedDocuments: recorded,
+    decisions,
     comment: typeof record.comment === "string" ? record.comment : "",
   };
 }
@@ -437,6 +486,9 @@ export function gateProblemsFromError(error: unknown): string[] {
 export async function submitRequirementGate(
   input: RequirementGateRequest,
 ): Promise<RequirementGateResult> {
+  const choices = input.choices?.filter(
+    (choice) => choice.itemId.trim() !== "" && choice.optionId.trim() !== "",
+  );
   const raw = await api.request("/api/requirements/gate", {
     method: "POST",
     body: JSON.stringify({
@@ -444,9 +496,37 @@ export async function submitRequirementGate(
       gateId: input.gateId,
       ...(input.note?.trim() ? { note: input.note.trim() } : {}),
       ...(input.architectureChanged ? { architectureChanged: true } : {}),
+      ...(choices && choices.length > 0 ? { choices } : {}),
     }),
   });
   return parseGateResult(raw);
+}
+
+/** Saves one human option choice for a precheck confirm item (server is the source of truth). */
+export async function submitGateDecision(
+  input: GateDecisionRequest,
+): Promise<GateDecisionResult> {
+  const raw = await api.request("/api/requirements/gate-decision", {
+    method: "POST",
+    body: JSON.stringify({
+      issueId: input.issueId,
+      gateId: input.gateId,
+      itemId: input.itemId,
+      optionId: input.optionId,
+    }),
+  });
+  const record = asRecord(raw) ?? {};
+  const str = (value: unknown) => (typeof value === "string" ? value : "");
+  return {
+    issueId: str(record.issueId),
+    gateId: str(record.gateId),
+    itemId: str(record.itemId),
+    optionId: str(record.optionId),
+    optionLabel: str(record.optionLabel),
+    question: str(record.question),
+    commentId: str(record.commentId),
+    comment: str(record.comment),
+  };
 }
 
 /** Batch-creates the confirmed L1 child issues of an L0 requirement (idempotent by title). */
