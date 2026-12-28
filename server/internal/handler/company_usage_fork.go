@@ -163,8 +163,12 @@ type CompanyWorkspaceMemberModel struct {
 // comment and agent-run figures inside one workspace, mirroring the delivery
 // board's member detail.
 type CompanyWorkspaceMemberStat struct {
-	UserID                 string `json:"user_id"`
-	UserName               string `json:"user_name"`
+	UserID   string `json:"user_id"`
+	UserName string `json:"user_name"`
+	// Email and Name are the member account's email and display name (the
+	// Chinese name when the account has one), for admins syncing user data.
+	Email                  string `json:"email"`
+	Name                   string `json:"name"`
 	IssuesCreated          int64  `json:"issues_created"`
 	IssuesDone             int64  `json:"issues_done"`
 	IssuesCompleted        int64  `json:"issues_completed"`
@@ -493,6 +497,7 @@ type companyWorkspaceMemberTask struct {
 	workspaceID            string
 	userID                 string
 	userName               string
+	userEmail              string
 	issuesCreated          int64
 	issuesDone             int64
 	issuesCompleted        int64
@@ -1113,6 +1118,7 @@ func (h *Handler) loadCompanyStatsMeasures(
 		for i, row := range rows {
 			items[i] = companyWorkspaceMemberTask{
 				workspaceID: uuidToString(row.WorkspaceID), userID: row.UserID, userName: row.UserName,
+				userEmail:     row.UserEmail,
 				issuesCreated: row.IssuesCreated, issuesDone: row.IssuesDone, issuesCompleted: row.IssuesCompleted,
 				priorityScore: row.PriorityScore, priorityScoreCompleted: row.PriorityScoreCompleted,
 				comments: row.Comments, runs: row.Runs, runsSucceeded: row.RunsSucceeded, runsFailed: row.RunsFailed,
@@ -1486,7 +1492,7 @@ func foldCompanyStats(
 				continue
 			}
 			resp.Workspaces[wi].MemberStats = append(resp.Workspaces[wi].MemberStats, CompanyWorkspaceMemberStat{
-				UserID: row.userID, UserName: row.userName,
+				UserID: row.userID, UserName: row.userName, Email: row.userEmail, Name: row.userName,
 				IssuesCreated: row.issuesCreated, IssuesDone: row.issuesDone, IssuesCompleted: row.issuesCompleted,
 				PriorityScore: row.priorityScore, PriorityScoreCompleted: row.priorityScoreCompleted,
 				Comments: row.comments, Runs: row.runs, RunsSucceeded: row.runsSucceeded, RunsFailed: row.runsFailed,

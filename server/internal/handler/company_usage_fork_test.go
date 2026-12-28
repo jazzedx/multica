@@ -435,10 +435,12 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 				{workspaceID: idB, commits: 1, additions: 10, deletions: 5},
 			}},
 			memberTasks: companyStatsMeasure[[]companyWorkspaceMemberTask]{rows: []companyWorkspaceMemberTask{
-				{workspaceID: idA, userID: "u1", userName: "Owner A", issuesCreated: 14, issuesDone: 10,
+				{workspaceID: idA, userID: "u1", userName: "Owner A", userEmail: "owner-a@hustcad.com",
+					issuesCreated: 14, issuesDone: 10,
 					issuesCompleted: 12, priorityScore: 42, priorityScoreCompleted: 36, comments: 7,
 					runs: 60, runsSucceeded: 55, runsFailed: 5},
-				{workspaceID: idB, userID: "u2", userName: "Owner B", issuesCreated: 6, issuesDone: 2,
+				{workspaceID: idB, userID: "u2", userName: "Owner B", userEmail: "owner-b@poissonsoft.com",
+					issuesCreated: 6, issuesDone: 2,
 					issuesCompleted: 3, priorityScore: 15, priorityScoreCompleted: 9, comments: 2,
 					runs: 30, runsSucceeded: 20, runsFailed: 5},
 			}},
@@ -560,7 +562,8 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 		t.Fatalf("wsA member stats = %+v", resp.Workspaces[0].MemberStats)
 	}
 	stat := resp.Workspaces[0].MemberStats[0]
-	if stat.UserID != "u1" || stat.UserName != "Owner A" || stat.IssuesCreated != 14 || stat.IssuesDone != 10 ||
+	if stat.UserID != "u1" || stat.UserName != "Owner A" || stat.Email != "owner-a@hustcad.com" || stat.Name != "Owner A" ||
+		stat.IssuesCreated != 14 || stat.IssuesDone != 10 ||
 		stat.IssuesCompleted != 12 || stat.PriorityScore != 42 || stat.PriorityScoreCompleted != 36 ||
 		stat.Comments != 7 || stat.Runs != 60 || stat.RunsSucceeded != 55 || stat.RunsFailed != 5 {
 		t.Errorf("wsA member stat = %+v", stat)
@@ -883,7 +886,10 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 	if memberStat == nil {
 		t.Fatalf("member stats missing %s: %+v", f.member, adminRow.MemberStats)
 	}
-	if memberStat.UserName != "Company member" || memberStat.IssuesCreated != 3 || memberStat.IssuesDone != 1 || memberStat.IssuesCompleted != 1 {
+	if memberStat.UserName != "Company member" || memberStat.Name != "Company member" ||
+		!strings.HasPrefix(memberStat.Email, "company-member-stats-queries-") ||
+		!strings.HasSuffix(memberStat.Email, "@company-usage.test") ||
+		memberStat.IssuesCreated != 3 || memberStat.IssuesDone != 1 || memberStat.IssuesCompleted != 1 {
 		t.Errorf("member stat = %+v", *memberStat)
 	}
 	// Member code: the cached commit authored as "Company member" matches the
