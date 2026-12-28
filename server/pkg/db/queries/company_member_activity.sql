@@ -351,7 +351,7 @@ WITH win AS (
     SELECT @since::timestamptz AS since, @until::timestamptz AS until,
            '00000000-0000-0000-0000-000000000000'::uuid AS missing
 ), roster AS MATERIALIZED (
-    SELECT m.workspace_id, m.user_id, u.name
+    SELECT m.workspace_id, m.user_id, u.name, u.email
     FROM member m JOIN "user" u ON u.id = m.user_id
     WHERE m.workspace_id = ANY(@workspace_ids::uuid[]) AND u.kind = 'human'
 ), visible AS MATERIALIZED (
@@ -433,6 +433,7 @@ WITH win AS (
 SELECT r.workspace_id,
        r.user_id::text AS user_id,
        r.name::text AS user_name,
+       r.email::text AS user_email,
        COALESCE(s.issues_created, 0)::bigint AS issues_created,
        COALESCE(s.issues_done, 0)::bigint AS issues_done,
        COALESCE(s.issues_completed, 0)::bigint AS issues_completed,
