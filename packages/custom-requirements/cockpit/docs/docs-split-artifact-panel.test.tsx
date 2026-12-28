@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { AnalysisAssistantSuggestion } from "./analysis-model";
+import { splitSuggestionsComment, type AnalysisAssistantSuggestion } from "./analysis-model";
 import type { WorkbenchRequirement } from "../workbench-model";
 import type { DocsCatalog } from "./model";
 
@@ -571,5 +571,77 @@ describe("VTX-341 split suggestion artifact panel", () => {
     await waitFor(() =>
       expect(container.querySelector("[data-split-artifact-version]")?.textContent).toBe("v2"),
     );
+  });
+
+  it("shows splitProblems and a rejected empty state instead of silent empty suggestions", async () => {
+    const { container } = renderPanel({
+      suggestion: {
+        scopeDraft: [],
+        exclusionDraft: [],
+        oqSuggestions: [],
+        knowledgeSuggestions: [],
+        splitProblems: [
+          "拆分建议：L1「审核入口」的受影响质量属性「可维护性」不在 L0 NFR 六项内",
+        ],
+      },
+    });
+    await waitFor(() => expect(container.querySelector("[data-split-problems]")).toBeTruthy());
+    expect(container.querySelector("[data-split-problems]")?.textContent).toContain(
+      "AI 拆分建议未通过校验（1 条）",
+    );
+    expect(
+      container.querySelector('[data-split-problem-index="0"]')?.textContent,
+    ).toContain("可维护性");
+    const empty = await waitFor(() => {
+      const found = container.querySelector("[data-split-artifact-empty]");
+      if (!found) throw new Error("rejected empty state missing");
+      return found;
+    });
+    expect(empty.textContent).toContain("AI 返回的拆分建议均被校验拒绝");
+    expect(empty.textContent).not.toContain("暂无 AI 拆分建议");
+  });
+
+  it("does not report a zero-story precheck as passed", async () => {
+    const { container } = renderPanel({ suggestion: null });
+    await waitFor(() => expect(container.querySelector("[data-split-artifact-empty]")).toBeTruthy());
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-split-precheck-state]")?.getAttribute("data-split-precheck-state"),
+      ).toBe("empty"),
+    );
+    const badge = container.querySelector("[data-split-precheck-state]");
+    expect(badge?.textContent).toBe("待生成拆分项");
+    expect(container.querySelector("[data-split-precheck]")?.textContent).not.toContain("已通过");
+  });
+
+  it("restores the latest AI split suggestions and problems from the timeline", async () => {
+    mocks.timeline = [
+      {
+        type: "comment",
+        created_at: "2026-12-28T11:00:00Z",
+        content: splitSuggestionsComment("REQ-0241", "task-1", {
+          splitSuggestions: [
+            {
+              title: "恢复的拆分项",
+              level: "L1",
+              feature: "工作过程可视化",
+              scope: "重新进入后恢复的说明",
+              exclusions: [],
+              independentAcceptance: true,
+              independentDelivery: true,
+              affectedQualityAttributes: ["功能性"],
+              sources: ["M-001"],
+            },
+          ],
+          splitProblems: ["拆分建议：L1「被拒项」缺少可追溯来源"],
+        }),
+      },
+    ];
+    const { container } = renderPanel({ suggestion: null });
+    await waitFor(() =>
+      expect(container.querySelectorAll("[data-split-story]").length).toBe(1),
+    );
+    expect(container.querySelector("[data-split-story]")?.textContent).toContain("恢复的拆分项");
+    expect(container.querySelector("[data-split-problems]")?.textContent).toContain("被拒项");
   });
 });

@@ -241,9 +241,14 @@ describe("source trace and requirement properties", () => {
     expect(parseSourceTrace("没有小节").present).toBe(false);
   });
 
-  it("keeps paragraph anchors (MAT-NNN#p-NN) in the 素材 list verbatim", () => {
+  it("normalizes paragraph anchors (MAT-NNN#p-NN) in the 素材 list to the bare id", () => {
     const parsed = parseSourceTrace("## 来源追溯\n\n- 素材：MAT-001#p-03、MAT-002");
-    expect(parsed.materials).toEqual(["MAT-001#p-03", "MAT-002"]);
+    expect(parsed.materials).toEqual(["MAT-001", "MAT-002"]);
+    expect(parsed.materialRefs?.[0]).toEqual({
+      id: "MAT-001",
+      label: "MAT-001#p-03",
+      docId: "",
+    });
   });
 
   it("normalizes engineer direct input to 内部 with default 轻量 and 研发", () => {

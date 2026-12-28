@@ -241,10 +241,79 @@ export interface RequirementSourceTrace {
   source: string | null;
   materials: string[];
   knowledge: string[];
+  /** Normalized material references parsed from `- 素材：`, aligned with Go `ParseTraceRefs`. */
+  materialRefs?: TraceRef[];
+  /** Normalized knowledge references parsed from `- 知识条目：`. */
+  knowledgeRefs?: TraceRef[];
   stageDocs: string[];
   feedback: string | null;
   directInputBy: string | null;
   note: string | null;
+}
+
+export interface TraceRef {
+  /** Canonical id (uppercase; `#p-NN` stripped for materials); raw text when no id is recognizable. */
+  id: string;
+  /** Original list item text, used for gap diagnostics. */
+  label: string;
+  /** Doc UUID from a mention link, empty when absent. */
+  docId: string;
+}
+
+const TRACE_MENTION = /\[([^\]]*)\]\(mention:\/\/doc\/([^)\s]+)\)/;
+const TRACE_MATERIAL_REF = /\bMAT-\d{3,}(?:#p-\d{2,})?\b/i;
+const TRACE_KNOWLEDGE_REF = /\b(?:BP|BR|TM|RL|PN|OQ)-\d{3,}\b/i;
+
+type TraceRefKind = "material" | "knowledge";
+
+function canonicalTraceRefID(label: string, kind?: TraceRefKind): string {
+  if (kind !== "knowledge") {
+    const material = TRACE_MATERIAL_REF.exec(label);
+    if (material) return material[0].replace(/#p-\d{2,}$/i, "").toUpperCase();
+  }
+  if (kind !== "material") {
+    const knowledge = TRACE_KNOWLEDGE_REF.exec(label);
+    if (knowledge) return knowledge[0].toUpperCase();
+  }
+  return "";
+}
+
+function parseTraceRefsFor(value: string, kind?: TraceRefKind): TraceRef[] {
+  const refs: TraceRef[] = [];
+  const seen = new Set<string>();
+  for (const part of value.split(/[、,，]/)) {
+    const label = part.trim();
+    if (!label) continue;
+    const mention = TRACE_MENTION.exec(label);
+    const docId = mention?.[2]?.trim() ?? "";
+    const id = canonicalTraceRefID(label, kind) || label;
+    const key = label.toUpperCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    refs.push({ id, label, docId });
+  }
+  return refs;
+}
+
+/**
+ * Parses a 来源追溯 list item list into normalized references, mirroring the
+ * Go `requirementmgmt.ParseTraceRefs` rules (bare id, `MAT-NNN#p-NN`, mention
+ * link, parenthesized description).
+ */
+export function parseTraceRefs(value: string): TraceRef[] {
+  return parseTraceRefsFor(value);
+}
+
+function uniqueTraceRefIDs(refs: readonly TraceRef[]): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const ref of refs) {
+    const key = ref.id.toUpperCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    ids.push(ref.id);
+  }
+  return ids;
 }
 
 function splitTraceList(value: string): string[] {
@@ -261,6 +330,8 @@ export function parseSourceTrace(description: string | null | undefined): Requir
     source: null,
     materials: [],
     knowledge: [],
+    materialRefs: [],
+    knowledgeRefs: [],
     stageDocs: [],
     feedback: null,
     directInputBy: null,
@@ -287,12 +358,18 @@ export function parseSourceTrace(description: string | null | undefined): Requir
       case "来源":
         trace.source = value;
         break;
-      case "素材":
-        trace.materials = splitTraceList(value);
+      case "素材": {
+        const refs = parseTraceRefsFor(value, "material");
+        trace.materialRefs = refs;
+        trace.materials = uniqueTraceRefIDs(refs);
         break;
-      case "知识条目":
-        trace.knowledge = splitTraceList(value);
+      }
+      case "知识条目": {
+        const refs = parseTraceRefsFor(value, "knowledge");
+        trace.knowledgeRefs = refs;
+        trace.knowledge = uniqueTraceRefIDs(refs);
         break;
+      }
       case "阶段文档":
         trace.stageDocs = splitTraceList(value);
         break;

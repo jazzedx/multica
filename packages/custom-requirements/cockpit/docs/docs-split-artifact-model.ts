@@ -48,8 +48,12 @@ export interface SplitArtifactPrecheckItem {
   kind: SplitArtifactPrecheckKind;
 }
 
+export type SplitArtifactPrecheckState = "empty" | "passed" | "blocked";
+
 export interface SplitArtifactPrecheck {
   passed: boolean;
+  /** Three-way UI state: no stories yet, all sources valid, or gaps to fix. */
+  state: SplitArtifactPrecheckState;
   /** Human-readable summary rows of the 来源预检 card. */
   checks: string[];
   items: SplitArtifactPrecheckItem[];
@@ -302,12 +306,21 @@ export function splitArtifactPrecheck(
   stories: readonly SplitArtifactStory[],
   options: readonly SplitSourceOption[],
 ): SplitArtifactPrecheck {
+  const activeStories = splitArtifactActiveStories(stories);
+  if (activeStories.length === 0) {
+    return {
+      passed: false,
+      state: "empty",
+      checks: ["暂无拆分项，无法执行来源预检"],
+      items: [],
+    };
+  }
   const known = new Set(options.map((option) => option.id.trim().toUpperCase()));
   const items: SplitArtifactPrecheckItem[] = [];
   let validRefs = 0;
   let totalRefs = 0;
   let checkedStories = 0;
-  for (const story of splitArtifactActiveStories(stories)) {
+  for (const story of activeStories) {
     checkedStories += 1;
     const sources = story.sources.map((source) => source.trim()).filter(Boolean);
     if (sources.length === 0) {
@@ -333,7 +346,8 @@ export function splitArtifactPrecheck(
   if (items.length > 0) {
     checks.push("逐条补齐或移除无效来源后，才能接受拆分建议");
   }
-  return { passed: items.length === 0, checks, items };
+  const passed = items.length === 0;
+  return { passed, state: passed ? "passed" : "blocked", checks, items };
 }
 
 const TOKEN_ASCII = /[a-z0-9]+/gi;

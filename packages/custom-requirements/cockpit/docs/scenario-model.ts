@@ -282,6 +282,7 @@ export function buildScenarioAssistantRequest(input: {
   if (capability.scope === "requirement" && issueId) {
     return {
       ...base,
+      ...(requirementId ? { requirementId } : {}),
       ...(capability.intent === "question" ? { intent: capability.intent } : {}),
       issueId,
     };

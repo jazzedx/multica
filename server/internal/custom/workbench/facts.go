@@ -451,7 +451,8 @@ func loadFacts(ctx context.Context, store Store, workspaceID, issueID pgtype.UUI
 			continue
 		}
 		if strings.Contains(comment.Content, "analysis:session") ||
-			strings.Contains(comment.Content, "analysis:decision") {
+			strings.Contains(comment.Content, "analysis:decision") ||
+			strings.Contains(comment.Content, "analysis:split-suggestions") {
 			continue
 		}
 		contents = append(contents, comment.Content)

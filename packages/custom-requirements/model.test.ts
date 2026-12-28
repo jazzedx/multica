@@ -8,6 +8,8 @@ import {
   firstDocMention,
   isRequirementIssue,
   parseAcceptanceCriteria,
+  parseSourceTrace,
+  parseTraceRefs,
   prdDocContent,
   prdDocIdOf,
   prdDocTitle,
@@ -569,5 +571,50 @@ describe("requirement list checks", () => {
       { id: "r1", identifier: "MUL-201", title: "支付风控", parent_issue_id: "f1" },
     ];
     expect(requirementListProblems(features, requirements).join("")).toContain("MUL-102");
+  });
+});
+
+describe("source trace reference parsing", () => {
+  it("extracts canonical ids from bare, anchored and mention-wrapped items", () => {
+    const description = [
+      "## 来源追溯",
+      "",
+      "- 来源：内部",
+      "- 素材：MAT-003（[MAT-003 互联网调研：AI 原生研发全链路与 FDE 控制台对标](mention://doc/86aa9464-7527-42bc-8c3a-5f183f7eea89)）",
+      "- 知识条目：[BR-001 退货规则](mention://doc/doc-br) 说明、OQ-003",
+    ].join("\n");
+    const trace = parseSourceTrace(description);
+    expect(trace.present).toBe(true);
+    expect(trace.materials).toEqual(["MAT-003"]);
+    expect(trace.materialRefs?.[0]).toEqual({
+      id: "MAT-003",
+      label:
+        "MAT-003（[MAT-003 互联网调研：AI 原生研发全链路与 FDE 控制台对标](mention://doc/86aa9464-7527-42bc-8c3a-5f183f7eea89)）",
+      docId: "86aa9464-7527-42bc-8c3a-5f183f7eea89",
+    });
+    expect(trace.knowledge).toEqual(["BR-001", "OQ-003"]);
+  });
+
+  it("keeps original labels per item while deduping canonical ids", () => {
+    expect(parseTraceRefs("mat-004#p-12、MAT-005, MAT-005")).toEqual([
+      { id: "MAT-004", label: "mat-004#p-12", docId: "" },
+      { id: "MAT-005", label: "MAT-005", docId: "" },
+    ]);
+    const trace = parseSourceTrace("## 来源追溯\n\n- 素材：MAT-001#p-03、MAT-001");
+    expect(trace.materials).toEqual(["MAT-001"]);
+    expect(trace.materialRefs?.map((ref) => [ref.id, ref.label])).toEqual([
+      ["MAT-001", "MAT-001#p-03"],
+      ["MAT-001", "MAT-001"],
+    ]);
+  });
+
+  it("falls back to the original text when no canonical id is present", () => {
+    expect(parseTraceRefs("访谈纪要（[原文](mention://doc/doc-old)）")).toEqual([
+      {
+        id: "访谈纪要（[原文](mention://doc/doc-old)）",
+        label: "访谈纪要（[原文](mention://doc/doc-old)）",
+        docId: "doc-old",
+      },
+    ]);
   });
 });
