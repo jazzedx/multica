@@ -865,7 +865,9 @@ it("expands a member row into the secondary metrics strip", async () => {
   expect(detail.textContent).toContain("members.table.comments");
   expect(detail.textContent).toContain("members.table.repositories");
   expect(detail.textContent).toContain("members.line_delta");
-  expect(detail.textContent).toContain("members.line_delta_note");
+  // The line-count caveat moved from inline text into the dark help tooltip.
+  expect(detail.textContent).not.toContain("members.line_delta_note");
+  expect(detail.querySelector('[data-testid="line-delta-tooltip"]')).not.toBeNull();
   expect(detail.textContent).toContain("members.table.models");
   expect(detail.textContent).toContain("claude-opus-5-5");
   expect(detail.textContent).toContain("glm-5.3-flash");
@@ -875,7 +877,7 @@ it("expands a member row into the secondary metrics strip", async () => {
   await waitFor(() => expect(screen.queryByTestId("member-detail-u-1")).toBeNull());
 });
 
-it("truncates the model list in the expanded strip with a full title", async () => {
+it("truncates the model list in the expanded strip and shows the full list in a tooltip", async () => {
   const data = report();
   const first = data.workspaces[0]!;
   data.workspaces[0] = {
@@ -892,9 +894,24 @@ it("truncates the model list in the expanded strip with a full title", async () 
   await waitFor(() => expect(screen.getByTestId("member-detail-u-1")).toBeTruthy());
   const detail = screen.getByTestId("member-detail-u-1");
   expect(detail.textContent).toContain("members.models_more");
-  const models = detail.querySelector('[title*="model-e"]');
-  expect(models).not.toBeNull();
-  expect(models!.getAttribute("title")).toContain("model-d");
+  // No native title: the full model list lives in the design-system tooltip.
+  expect(detail.querySelector('[title*="model-e"]')).toBeNull();
+  const trigger = detail.querySelector('[data-testid="models-tooltip"]');
+  expect(trigger).not.toBeNull();
+  // Same hover sequence as board-help-tooltip.test.tsx: Base UI opens on
+  // pointer enter + move, inside one act.
+  await act(async () => {
+    fireEvent.pointerEnter(trigger!, { pointerType: "mouse" });
+    fireEvent.mouseEnter(trigger!);
+    fireEvent.pointerMove(trigger!, { pointerType: "mouse" });
+    fireEvent.mouseMove(trigger!);
+  });
+  // Base UI tooltip popup uses data-slot, not role="tooltip" (same as board-help-tooltip.test.tsx).
+  await waitFor(() => {
+    const content = document.querySelector("[data-slot='tooltip-content']");
+    expect(content).not.toBeNull();
+    expect(content!.textContent).toContain("model-d");
+  });
 });
 
 it("shows a dash for repositories and line delta when a member has no code record", async () => {
@@ -1016,7 +1033,8 @@ it("sorts by commits and shows three states for Geoshape, zero and unreadable ro
   expect(geoshapeCells).toHaveLength(5);
   expect(geoshapeCells[1]?.textContent).toContain("no_rate");
   expect(geoshapeCells[1]?.textContent).not.toContain("unavailable");
-  expect(geoshapeCells[1]?.querySelector("[data-testid='help-tip']")?.getAttribute("title")).toBe(
+  // help-tip is a Tooltip trigger button: the copy lives in aria-label, not title.
+  expect(geoshapeCells[1]?.querySelector("[data-testid='help-tip']")?.getAttribute("aria-label")).toBe(
     "code.unclassified_help",
   );
   expect(geoshapeCells[2]?.textContent).toContain("code.commits_count");

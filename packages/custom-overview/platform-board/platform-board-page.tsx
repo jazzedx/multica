@@ -536,17 +536,30 @@ function PeriodControl({
   );
 }
 
+/**
+ * The board's `?` help affordance. Uses the shared Tooltip (dark surface,
+ * hover/focus) rather than the native `title` attribute so every board's
+ * help icon looks the same; the trigger styling matches BoardHelpTooltip.
+ */
 function HelpTip({ text }: { text: string }) {
   return (
-    <span
-      className="inline-flex items-center text-muted-foreground"
-      title={text}
-      aria-label={text}
-      tabIndex={0}
-      data-testid="help-tip"
-    >
-      <CircleHelp aria-hidden="true" className="size-3.5" />
-    </span>
+    <Tooltip disableHoverablePopup={false}>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={text}
+            data-testid="help-tip"
+            className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <CircleHelp aria-hidden="true" className="size-3.5" />
+          </button>
+        }
+      />
+      <TooltipContent side="top" align="start" className="max-w-xs text-left text-caption">
+        {text}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -1966,21 +1979,26 @@ function MembersBody({
                   {!codeAvailable ? t(($) => $.unavailable) : row.code ? row.code.repositories.toLocaleString(locale) : "—"}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span title={t(($) => $.members.line_delta_note)}>
+                <Tooltip disableHoverablePopup={false}>
+                  <TooltipTrigger render={<span className="cursor-help underline decoration-dotted underline-offset-2" data-testid="line-delta-tooltip" />}>
+                <span>
                   {t(($) => $.members.line_delta)}{" "}
                   {!codeAvailable ? t(($) => $.unavailable) : !row.code ? "—" : (
                     <>
                       <span className="text-success">+{formatLineCount(row.code.additions)}</span>
                       <span className="text-muted-foreground"> / </span>
                       <span className="text-destructive">−{formatLineCount(row.code.deletions)}</span>
-                      <span className="ml-1 text-muted-foreground">
-                        {t(($) => $.members.line_delta_note)}
-                      </span>
                     </>
                   )}
                 </span>
+                </TooltipTrigger>
+                  <TooltipContent side="top" align="start" className="max-w-xs text-left text-caption">
+                    {t(($) => $.members.line_delta_note)}
+                  </TooltipContent>
+                </Tooltip>
                 <span aria-hidden="true">·</span>
-                <span title={row.models.join(", ")}>
+                <Tooltip disableHoverablePopup={false}>
+                  <TooltipTrigger render={<span className="cursor-help" data-testid="models-tooltip" />}>
                   {t(($) => $.members.table.models)}{" "}
                   {!modelsAvailable ? t(($) => $.unavailable) : row.models.length === 0 ? "—" : (
                     <>
@@ -1990,7 +2008,11 @@ function MembersBody({
                         : ""}
                     </>
                   )}
-                </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" align="start" className="max-w-xs text-left text-caption">
+                    {row.models.join(", ")}
+                  </TooltipContent>
+                </Tooltip>
               </div>
             </td>
           </tr>
