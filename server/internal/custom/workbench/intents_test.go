@@ -28,14 +28,14 @@ func (m *sequenceModel) ResolveAssistant(_ context.Context, _ Actor, _ string, _
 	return AgentRef{}, nil
 }
 
-func (m *sequenceModel) EnqueueTask(_ context.Context, req TaskEnqueue) (string, error) {
+func (m *sequenceModel) EnqueueWorkbenchChat(_ context.Context, req ChatTurnEnqueue) (ChatTurnReceipt, error) {
 	index := m.calls
 	if index >= len(m.responses) {
 		index = len(m.responses) - 1
 	}
 	m.calls++
-	m.prompts = append(m.prompts, req.UserPrompt)
-	m.systems = append(m.systems, req.SystemPrompt)
+	m.prompts = append(m.prompts, req.Context.UserPrompt)
+	m.systems = append(m.systems, req.Context.SystemPrompt)
 	if m.tasks == nil {
 		m.tasks = map[string]TaskState{}
 	}
@@ -44,8 +44,14 @@ func (m *sequenceModel) EnqueueTask(_ context.Context, req TaskEnqueue) (string,
 		raw = m.responses[index]
 	}
 	result, _ := json.Marshal(map[string]string{"output": raw})
-	m.tasks[req.ID] = TaskState{ID: req.ID, Status: "completed", Context: req.Context, Result: result}
-	return req.ID, nil
+	tc := req.Context
+	tc.CarrierChatSessionID = testCarrierChatSessionID
+	ctxRaw, err := MarshalChatTurnContext(tc)
+	if err != nil {
+		return ChatTurnReceipt{}, err
+	}
+	m.tasks[req.TaskID] = TaskState{ID: req.TaskID, Status: "completed", Context: ctxRaw, Result: result}
+	return ChatTurnReceipt{TaskID: req.TaskID, ChatSessionID: testCarrierChatSessionID}, nil
 }
 
 func (m *sequenceModel) LoadTask(_ context.Context, taskID string) (TaskState, error) {

@@ -4608,6 +4608,18 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		// A web chat can opt into the same durable project context as an
 		// issue-bound task.
 		chatProjectID, projectErr := h.chatRunProjectID(r.Context(), cs, *task, agent.OwnerID)
+		// A workbench carrier turn runs as an ordinary chat task but keeps its
+		// project mounting intent in the workbench task metadata (the hidden
+		// session has no project reference of its own). Apply it only when the
+		// metadata names this task's workspace, so a malformed context can
+		// never mount another tenant's project resources.
+		if projectErr == nil {
+			if wb, ok := workbench.ParseTaskContext(task.Context); ok && wb.AttachProjectResources && wb.ProjectID != "" && wb.WorkspaceID == uuidToString(cs.WorkspaceID) {
+				if projectUUID, parseErr := util.ParseUUID(wb.ProjectID); parseErr == nil {
+					chatProjectID = projectUUID
+				}
+			}
+		}
 		var projectCtx claimProjectContext
 		if projectErr == nil {
 			projectCtx, projectErr = h.resolveClaimProjectContext(r.Context(), chatProjectID, cs.WorkspaceID)
