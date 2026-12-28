@@ -6,6 +6,7 @@ import {
   type KnowledgeCoverageCategory,
   type OutlineCoverageSummary,
 } from "./coverage-model";
+import type { RefinementSummary } from "./extraction-model";
 import { researchDeliverableDocs } from "./deliverable-model";
 import { isMaterialParseReady } from "./evidence-model";
 import { deriveGaps } from "./gap-model";
@@ -75,7 +76,7 @@ export interface ResearchOverviewInput {
   /** Compatibility field; used as the candidate-fact count when `proposals` is omitted. */
   pendingReviewCount?: number;
   /** MULT-251 refinement summary (structurally compatible); omitted fields fall back to catalog derivation. */
-  refinement?: CoverageRefinementInput | null;
+  refinement?: CoverageRefinementInput | RefinementSummary | null;
   /** AI review proposals from the local review store. */
   proposals?: readonly ResearchOverviewProposal[];
   /** Local review history (fills in when no persisted record exists for the entry). */
@@ -191,6 +192,8 @@ export interface ResearchOverviewModel {
   outline: OutlineCoverageSummary;
   todos: readonly OverviewTodoItem[];
   activity: readonly OverviewActivityItem[];
+  /** MULT-251 refinement summary, present when the caller passed a full summary. */
+  refinement?: RefinementSummary | null;
 }
 
 const MAX_OVERVIEW_ACTIVITY = 10;
@@ -390,6 +393,27 @@ function reviewActionResult(record: ResearchOverviewReviewRecord): string | unde
   if (record.action === "accepted" || record.action === "modified") return "已确认";
   if (record.action === "rejected") return "已驳回";
   return undefined;
+}
+
+function fullRefinementSummary(
+  refinement: CoverageRefinementInput | RefinementSummary | null | undefined,
+): RefinementSummary | null {
+  if (!refinement) return null;
+  const candidate = refinement as Partial<RefinementSummary>;
+  const fields: readonly (keyof RefinementSummary)[] = [
+    "readyCount",
+    "extractedCount",
+    "draftPendingCount",
+    "extractingCount",
+    "failedRetryableCount",
+    "failedManualCount",
+    "unextractedReadyCount",
+    "notExtractableCount",
+    "parseFailedCount",
+    "parsingCount",
+  ];
+  if (!fields.every((field) => typeof candidate[field] === "number")) return null;
+  return refinement as RefinementSummary;
 }
 
 export function buildResearchOverview(input: ResearchOverviewInput): ResearchOverviewModel {
@@ -860,5 +884,6 @@ export function buildResearchOverview(input: ResearchOverviewInput): ResearchOve
     outline: coverage.outline,
     todos,
     activity,
+    refinement: fullRefinementSummary(input.refinement),
   };
 }

@@ -746,12 +746,77 @@ export const DOCS_COPY = {
   },
   studioContextCapsulesLabel: "上下文胶囊",
   studioContextAssembled: "分析包已装配",
-  studioContextMaterials: (count: number) => `素材 ${count}`,
-  studioContextKnowledge: (count: number) => `业务知识 ${count}`,
-  studioContextPending: (count: number) => `待确认 ${count}`,
+  studioContextAssembledHint:
+    "分析包由需求正文「来源追溯」引用与项目知识库中关联本需求的条目装配而成；点击查看证据 Tab。",
+  studioContextMaterials: (count: number, missing?: number) =>
+    missing && missing > 0 ? `本需求素材 ${count}（缺 ${missing}）` : `本需求素材 ${count}`,
+  studioContextExtraMaterials: (selected: number, total: number) => `追加素材 ${selected}/${total}`,
+  studioContextKnowledge: (count: number) => `本需求知识 ${count}`,
+  studioContextPending: (count: number) => `待确认知识 ${count}`,
   studioContextOpenQuestions: (count: number) => `未决 OQ ${count}`,
   studioContextStageDocs: (count: number) => `阶段文档 ${count}`,
   studioContextOpenEvidence: "查看上下文",
+  studioCountHintMaterials: (
+    total: number,
+    found: number,
+    missing: number,
+    projectTotal: number,
+    addable: number,
+  ) =>
+    `统计本需求正文「## 来源追溯」引用的原始素材（MAT）共 ${total} 份，已就绪 ${found}、缺失 ${missing}。不含项目其他素材；项目共 ${projectTotal} 份 = 已就绪 ${found} + 可追加 ${addable}。`,
+  studioCountHintExtraMaterials: (selected: number, total: number, traceFound: number) =>
+    `分母：项目中未被本需求来源追溯引用、可追加到本次分析会话的原始素材共 ${total} 份；分子：本次已勾选追加 ${selected} 份。来源追溯引用的 ${traceFound} 份默认带入，不计入此分数。待确认素材可追加但不作为已确认依据。`,
+  studioCountHintKnowledge: (
+    total: number,
+    confirmed: number,
+    pending: number,
+    deprecated: number,
+    missing: number,
+    projectTotal: number,
+  ) =>
+    `统计本需求「来源追溯」引用或关联到本需求的知识条目（不含 OQ）共 ${total} 条：已确认 ${confirmed}、待确认 ${pending}${deprecated > 0 ? `、已废弃 ${deprecated}` : ""}${missing > 0 ? `、缺失 ${missing}` : ""}。项目 02 业务知识共 ${projectTotal} 条；文档工坊按模板范围另行统计「依据知识」，口径不同。`,
+  studioCountHintPendingKnowledge: (pending: number) =>
+    `本需求知识中状态为待核实/待确认/有冲突的条目共 ${pending} 条；已确认与已废弃不计入。`,
+  studioCountHintOpenQuestions: (count: number) =>
+    `本需求引用或关联的未决 OQ（OQ-）共 ${count} 条；已确认/已废弃不计入，不混入知识计数。`,
+  studioCountHintStageDocs: (count: number) =>
+    `本需求「来源追溯」引用 + 关联到本需求的 03 阶段文档共 ${count} 篇（按文档去重）。`,
+  countGlossary: {
+    title: "口径说明",
+    summary: "口径说明",
+    termsTitle: "术语定义",
+    scopesTitle: "两处范围对照",
+    terms: [
+      {
+        term: "原始素材（01 原始素材，MAT-NNN）",
+        definition: "登记的素材文档",
+        status: "处理状态=已处理 → 已确认；其余状态 → 待确认（可引用，但不作为已确认依据）",
+      },
+      {
+        term: "业务知识（02 业务知识，非 OQ）",
+        definition: "知识条目",
+        status:
+          "状态=已确认 → 已确认知识；待核实/待确认/有冲突 → 待确认知识；已废弃单列；被引用但不存在 → 缺失",
+      },
+      {
+        term: "未决 OQ（OQ-NNN）",
+        definition: "待决问题",
+        status: "未确认且未废弃；单独统计，不混入知识",
+      },
+    ],
+    scopes: [
+      {
+        scope: "本需求范围（专注审阅）",
+        source: "需求正文「来源追溯」引用 + 关联本需求",
+        counting: "素材=本需求素材 + 追加素材；知识=本需求知识",
+      },
+      {
+        scope: "项目 / 模板范围（文档工坊）",
+        source: "项目全部原始素材 + 当前模板筛选的项目知识",
+        counting: "素材=已选素材（默认全选项目全部）；知识=依据知识（模板范围，最多 12 条）",
+      },
+    ],
+  },
 
   myWorkTitle: "我的工作",
   pendingTitle: "待你拍板",
@@ -852,12 +917,15 @@ export const DOCS_COPY = {
   analysisSessionRetry: "重试",
   analysisSessionRefresh: "刷新会话",
   analysisSessionRetryNoReply: "重试后仍未收到助手结果，可稍后刷新回看。",
-  analysisMaterialSelectTitle: "本次可用原始素材",
-  analysisMaterialSelectHint: "默认带入来源追溯引用的素材；可勾选同项目其他原始素材加入本次会话。",
+  analysisMaterialSelectTitle: "可追加的原始素材",
+  analysisMaterialSelectHint: (traceFound: number, selected: number, total: number) =>
+    `来源追溯引用的 ${traceFound} 份素材已默认带入本次会话；下方可勾选同项目其他原始素材追加（当前已选 ${selected}/${total}）。已处理素材视为已确认；待确认素材可追加，但不作为已确认依据。`,
   analysisMaterialSelectTrace: "来源追溯",
   analysisMaterialSelectSelected: "本次选择",
   analysisMaterialSelectEmpty: "同项目暂无其他原始素材",
   analysisMaterialSelectPendingNote: "待确认素材不作为已确认依据",
+  materialSelectRowHint:
+    "已处理素材视为已确认，可作为已确认依据；待确认（未处理）素材可加入会话，但不作为已确认依据。",
   analysisMaterialUsageTitle: "本次引用素材",
   analysisMaterialUsageEmpty: "本次回答未直接引用素材",
   analysisMaterialUsageAllUsed: "本次可用素材均已使用。",
@@ -868,13 +936,16 @@ export const DOCS_COPY = {
   analysisPackageHint: "来自需求正文「## 来源追溯」与项目知识库；缺失与未知引用已标出。",
   analysisPackageExpand: "展开明细",
   analysisPackageCollapse: "收起明细",
-  analysisPackageSummary: (
-    materials: number,
-    knowledge: number,
-    openQuestions: number,
-    stageDocs: number,
-  ) =>
-    `素材 ${materials} · 知识 ${knowledge} · 未决 OQ ${openQuestions} · 阶段文档 ${stageDocs}`,
+  analysisPackageSummary: (counts: {
+    materials: number;
+    materialMissing: number;
+    knowledge: number;
+    knowledgeConfirmed: number;
+    knowledgePending: number;
+    openQuestions: number;
+    stageDocs: number;
+  }) =>
+    `本需求素材 ${counts.materials}${counts.materialMissing > 0 ? `（缺 ${counts.materialMissing}）` : ""} · 本需求知识 ${counts.knowledge}（已确认 ${counts.knowledgeConfirmed} · 待确认 ${counts.knowledgePending}） · 未决 OQ ${counts.openQuestions} · 阶段文档 ${counts.stageDocs}`,
   analysisTraceTitle: "来源追溯",
   analysisTraceMissing: "缺少「## 来源追溯」",
   analysisTraceMissingShort: "来源追溯缺失",
@@ -1411,12 +1482,54 @@ export const DOCS_COPY = {
     citationsMaterialsBadge: "不直接引用",
     citationsUnconfirmedBadge: "待确认",
     materialSelectTitle: "本次可用原始素材",
-    materialSelectHint: "可勾选加入本次生成的原始素材；已处理素材视为已确认，未处理素材标注待确认且不作为已确认依据。",
+    materialSelectHint: () =>
+      "可勾选加入本次生成的原始素材；已处理素材视为已确认，未处理素材标注待确认且不作为已确认依据。",
     materialSelectEmpty: "项目暂无原始素材",
     materialSelectSelected: (selected: number, total: number) => `已选素材 ${selected}/${total}`,
     materialSelectConfirmed: "已处理",
     materialSelectPending: "待确认",
     materialSelectPendingNote: "待确认素材不作为已确认依据",
+    materialSelectModeDefault: "默认全选",
+    materialSelectModeManual: "手动选择",
+    materialSelectDefaultNote: (total: number) =>
+      `默认全选项目全部原始素材（共 ${total} 份）；取消任一素材后改为手动选择。`,
+    materialSelectManualNote: (selected: number, total: number) =>
+      `手动选择：已选 ${selected}/${total} 份。`,
+    materialSelectRestore: "恢复默认全选",
+    materialSelectMinOne:
+      "至少保留 1 份素材；取消任意一份会从「默认全选」切换为「手动选择」。",
+    materialSelectBreakdown: (items: string) => `已选：${items}`,
+    materialSelectRowHint:
+      "已处理素材视为已确认，可作为已确认依据；待确认（未处理）素材可加入范围，但不作为已确认依据。",
+    materialCapsuleDefaultHint: (total: number, breakdown: string) =>
+      `默认全选项目全部原始素材（共 ${total} 份）：${breakdown}。原因：未手动限定素材范围时按项目全部素材生成；取消勾选任一素材即改为手动选择。已处理=已确认；待确认素材可引用但不作为已确认依据。文本上下文最多列出前 6 份，助手端按所选范围读取。`,
+    materialCapsuleManualHint: (selected: number, total: number, breakdown: string) =>
+      `手动选择：已选 ${selected}/${total} 份（${breakdown}）。可继续勾选/取消，或点击「恢复默认全选」。至少保留 1 份。`,
+    basisKnowledge: (confirmed: number, pending: number, openQuestions: number) =>
+      `依据知识 已确认 ${confirmed} · 待确认 ${pending} · 未决 OQ ${openQuestions}`,
+    basisKnowledgeHint: (counts: {
+      knowledgeTotal: number;
+      knowledgeConfirmed: number;
+      knowledgePending: number;
+      openQuestions: number;
+      templateLabel: string;
+    }) =>
+      `统计文档工坊按当前模板「${counts.templateLabel}」从项目 02 业务知识筛选的「依据知识」：已确认 ${counts.knowledgeConfirmed}、待确认 ${counts.knowledgePending}（共 ${counts.knowledgeTotal} 条，模板上限 12 条，已确认优先）；未决 OQ 另计 ${counts.openQuestions} 条（上限 8 条）。不含原始素材与已废弃条目。专注审阅的「本需求知识」按本需求来源追溯/关联统计，口径不同。`,
+    basisDocsHint: (stageDocs: number, archiveDocs: number) =>
+      `按当前模板阶段类别与关联需求筛选后的实际入参阶段文档，最多 10 篇（当前 ${stageDocs} 篇）；依据归档 ${archiveDocs} 篇。`,
+    sourceGroupKnowledge: (counts: { total: number; confirmed: number; pending: number }) =>
+      `知识条目（${counts.total} 条：已确认 ${counts.confirmed} · 待确认 ${counts.pending}）`,
+    sourceGroupOpenQuestions: (count: number) => `未决 OQ（${count}）`,
+    sourceGroupStageDocs: (count: number) => `阶段文档（${count}）`,
+    sourceGroupMaterials: (counts: {
+      materials: number;
+      confirmed: number;
+      pending: number;
+      selected: number;
+    }) =>
+      counts.selected > counts.materials
+        ? `原始素材（文本上下文 ${counts.materials} 份：已处理 ${counts.confirmed} · 待确认 ${counts.pending}；已选 ${counts.selected} 份，超出文本上下文上限的仅随助手范围传递）`
+        : `原始素材（文本上下文 ${counts.materials} 份：已处理 ${counts.confirmed} · 待确认 ${counts.pending}）`,
     materialUsageTitle: "本次引用素材",
     materialUsageEmpty: "本次生成未直接引用素材",
     materialUsageAllUsed: "本次可用素材均已使用。",

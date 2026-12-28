@@ -1020,10 +1020,26 @@ describe("knowledge draft extraction helpers", () => {
     expect(parseKnowledgeDraftReply({ available: false, reason: "未配置模型" })).toEqual({
       available: false,
       reason: "未配置模型",
+      retryable: false,
+    });
+    expect(
+      parseKnowledgeDraftReply({ available: false, reason: "助手暂时不可用", retryable: true }),
+    ).toEqual({
+      available: false,
+      reason: "助手暂时不可用",
+      retryable: true,
+    });
+    expect(
+      parseKnowledgeDraftReply({ available: false, reason: "服务端未配置模型", retryable: false }),
+    ).toEqual({
+      available: false,
+      reason: "服务端未配置模型",
+      retryable: false,
     });
     expect(parseKnowledgeDraftReply({ available: false })).toEqual({
       available: false,
       reason: "知识草稿助手暂时不可用",
+      retryable: false,
     });
     expect(parseKnowledgeDraftReply(null)).toBeNull();
     expect(parseKnowledgeDraftReply({ entries: [] })).toBeNull();

@@ -2323,7 +2323,7 @@ export interface KnowledgeDraft {
 
 export type KnowledgeDraftReply =
   | { available: true; entries: KnowledgeDraft[] }
-  | { available: false; reason: string };
+  | { available: false; reason: string; retryable: boolean };
 
 function isKnowledgeDraftCategoryKey(value: string): value is KnowledgeDraftCategoryKey {
   return (KNOWLEDGE_DRAFT_CATEGORY_KEYS as readonly string[]).includes(value);
@@ -2337,6 +2337,7 @@ export function parseKnowledgeDraftReply(raw: unknown): KnowledgeDraftReply | nu
     return {
       available: false,
       reason: asString(record.reason) || "知识草稿助手暂时不可用",
+      retryable: record.retryable === true,
     };
   }
   const entries: KnowledgeDraft[] = [];

@@ -23,6 +23,7 @@ vi.mock("@multica/core/docs", () => ({
 import { RESEARCH_COPY } from "./copy";
 import { parseKnowledgeBase, type DraftKnowledgeEntry, type DraftMaterialInput, type KnowledgeBaseMaterial } from "./model";
 import { MaterialsZone } from "./materials-zone";
+import { emptyExtractionStore } from "./extraction-model";
 
 afterEach(() => {
   cleanup();
@@ -179,6 +180,8 @@ function Harness({
         }
         pendingDrafts={pendingDrafts}
         extractingMaterialIds={[]}
+        extractionStore={emptyExtractionStore()}
+        onRetryExtraction={() => {}}
         onExtractMaterial={onExtractMaterial}
         onCancelExtractMaterial={onCancelExtractMaterial}
         refreshKnowledgeBase={refreshKnowledgeBase}

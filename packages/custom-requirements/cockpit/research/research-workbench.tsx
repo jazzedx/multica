@@ -94,6 +94,26 @@ import {
   writeKnowledgeEntry,
   type WorkbenchAssistantRequestContext,
 } from "./api";
+import { isWorkbenchTransportError } from "../../workbench-async";
+import {
+  EXTRACTION_AUTO_RETRY_DELAYS_MS,
+  classifyExtractionFailure,
+  clearExtractionRecord,
+  dueAutoRetryMaterialIds,
+  materialRefinementState,
+  nextAutoRetryAt,
+  parseExtractionStore,
+  reconcileInterruptedExtractions,
+  recordExtractionFailure,
+  recordExtractionStart,
+  recordExtractionSuccess,
+  researchExtractionStorageKey,
+  serializeExtractionStore,
+  summarizeMaterialRefinement,
+  type ExtractionStore,
+  type ExtractionTrigger,
+} from "./extraction-model";
+import { MaterialRefinementNotice } from "./material-extraction-status";
 import {
   GAP_QUESTION_PRIORITY_LABELS,
   GAP_QUESTION_TYPE_LABELS,
@@ -497,6 +517,33 @@ function removeStoredReviewStore(storageKey: string): void {
   }
 }
 
+function readStoredExtractionStore(storageKey: string): ExtractionStore {
+  if (typeof window === "undefined") return parseExtractionStore(null);
+  try {
+    return parseExtractionStore(window.localStorage.getItem(storageKey));
+  } catch {
+    return parseExtractionStore(null);
+  }
+}
+
+function writeStoredExtractionStore(storageKey: string, store: ExtractionStore): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(storageKey, serializeExtractionStore(store));
+  } catch {
+    // Storage unavailable (private mode/quota): keep the state in memory.
+  }
+}
+
+function toDraftMaterialInput(material: KnowledgeBaseMaterial): DraftMaterialInput {
+  return {
+    materialId: material.materialId,
+    searchableText: material.searchableText,
+    relatedRequirements: material.relatedRequirements,
+    attachments: material.attachments,
+  };
+}
+
 /** Current operator display name; falls back to a neutral label when auth is unavailable. */
 function reviewActorName(): string {
   try {
@@ -629,6 +676,8 @@ export interface ResearchWorkbenchProps {
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
   agentTimeouts?: ResearchAgentTimeouts;
+  /** Auto-retry backoff delays; defaults to EXTRACTION_AUTO_RETRY_DELAYS_MS (tests inject short delays). */
+  extractionRetryDelaysMs?: readonly number[];
 }
 
 export function ResearchWorkbench({
@@ -642,8 +691,10 @@ export function ResearchWorkbench({
   onChanged,
   onOpenWorkbench,
   agentTimeouts,
+  extractionRetryDelaysMs,
 }: ResearchWorkbenchProps) {
   const navigation = useOptionalNavigation();
+  const extractionRetryDelays = extractionRetryDelaysMs ?? EXTRACTION_AUTO_RETRY_DELAYS_MS;
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const rawCatalog = knowledgeBase.catalog;
   const [liveMaterialState, setLiveMaterialState] = useState<
@@ -870,10 +921,6 @@ export function ResearchWorkbench({
     new Map<string, { controller: AbortController; canceled: boolean; timedOut: boolean }>(),
   );
   const mountedRef = useRef(true);
-  const [extractFailure, setExtractFailure] = useState<{
-    material: DraftMaterialInput;
-    notice: string;
-  } | null>(null);
   useEffect(() => {
     mountedRef.current = true;
     const tasks = extractTasksRef.current;
@@ -885,6 +932,36 @@ export function ResearchWorkbench({
       tasks.clear();
     };
   }, []);
+  const extractionStorageKey = researchExtractionStorageKey(wsId, project.id);
+  const [extractionKeyState, setExtractionKeyState] = useState(extractionStorageKey);
+  const [extractionStore, setExtractionStore] = useState<ExtractionStore>(() =>
+    reconcileInterruptedExtractions(
+      readStoredExtractionStore(extractionStorageKey),
+      new Date(),
+      extractionRetryDelays,
+    ),
+  );
+  if (extractionKeyState !== extractionStorageKey) {
+    setExtractionKeyState(extractionStorageKey);
+    setExtractionStore(
+      reconcileInterruptedExtractions(
+        readStoredExtractionStore(extractionStorageKey),
+        new Date(),
+        extractionRetryDelays,
+      ),
+    );
+  }
+  const extractionStoreRef = useRef(extractionStore);
+  extractionStoreRef.current = extractionStore;
+  useEffect(() => {
+    writeStoredExtractionStore(extractionStorageKey, extractionStore);
+  }, [extractionStorageKey, extractionStore]);
+  const updateExtraction = (updater: (store: ExtractionStore) => ExtractionStore) => {
+    const next = updater(extractionStoreRef.current);
+    if (next === extractionStoreRef.current) return;
+    extractionStoreRef.current = next;
+    setExtractionStore(next);
+  };
   const reviewStorageKey = researchReviewStorageKey(wsId, project.id);
   const researchReview = useResearchReview(wsId, project.id);
   const reviewStore = researchReview.store;
@@ -971,7 +1048,10 @@ export function ResearchWorkbench({
     if (options.navigate) goToExtractionReview(batch);
   };
 
-  const extractMaterialKnowledge = async (material: DraftMaterialInput) => {
+  const extractMaterialKnowledge = async (
+    material: DraftMaterialInput,
+    options?: { trigger?: ExtractionTrigger },
+  ): Promise<void> => {
     const materialId = material.materialId.trim();
     const key = materialId.toUpperCase();
     if (!materialId || extractingMaterialKeysRef.current.has(key)) return;
@@ -988,7 +1068,8 @@ export function ResearchWorkbench({
     }
     const materialName =
       (catalogMaterial ? materialDisplayName(catalogMaterial) : "") || materialId || key;
-    setExtractFailure(null);
+    const trigger = options?.trigger ?? "manual";
+    updateExtraction((store) => recordExtractionStart(store, key, { now: new Date(), trigger }));
     extractingMaterialKeysRef.current.add(key);
     setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
     const controller = new AbortController();
@@ -1007,6 +1088,22 @@ export function ResearchWorkbench({
       });
       if (!mountedRef.current) return;
       if (!result.available) {
+        const classification = classifyExtractionFailure({
+          retryable: result.retryable,
+          reason: result.reason,
+        });
+        if (classification.kind === "failed") {
+          updateExtraction((store) =>
+            recordExtractionFailure(store, {
+              materialId: key,
+              reason: classification.reason ?? result.reason,
+              retryable: classification.retryable === true,
+              now: new Date(),
+              delaysMs: extractionRetryDelays,
+            }),
+          );
+        }
+        setNotice(`${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`);
         const failureNotice = `${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`;
         finishExtraction(
           buildExtractionBatchSummary({
@@ -1022,9 +1119,9 @@ export function ResearchWorkbench({
           }),
           { navigate: false },
         );
-        setExtractFailure({ material, notice: failureNotice });
         return;
       }
+      updateExtraction((store) => recordExtractionSuccess(store, key));
       if (result.entries.length === 0) {
         finishExtraction(
           buildExtractionBatchSummary({
@@ -1139,6 +1236,8 @@ export function ResearchWorkbench({
     } catch (error) {
       if (!mountedRef.current) return;
       if (task.canceled) {
+        updateExtraction((store) => clearExtractionRecord(store, key));
+        setNotice(RESEARCH_COPY.materialExtractCanceled);
         const cancelNotice = RESEARCH_COPY.materialExtractCanceled;
         finishExtraction(
           buildExtractionBatchSummary({
@@ -1154,12 +1253,31 @@ export function ResearchWorkbench({
           }),
           { navigate: false },
         );
-        setExtractFailure(null);
         return;
       }
       const failureNotice = task.timedOut
         ? RESEARCH_COPY.materialExtractTimeout
         : `${RESEARCH_COPY.materialExtractFailed}${errorText(error)}`;
+      setNotice(failureNotice);
+      const classification = task.timedOut
+        ? classifyExtractionFailure({ timedOut: true, reason: RESEARCH_COPY.materialExtractTimeout })
+        : isWorkbenchTransportError(error)
+          ? classifyExtractionFailure({
+              transport: { retryable: error.retryable },
+              reason: error.message,
+            })
+          : classifyExtractionFailure({ reason: errorText(error) });
+      if (classification.kind === "failed") {
+        updateExtraction((store) =>
+          recordExtractionFailure(store, {
+            materialId: key,
+            reason: classification.reason ?? errorText(error),
+            retryable: classification.retryable === true,
+            now: new Date(),
+            delaysMs: extractionRetryDelays,
+          }),
+        );
+      }
       finishExtraction(
         buildExtractionBatchSummary({
           materialId: key,
@@ -1174,7 +1292,6 @@ export function ResearchWorkbench({
         }),
         { navigate: false },
       );
-      setExtractFailure({ material, notice: failureNotice });
     } finally {
       clearTimeout(timer);
       extractTasksRef.current.delete(key);
@@ -1190,6 +1307,14 @@ export function ResearchWorkbench({
     if (!task) return;
     task.canceled = true;
     task.controller.abort();
+  };
+  const retryMaterialExtractionById = (materialId: string) => {
+    const key = materialId.trim().toUpperCase();
+    const material = catalog?.materials.find(
+      (item) => item.materialId.trim().toUpperCase() === key,
+    );
+    if (!material) return;
+    void extractMaterialKnowledge(toDraftMaterialInput(material), { trigger: "manual" });
   };
 
   const draftStorageKey = researchDraftStorageKey(wsId, project.id);
@@ -1304,6 +1429,83 @@ export function ResearchWorkbench({
   }, [catalog]);
 
   const stats = useMemo(() => researchStats(catalog, entryChanges), [catalog, entryChanges]);
+  const pendingDraftCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const draft of pendingDrafts) {
+      const key = draft.source.trim().toUpperCase();
+      if (!key) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [pendingDrafts]);
+  const refinementSummary = useMemo(
+    () =>
+      summarizeMaterialRefinement(catalog?.materials ?? [], {
+        catalog,
+        extraction: extractionStore,
+        pendingDraftCounts,
+      }),
+    [catalog, extractionStore, pendingDraftCounts],
+  );
+  const latestFailedExtraction = useMemo(() => {
+    let best: { materialId: string; updatedAt: string } | null = null;
+    for (const record of Object.values(extractionStore.materials)) {
+      if (record.phase !== "failed") continue;
+      if (!best || Date.parse(record.updatedAt) >= Date.parse(best.updatedAt)) {
+        best = { materialId: record.materialId, updatedAt: record.updatedAt };
+      }
+    }
+    if (!best) return null;
+    const material = catalog?.materials.find(
+      (item) => item.materialId.trim().toUpperCase() === best.materialId,
+    );
+    return material ? best.materialId : null;
+  }, [extractionStore, catalog]);
+  useEffect(() => {
+    if (!catalog) return;
+    const runDue = () => {
+      const now = new Date();
+      for (const materialId of dueAutoRetryMaterialIds(extractionStoreRef.current, now)) {
+        const material = catalog.materials.find(
+          (item) => item.materialId.trim().toUpperCase() === materialId,
+        );
+        if (
+          !material ||
+          !isMaterialParseReady(material) ||
+          !materialHasExtractionSource(material) ||
+          isMaterialExtracted(material, catalog) ||
+          (pendingDraftCounts.get(materialId) ?? 0) > 0
+        ) {
+          updateExtraction((store) => clearExtractionRecord(store, materialId));
+          continue;
+        }
+        if (extractingMaterialKeysRef.current.has(materialId)) continue;
+        void extractMaterialKnowledge(toDraftMaterialInput(material), { trigger: "auto_retry" });
+      }
+    };
+    runDue();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      const nextAt = nextAutoRetryAt(extractionStoreRef.current);
+      if (!nextAt) return;
+      const delay = Math.max(0, Math.min(Date.parse(nextAt) - Date.now(), 30_000));
+      timer = setTimeout(() => {
+        runDue();
+        // Timers may fire a little early; keep waiting until the record is due.
+        if (nextAutoRetryAt(extractionStoreRef.current)) schedule();
+      }, delay);
+    };
+    schedule();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") runDue();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, extractionStore, extractionRetryDelays, pendingDraftCounts]);
   const propertyDefinitionsQuery = useQuery(propertyListOptions(wsId));
   const propertyDefinitions = useMemo(
     () => (propertyDefinitionsQuery.data ?? []) as IssueProperty[],
@@ -1334,6 +1536,7 @@ export function ResearchWorkbench({
       candidates,
       docUpdatedAt,
       pendingReviewCount,
+      refinement: refinementSummary,
       proposals: reviewStore.proposals,
       reviewRecords: reviewStore.records,
       requirementDefinitions: propertyDefinitions,
@@ -1344,6 +1547,7 @@ export function ResearchWorkbench({
     candidates,
     overviewDocTree.data,
     pendingReviewCount,
+    refinementSummary,
     reviewStore,
     propertyDefinitions,
   ]);
@@ -1860,11 +2064,14 @@ export function ResearchWorkbench({
             : RESEARCH_COPY.dropDoneNeedsText(result.materialId),
         );
         if (result.status === "已解析" && result.text) {
-          void extractMaterialKnowledge({
-            materialId: result.materialId,
-            searchableText: result.text,
-            relatedRequirements: [],
-          });
+          void extractMaterialKnowledge(
+            {
+              materialId: result.materialId,
+              searchableText: result.text,
+              relatedRequirements: [],
+            },
+            { trigger: "auto_after_deliver" },
+          );
         }
       })
       .catch((error) => {
@@ -3270,16 +3477,14 @@ export function ResearchWorkbench({
               <span className="min-w-0 flex-1 truncate" title={notice}>
                 {notice}
               </span>
-              {extractFailure && extractFailure.notice === notice ? (
+              {latestFailedExtraction ? (
                 <Button
                   type="button"
                   size="xs"
                   variant="outline"
                   data-material-extract-retry
-                  disabled={extractingMaterialIds.includes(
-                    extractFailure.material.materialId.trim().toUpperCase(),
-                  )}
-                  onClick={() => void extractMaterialKnowledge(extractFailure.material)}
+                  disabled={extractingMaterialIds.includes(latestFailedExtraction)}
+                  onClick={() => retryMaterialExtractionById(latestFailedExtraction)}
                 >
                   {RESEARCH_COPY.retry}
                 </Button>
@@ -3452,6 +3657,8 @@ export function ResearchWorkbench({
               onSelectMaterials={selectMaterials}
               pendingDrafts={pendingDrafts}
               extractingMaterialIds={extractingMaterialIds}
+              extractionStore={extractionStore}
+              onRetryExtraction={retryMaterialExtractionById}
               onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
               onCancelExtractMaterial={(materialId) => cancelMaterialExtraction(materialId)}
               onCancelImport={cancelMaterialImport}
@@ -3528,6 +3735,13 @@ export function ResearchWorkbench({
                 isWide={isWideKnowledge}
                 dirOpen={dirOpen}
                 onDirOpenChange={setDirOpen}
+                refinementNotice={
+                  <MaterialRefinementNotice
+                    variant="knowledge"
+                    summary={refinementSummary}
+                    onGoMaterials={() => selectZone("materials")}
+                  />
+                }
               >
                 {knowledgeView === "pages" ? (
                   <StructuredCanvas
@@ -3535,6 +3749,8 @@ export function ResearchWorkbench({
                     wsId={wsId}
                     catalog={catalog}
                     extractingMaterialIds={extractingMaterialIds}
+                    extractionStore={extractionStore}
+                    pendingDraftCounts={pendingDraftCounts}
                     changes={entryChanges}
                     view={view}
                     onView={setView}
@@ -3860,6 +4076,8 @@ function StructuredCanvas({
   wsId,
   catalog,
   extractingMaterialIds,
+  extractionStore,
+  pendingDraftCounts,
   onCancelExtractMaterial,
   changes,
   view,
@@ -3900,6 +4118,8 @@ function StructuredCanvas({
   wsId: string;
   catalog: ProjectKnowledgeBase;
   extractingMaterialIds: readonly string[];
+  extractionStore: ExtractionStore;
+  pendingDraftCounts: ReadonlyMap<string, number>;
   onCancelExtractMaterial: (materialId: string) => void;
   changes: Readonly<Record<string, EntryChangeInfo>>;
   view: CanvasView;
@@ -3992,6 +4212,12 @@ function StructuredCanvas({
               catalog={catalog}
               material={focusMaterial}
               extracting={extractingMaterialIds.includes(focusMaterial.materialId.trim().toUpperCase())}
+              refinementState={materialRefinementState(focusMaterial, {
+                catalog,
+                extraction: extractionStore,
+                pendingDraftCount:
+                  pendingDraftCounts.get(focusMaterial.materialId.trim().toUpperCase()) ?? 0,
+              })}
               refreshKnowledgeBase={refreshKnowledgeBase}
               onExtractMaterial={onExtractMaterial}
               onCancelExtract={() => onCancelExtractMaterial(focusMaterial.materialId)}

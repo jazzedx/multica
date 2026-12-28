@@ -9,6 +9,7 @@ import {
   type ResearchOverviewModel,
 } from "./overview-model";
 import type { ResearchZoneId } from "./zones";
+import { MaterialRefinementNotice } from "./material-extraction-status";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -518,6 +519,14 @@ export function ResearchOverview({
           </span>
         </button>
       </div>
+
+      {model.refinement ? (
+        <MaterialRefinementNotice
+          variant="overview"
+          summary={model.refinement}
+          onGoMaterials={() => onSelectZone("materials")}
+        />
+      ) : null}
 
       <section
         aria-label={copy.todosTitle}

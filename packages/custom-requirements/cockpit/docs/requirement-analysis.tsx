@@ -36,6 +36,8 @@ import {
 import { describeDocsActionError } from "./actionable-error";
 import type { DocumentCitation, MaterialUsage } from "./material-model";
 import { AnalysisSessionPanel, G2ConfirmationCard } from "./analysis-session";
+import { CountCapsule, CountGlossary } from "./count-capsule";
+import { summarizeAnalysisCounts } from "./count-model";
 import { EpicGateStrip, EpicNextStrip } from "./epic-workspace";
 import { chainStageOfRequirement } from "../../stage-chain/model";
 import { RequirementStageBadge, RequirementStageTrail } from "../../stage-chain/stage-badge";
@@ -107,11 +109,7 @@ import {
   type StageDocCategory,
 } from "./model";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
-import {
-  buildStudioContextCapsules,
-  formatG3RiskNote,
-  readG3RiskRecord,
-} from "./spec-workspace-model";
+import { formatG3RiskNote, readG3RiskRecord } from "./spec-workspace-model";
 import { useDocsKnowledgeChanges } from "./use-knowledge-base";
 import {
   buildAnalysisReview,
@@ -132,9 +130,6 @@ const REVIEW_MODE_COPY = {
   consolidated: "集中评审单",
   strict: "严格模式（逐阶段确认卡）",
 } as const;
-
-const capsuleButtonClass =
-  "rounded-full border bg-background px-2.5 py-0.5 text-caption text-muted-foreground transition-colors duration-150 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none";
 
 export interface RequirementAnalysisProps {
   wsId: string;
@@ -2774,16 +2769,56 @@ export function RequirementAnalysis({
     }
   };
   const g3RiskRecord = useMemo(() => readG3RiskRecord(comments), [comments]);
-  const studioCapsules = useMemo(
-    () => buildStudioContextCapsules(analysisPackage),
-    [analysisPackage],
+  const analysisCounts = useMemo(
+    () =>
+      summarizeAnalysisCounts({
+        pkg: analysisPackage,
+        extraSelectedIds: selectedExtraMaterialIds,
+        extraOptions: analysisMaterialOptions,
+      }),
+    [analysisPackage, selectedExtraMaterialIds, analysisMaterialOptions],
   );
+  const projectKnowledgeTotal = useMemo(
+    () => allKnowledgeEntries(catalog).filter((entry) => entry.status !== "已废弃").length,
+    [catalog],
+  );
+  const [materialLocateNonce, setMaterialLocateNonce] = useState(0);
+  const rootRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (materialLocateNonce === 0 || typeof window === "undefined") return;
+    let frame = 0;
+    let attempts = 0;
+    const locate = () => {
+      const selector = rootRef.current?.querySelector("[data-analysis-material-selector]");
+      if (!(selector instanceof HTMLElement)) return false;
+      const details = selector.closest("details");
+      if (details instanceof HTMLDetailsElement && !details.open) details.open = true;
+      selector.scrollIntoView?.({ block: "nearest" });
+      selector.querySelector<HTMLInputElement>("[data-analysis-material-option]")?.focus();
+      return true;
+    };
+    if (locate()) return;
+    const retry = () => {
+      if (locate()) return;
+      attempts += 1;
+      if (attempts < 10) frame = window.requestAnimationFrame(retry);
+    };
+    frame = window.requestAnimationFrame(retry);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [materialLocateNonce]);
+  const revealExtraMaterialSelector = () => {
+    onOpenEvidenceTab?.();
+    setMaterialLocateNonce((nonce) => nonce + 1);
+  };
   const timelineFailed = timeline.isError || issueDetail.isError;
   const timelinePending = timeline.isLoading || issueDetail.isLoading;
   const timelineErrorText = errorText(timeline.error ?? issueDetail.error);
 
   return (
     <section
+      ref={rootRef}
       aria-label={DOCS_COPY.requirementPanelTitle}
       className="flex min-w-0 flex-col gap-4 rounded-xl border bg-background p-4"
     >
@@ -2837,60 +2872,91 @@ export function RequirementAnalysis({
         data-studio-capsules
         className="flex flex-wrap items-center gap-1.5"
       >
-        <button
-          type="button"
-          data-context-capsule="assembled"
+        <CountCapsule
+          capsuleAttr="context"
+          capsuleKey="assembled"
+          scope="requirement"
+          label=""
+          value={DOCS_COPY.studioContextAssembled}
+          hint={DOCS_COPY.studioContextAssembledHint}
           onClick={() => onOpenEvidenceTab?.()}
-          className={capsuleButtonClass}
-        >
-          {DOCS_COPY.studioContextAssembled}
-        </button>
-        <button
-          type="button"
-          data-context-capsule="materials"
+        />
+        <CountCapsule
+          capsuleAttr="context"
+          capsuleKey="materials"
+          scope="requirement"
+          label="本需求素材"
+          value={
+            analysisCounts.materials.traceMissing > 0
+              ? `${analysisCounts.materials.traceTotal}（缺 ${analysisCounts.materials.traceMissing}）`
+              : analysisCounts.materials.traceTotal
+          }
+          hint={DOCS_COPY.studioCountHintMaterials(
+            analysisCounts.materials.traceTotal,
+            analysisCounts.materials.traceFound,
+            analysisCounts.materials.traceMissing,
+            analysisCounts.projectMaterialsTotal,
+            analysisCounts.extra.total,
+          )}
           onClick={() => onOpenEvidenceTab?.()}
-          className={capsuleButtonClass}
-        >
-          {DOCS_COPY.studioContextMaterials(studioCapsules.materials)}
-        </button>
-        <span
-          data-context-capsule="selectedMaterials"
-          className="inline-flex items-center rounded-md border px-2 py-0.5 text-caption text-muted-foreground"
-        >
-          {`${DOCS_COPY.analysisMaterialSelectTitle} ${selectedExtraMaterialIds.length}/${analysisMaterialOptions.length}`}
-        </span>
-        <button
-          type="button"
-          data-context-capsule="knowledge"
+        />
+        <CountCapsule
+          capsuleAttr="context"
+          capsuleKey="selectedMaterials"
+          scope="extra"
+          label="追加素材"
+          value={`${analysisCounts.extra.selected}/${analysisCounts.extra.total}`}
+          hint={DOCS_COPY.studioCountHintExtraMaterials(
+            analysisCounts.extra.selected,
+            analysisCounts.extra.total,
+            analysisCounts.materials.traceFound,
+          )}
+          onClick={revealExtraMaterialSelector}
+        />
+        <CountCapsule
+          capsuleAttr="context"
+          capsuleKey="knowledge"
+          scope="requirement"
+          label="本需求知识"
+          value={analysisCounts.knowledge.total}
+          hint={DOCS_COPY.studioCountHintKnowledge(
+            analysisCounts.knowledge.total,
+            analysisCounts.knowledge.confirmed,
+            analysisCounts.knowledge.pending,
+            analysisCounts.knowledge.deprecated,
+            analysisCounts.knowledge.missing,
+            projectKnowledgeTotal,
+          )}
           onClick={() => onOpenEvidenceTab?.()}
-          className={capsuleButtonClass}
-        >
-          {DOCS_COPY.studioContextKnowledge(studioCapsules.knowledge)}
-        </button>
-        <button
-          type="button"
-          data-context-capsule="pending"
+        />
+        <CountCapsule
+          capsuleAttr="context"
+          capsuleKey="pending"
+          scope="requirement"
+          label="待确认知识"
+          value={analysisCounts.knowledge.pending}
+          hint={DOCS_COPY.studioCountHintPendingKnowledge(analysisCounts.knowledge.pending)}
           onClick={() => onOpenEvidenceTab?.()}
-          className={capsuleButtonClass}
-        >
-          {DOCS_COPY.studioContextPending(studioCapsules.pendingKnowledge)}
-        </button>
-        <button
-          type="button"
-          data-context-capsule="openQuestions"
+        />
+        <CountCapsule
+          capsuleAttr="context"
+          capsuleKey="openQuestions"
+          scope="requirement"
+          label="未决 OQ"
+          value={analysisCounts.openQuestions}
+          hint={DOCS_COPY.studioCountHintOpenQuestions(analysisCounts.openQuestions)}
           onClick={() => onOpenEvidenceTab?.()}
-          className={capsuleButtonClass}
-        >
-          {DOCS_COPY.studioContextOpenQuestions(studioCapsules.openQuestions)}
-        </button>
-        <button
-          type="button"
-          data-context-capsule="stageDocs"
+        />
+        <CountCapsule
+          capsuleAttr="context"
+          capsuleKey="stageDocs"
+          scope="requirement"
+          label="阶段文档"
+          value={analysisCounts.stageDocs}
+          hint={DOCS_COPY.studioCountHintStageDocs(analysisCounts.stageDocs)}
           onClick={() => onOpenEvidenceTab?.()}
-          className={capsuleButtonClass}
-        >
-          {DOCS_COPY.studioContextStageDocs(studioCapsules.stageDocs)}
-        </button>
+        />
+        <CountGlossary scope="studio" />
         <Button
           type="button"
           size="xs"
