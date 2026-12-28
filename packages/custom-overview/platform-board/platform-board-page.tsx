@@ -17,6 +17,7 @@ import {
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
 import {
   Select,
   SelectContent,
@@ -90,8 +91,11 @@ import {
   uncostedTokensOf,
   usageDailyRows,
   usdFromTicks,
+  ownerDisplayName,
   workspaceCompany,
   workspaceMatchesCompany,
+  workspaceName,
+  workspaceTitle,
   workspaceTaskOutcome,
   workspaceUsageMembers,
   type PersonModelUsage,
@@ -288,6 +292,7 @@ export function PlatformBoardPage() {
         data={data}
         rows={companyRows}
         locale={locale}
+        showCompany={params.company === "all"}
         solo={solo}
         onSolo={setSolo}
         openSection={openSection}
@@ -534,6 +539,7 @@ interface ReportProps {
   data: CompanyMemberActivity;
   rows: readonly CompanyUsageWorkspace[];
   locale: string;
+  showCompany: boolean;
   solo: TrendKey | null;
   onSolo: (key: TrendKey | null) => void;
   openSection: SectionId | null;
@@ -550,6 +556,7 @@ function PlatformBoardReport({
   data,
   rows,
   locale,
+  showCompany,
   solo,
   onSolo,
   openSection,
@@ -732,6 +739,7 @@ function PlatformBoardReport({
           data={data}
           rows={rows}
           locale={locale}
+          showCompany={showCompany}
           expanded={expandedRank}
           onExpanded={onExpandedRank}
           openRowId={openRowId}
@@ -756,6 +764,7 @@ function PlatformBoardReport({
           data={data}
           rows={rows}
           locale={locale}
+          showCompany={showCompany}
           selected={selectedModelWorkspace}
           onSelect={onSelectModelWorkspace}
         />
@@ -775,7 +784,7 @@ function PlatformBoardReport({
         contentClassName="px-4 pb-4 pt-3"
         hideHighlightWhenOpen
       >
-        <AgentsBody data={data} rows={rows} locale={locale} />
+        <AgentsBody data={data} rows={rows} locale={locale} showCompany={showCompany} />
       </BoardAccordionSection>
 
       <BoardAccordionSection
@@ -792,7 +801,7 @@ function PlatformBoardReport({
         contentClassName="px-4 pb-4 pt-3"
         hideHighlightWhenOpen
       >
-        <TasksBody data={data} rows={rows} trend={trend} locale={locale} />
+        <TasksBody data={data} rows={rows} trend={trend} locale={locale} showCompany={showCompany} />
       </BoardAccordionSection>
 
       <BoardAccordionSection
@@ -808,7 +817,7 @@ function PlatformBoardReport({
         contentClassName="px-4 pb-4 pt-3"
         hideHighlightWhenOpen
       >
-        <ProjectsBody data={data} summary={summary} locale={locale} />
+        <ProjectsBody data={data} summary={summary} locale={locale} showCompany={showCompany} />
       </BoardAccordionSection>
 
       <BoardAccordionSection
@@ -831,6 +840,7 @@ function PlatformBoardReport({
           data={data}
           rows={rows}
           locale={locale}
+          showCompany={showCompany}
           selected={selectedModelWorkspace}
           onSelect={onSelectModelWorkspace}
         />
@@ -850,7 +860,7 @@ function PlatformBoardReport({
         contentClassName="px-4 pb-4 pt-3"
         hideHighlightWhenOpen
       >
-        <CodeBody data={data} rows={rows} locale={locale} />
+        <CodeBody data={data} rows={rows} locale={locale} showCompany={showCompany} />
       </BoardAccordionSection>
 
     </>
@@ -993,21 +1003,15 @@ function Td({
   );
 }
 
-function CompanyTag({ row, isViewerMember = true }: { row: Pick<CompanyUsageWorkspace, "owner_email">; isViewerMember?: boolean }) {
+function CompanyText({ row }: { row: Pick<CompanyUsageWorkspace, "owner_email"> }) {
   const { t } = usePlatformBoardT();
   const company = workspaceCompany(row);
   return (
     <span
-      className={cn(
-        "ml-1.5 inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-sm px-1.5 text-caption font-medium",
-        company === "poisson" || company === "hustcad"
-          ? "bg-info/10 text-info"
-          : "bg-muted text-muted-foreground",
-      )}
       data-company={company}
+      className="shrink-0 whitespace-nowrap text-caption text-muted-foreground"
     >
-      {t(($) => $.company_tags[company])}
-      {isViewerMember ? "" : null}
+      {t(($) => $.companies[company])}
     </span>
   );
 }
@@ -1021,34 +1025,43 @@ function YouTag() {
   );
 }
 
-function OwnerTag({ name }: { name: string }) {
-  const { t } = usePlatformBoardT();
+/** 工作区名称，hover / focus 用看板统一的深色 Tooltip 展示身份（名称 · 公司 · 所有者）。 */
+function WorkspaceName({
+  name,
+  title,
+  className,
+}: {
+  name: string;
+  title: string;
+  className?: string;
+}) {
   return (
-    <span
-      className="ml-1.5 inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-sm bg-muted px-1.5 text-caption font-medium text-muted-foreground"
-      data-testid="owner-tag"
-      title={name}
-    >
-      {t(($) => $.owner_tag, { name })}
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span className={cn("min-w-0 flex-1 truncate font-medium", className)}>
+            {name}
+          </span>
+        }
+      />
+      <TooltipContent side="top">{title}</TooltipContent>
+    </Tooltip>
   );
 }
 
-/** The workspace owner's name, when the server could read one. */
-function OwnerNameTag({ name }: { name: string }) {
-  return name ? <OwnerTag name={name} /> : null;
-}
-
-function WorkspaceCell({ row }: { row: CompanyUsageWorkspace }) {
-  const name = row.name || row.slug;
+function WorkspaceCell({ row, showCompany }: { row: CompanyUsageWorkspace; showCompany: boolean }) {
+  const { t } = usePlatformBoardT();
+  const name = workspaceName(row) || t(($) => $.unnamed_workspace);
+  const company = workspaceCompany(row);
+  const title = workspaceTitle(
+    name,
+    ownerDisplayName(row),
+    showCompany ? t(($) => $.companies[company]) : null,
+  );
   return (
-    <span className="flex min-w-0 items-center">
-      <span className="min-w-0 flex-1 truncate font-medium" title={name}>
-        {name}
-      </span>
-      <CompanyTag row={row} />
-      <OwnerNameTag name={row.owner_name} />
-      {row.viewer_role !== null ? <YouTag /> : null}
+    <span className="flex min-w-0 items-center gap-1.5">
+      <WorkspaceName name={name} title={title} />
+      {showCompany ? <CompanyText row={row} /> : null}
     </span>
   );
 }
@@ -1099,6 +1112,7 @@ function ActivityRanking({
   data,
   rows,
   locale,
+  showCompany,
   expanded,
   onExpanded,
   openRowId,
@@ -1107,6 +1121,7 @@ function ActivityRanking({
   data: CompanyMemberActivity;
   rows: readonly CompanyUsageWorkspace[];
   locale: string;
+  showCompany: boolean;
   expanded: boolean;
   onExpanded: (expanded: boolean) => void;
   openRowId: string | null;
@@ -1140,7 +1155,13 @@ function ActivityRanking({
         {visible.map((row, index) => {
           const open = openRowId === row.id;
           const percent = activePercent(row.active_members, row.members);
-          const name = row.name || row.slug;
+          const name = workspaceName(row) || t(($) => $.unnamed_workspace);
+          const company = workspaceCompany(row);
+          const title = workspaceTitle(
+            name,
+            ownerDisplayName(row),
+            showCompany ? t(($) => $.companies[company]) : null,
+          );
           return (
             <div key={row.id}>
               <button
@@ -1152,12 +1173,9 @@ function ActivityRanking({
                 className="grid w-full grid-cols-[20px_minmax(0,1fr)_auto_16px] grid-rows-[auto_auto] items-center gap-x-2.5 gap-y-1.5 rounded-md px-1.5 py-2 text-left text-caption transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring @xl:grid-cols-[20px_minmax(0,1fr)_minmax(0,2fr)_auto_16px] @xl:grid-rows-[auto] @xl:gap-y-0"
               >
                 <span className="col-start-1 row-start-1 tabular-nums text-muted-foreground">{index + 1}</span>
-                <span className="col-start-2 row-start-1 flex min-w-0 items-center">
-                  <span className="min-w-0 flex-1 truncate font-medium" title={name}>
-                    {name}
-                  </span>
-                  <CompanyTag row={row} />
-                  <OwnerNameTag name={row.owner_name} />
+                <span className="col-start-2 row-start-1 flex min-w-0 items-center gap-1.5">
+                  <WorkspaceName name={name} title={title} />
+                  {showCompany ? <CompanyText row={row} /> : null}
                   {row.viewer_role !== null ? <YouTag /> : null}
                 </span>
                 <span
@@ -1236,10 +1254,12 @@ function AgentsBody({
   data,
   rows,
   locale,
+  showCompany,
 }: {
   data: CompanyMemberActivity;
   rows: readonly CompanyUsageWorkspace[];
   locale: string;
+  showCompany: boolean;
 }) {
   const { t } = usePlatformBoardT();
   const agents = data.agents;
@@ -1333,7 +1353,7 @@ function AgentsBody({
             const rowSuccess = runSuccessRate(row.agents);
             return (
               <tr key={row.id}>
-                <Td><WorkspaceCell row={row} /></Td>
+                <Td><WorkspaceCell row={row} showCompany={showCompany} /></Td>
                 <Td numeric>{format(row.agents.total)}</Td>
                 <Td numeric>{format(row.agents.runs)}</Td>
                 <Td numeric>{format(row.agents.runs_failed)}</Td>
@@ -1367,11 +1387,13 @@ function TasksBody({
   rows,
   trend,
   locale,
+  showCompany,
 }: {
   data: CompanyMemberActivity;
   rows: readonly CompanyUsageWorkspace[];
   trend: ReturnType<typeof buildTrend>;
   locale: string;
+  showCompany: boolean;
 }) {
   const { t } = usePlatformBoardT();
   const rate = completionRate(data.tasks);
@@ -1460,7 +1482,7 @@ function TasksBody({
             const rowRate = completionRate(row.tasks);
             return (
               <tr key={row.id}>
-                <Td><WorkspaceCell row={row} /></Td>
+                <Td><WorkspaceCell row={row} showCompany={showCompany} /></Td>
                 <Td numeric>{format(row.tasks.created)}</Td>
                 <Td numeric>{format(row.tasks.done)}</Td>
                 <Td numeric>{format(row.tasks.completed)}</Td>
@@ -1520,10 +1542,12 @@ function ProjectsBody({
   data,
   summary,
   locale,
+  showCompany,
 }: {
   data: CompanyMemberActivity;
   summary: ReturnType<typeof projectSummary>;
   locale: string;
+  showCompany: boolean;
 }) {
   const { t } = usePlatformBoardT();
   const rows = data.project_rows;
@@ -1565,6 +1589,7 @@ function ProjectsBody({
               key={`${row.workspace_id}:${row.project_id}`}
               row={row}
               ownerEmail={workspaceById.get(row.workspace_id)?.owner_email ?? ""}
+              showCompany={showCompany}
               today={today}
               locale={locale}
             />
@@ -1596,15 +1621,25 @@ function ProjectsBody({
 function ProjectRow({
   row,
   ownerEmail,
+  showCompany,
   today,
   locale,
 }: {
   row: CompanyUsageProjectRow;
   ownerEmail: string;
+  showCompany: boolean;
   today: string;
   locale: string;
 }) {
   const { t } = usePlatformBoardT();
+  const owner = ownerDisplayName({ owner_name: row.owner_name, owner_email: ownerEmail });
+  const workspaceDisplayName = row.workspace_name.trim() || t(($) => $.unnamed_workspace);
+  const companyName = workspaceCompany({ owner_email: ownerEmail });
+  const workspaceTitleText = workspaceTitle(
+    workspaceDisplayName,
+    owner,
+    showCompany ? t(($) => $.companies[companyName]) : null,
+  );
   const progress = projectProgress(row);
   const days = daysUntil(row.due_date, today);
   let dueText: string;
@@ -1633,10 +1668,12 @@ function ProjectRow({
     <tr>
       <Td>{row.project_name || row.project_id}</Td>
       <Td muted>
-        {row.workspace_name}
-        <CompanyTag row={{ owner_email: ownerEmail }} />
+        <span className="flex min-w-0 items-center gap-1.5">
+          <WorkspaceName name={workspaceDisplayName} title={workspaceTitleText} className="font-normal" />
+          {showCompany ? <CompanyText row={{ owner_email: ownerEmail }} /> : null}
+        </span>
       </Td>
-      <Td muted>{row.owner_name || "—"}</Td>
+      <Td muted>{owner || "—"}</Td>
       <Td>
         <span className={dueClass}>{dueText}</span>
       </Td>
@@ -1673,12 +1710,14 @@ function MembersBody({
   data,
   rows,
   locale,
+  showCompany,
   selected,
   onSelect,
 }: {
   data: CompanyMemberActivity;
   rows: readonly CompanyUsageWorkspace[];
   locale: string;
+  showCompany: boolean;
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
@@ -1861,7 +1900,7 @@ function MembersBody({
                 data-testid={`member-ws-${row.id}`}
                 data-selected={active}
               >
-                <Td><WorkspaceCell row={row} /></Td>
+                <Td><WorkspaceCell row={row} showCompany={showCompany} /></Td>
                 <Td numeric>{row.members.toLocaleString(locale)}</Td>
                 <Td numeric>{format(row.active_members)}</Td>
                 <Td numeric>{format(row.tasks.created)}</Td>
@@ -1964,12 +2003,14 @@ function ModelsBody({
   data,
   rows,
   locale,
+  showCompany,
   selected,
   onSelect,
 }: {
   data: CompanyMemberActivity;
   rows: readonly CompanyUsageWorkspace[];
   locale: string;
+  showCompany: boolean;
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
@@ -2321,7 +2362,7 @@ function ModelsBody({
                         data-testid={`model-ws-${row.id}`}
                         data-selected={active}
                       >
-                        <Td><WorkspaceCell row={row} /></Td>
+                        <Td><WorkspaceCell row={row} showCompany={showCompany} /></Td>
                         <Td numeric>{format(row.agents.runs)}</Td>
                         <Td numeric>{usage.tokens === null ? t(($) => $.unavailable) : formatTokenCount(usage.tokens)}</Td>
                         <Td numeric>{usage.cost === null ? t(($) => $.unavailable) : formatUsdGrouped(usage.cost)}</Td>
@@ -2483,10 +2524,12 @@ function CodeBody({
   data,
   rows,
   locale,
+  showCompany,
 }: {
   data: CompanyMemberActivity;
   rows: readonly CompanyUsageWorkspace[];
   locale: string;
+  showCompany: boolean;
 }) {
   const { t } = usePlatformBoardT();
   const code = data.code;
@@ -2532,7 +2575,7 @@ function CodeBody({
               className="grid grid-cols-[minmax(150px,220px)_1fr_52px_70px_70px_auto] items-center gap-3 rounded-md px-1.5 py-1.5 text-caption hover:bg-muted"
               data-testid={`code-row-${row.id}`}
             >
-              <WorkspaceCell row={row} />
+              <WorkspaceCell row={row} showCompany={showCompany} />
               {origin === null || share === null ? (
                 <span className="text-muted-foreground">{t(($) => $.unavailable)}</span>
               ) : (

@@ -40,8 +40,11 @@ import {
   projectSummary,
   rateChangeOf,
   runSuccessRate,
+  ownerDisplayName,
   sortWorkspacesByMembers,
   splitTop,
+  workspaceName,
+  workspaceTitle,
   workspaceTaskOutcome,
   workspaceUsageMembers,
 } from "./platform-board-model";
@@ -415,6 +418,30 @@ describe("retired overview measures (VTX-416)", () => {
       key: "",
       name: "No project",
     });
+  });
+});
+
+describe("workspace identity labels", () => {
+  it("prefers the name, falls back to the slug, then to an empty string", () => {
+    expect(workspaceName({ name: "Vertex-AI", slug: "vertex-ai" })).toBe("Vertex-AI");
+    expect(workspaceName({ name: "  ", slug: "vertex-ai" })).toBe("vertex-ai");
+    expect(workspaceName({ name: "", slug: "" })).toBe("");
+    expect(workspaceName({ name: "  ", slug: "  " })).toBe("");
+  });
+
+  it("prefers the owner name, falls back to the email prefix, then to an empty string", () => {
+    expect(ownerDisplayName({ owner_name: "赵磊", owner_email: "zhaolei@poissonsoft.com" })).toBe("赵磊");
+    expect(ownerDisplayName({ owner_name: "", owner_email: "fallback@poissonsoft.com" })).toBe("fallback");
+    expect(ownerDisplayName({ owner_name: "  ", owner_email: "owner" })).toBe("");
+    expect(ownerDisplayName({ owner_name: "", owner_email: "" })).toBe("");
+  });
+
+  it("joins the name, company and owner with the middle dot, skipping empty parts", () => {
+    expect(workspaceTitle("泊松协作", "赵磊", "泊松软件")).toBe("泊松协作 · 泊松软件 · 赵磊");
+    expect(workspaceTitle("泊松协作", "赵磊", null)).toBe("泊松协作 · 赵磊");
+    expect(workspaceTitle("泊松协作", "", "泊松软件")).toBe("泊松协作 · 泊松软件");
+    expect(workspaceTitle("泊松协作", "", null)).toBe("泊松协作");
+    expect(workspaceTitle("", "", null)).toBe("");
   });
 });
 
