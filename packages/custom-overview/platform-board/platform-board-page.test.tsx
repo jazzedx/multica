@@ -1110,7 +1110,7 @@ it("uses categorical colors and percentages in the token composition (VTX-481)",
   expect(legendText).toMatch(/models\.composition\.input\s+\S+\s+\([0-9]+\.[0-9]%\)/);
 });
 
-it("shows cache hit rate, non-cached tokens and cost coverage KPIs (VTX-481)", async () => {
+it("shows cache hit rate, non-cached tokens, estimated cost and unit cost KPIs (VTX-481)", async () => {
   answer(
     report({
       models: [
@@ -1133,11 +1133,13 @@ it("shows cache hit rate, non-cached tokens and cost coverage KPIs (VTX-481)", a
   expect(kpiValue("models.kpi.cache_hit_rate")).toBe("43.9%");
   expect(kpiValue("models.kpi.tokens")).toBe("1.1k");
   expect(kpiValue("models.kpi.tokens")).not.toContain("2.1k");
-  expect(kpiValue("models.kpi.cost_coverage")).toBe("100.0%");
+  expect(kpiValue("models.kpi.unit_cost")).toMatch(/^\$[0-9.,]+\s*\/\s*M$/);
+  expect(screen.queryByLabelText("models.kpi.cost_coverage")).toBeNull();
+  expect(screen.queryByLabelText("models.kpi.uncosted")).toBeNull();
   expect(screen.getByLabelText("models.kpi.tokens_help")).toBeTruthy();
 });
 
-it("shows coverage as the page-level cost headline (VTX-481)", async () => {
+it("shows the estimated cost as the page-level headline with unit cost as the sub-line", async () => {
   answer(
     report({
       models: [
@@ -1151,12 +1153,11 @@ it("shows coverage as the page-level cost headline (VTX-481)", async () => {
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("kpi-cost")).toBeTruthy());
   const cell = screen.getByTestId("kpi-cost");
-  expect(cell.textContent).toContain("kpi.cost_coverage");
-  expect(cell.textContent).toContain("0.1%");
-  expect(cell.textContent).toContain("kpi.cost_sub");
+  expect(cell.textContent).toContain("kpi.cost");
+  expect(cell.textContent).not.toContain("kpi.cost_coverage");
   const headline = cell.querySelector("dd")?.textContent ?? "";
-  expect(headline).toMatch(/^[0-9.]+%$/);
-  expect(headline).not.toContain("$");
+  expect(headline).toMatch(/^\$[0-9.,]+/);
+  expect(cell.textContent).toContain("kpi.cost_per_million");
 });
 
 it("merges routed model families, collapses the detail table to seven columns and expands rows (VTX-481)", async () => {

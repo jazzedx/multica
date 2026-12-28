@@ -619,27 +619,17 @@ export function cacheHitRatePercent(composition: TokenComposition): number | nul
   return composition.cacheRead / composition.total;
 }
 
-/** Unreported-cost tokens summed over model rows; null when models were not read. */
-export function uncostedTokensOf(models: readonly CompanyUsageModel[] | null): number | null {
-  if (models === null) return null;
-  return models.reduce(
-    (sum, model) =>
-      sum +
-      model.uncosted_input_tokens +
-      model.uncosted_output_tokens +
-      model.uncosted_cache_read_tokens +
-      model.uncosted_cache_write_tokens,
-    0,
-  );
-}
-
-/** (total − uncosted) ÷ total (0..1); null when there is no data. */
-export function costCoverage(models: readonly CompanyUsageModel[] | null): number | null {
-  if (models === null) return null;
-  const total = totalModelTokens(models);
-  if (total === null || total <= 0) return null;
-  const uncosted = uncostedTokensOf(models) ?? 0;
-  return Math.max(0, Math.min(1, (total - uncosted) / total));
+/**
+ * Estimated cost per million non-cached tokens (USD). The denominator is
+ * input + output so the figure is not diluted by cache reads (94.7% of the
+ * instance's tokens). Null when either side is missing or the token count is
+ * zero.
+ */
+export function costPerMillionNonCache(cost: number | null, composition: TokenComposition | null): number | null {
+  if (cost === null || composition === null) return null;
+  const tokens = nonCacheTokens(composition);
+  if (tokens <= 0) return null;
+  return (cost / tokens) * 1_000_000;
 }
 
 /** One-decimal percent: 0.947 → "94.7%". */

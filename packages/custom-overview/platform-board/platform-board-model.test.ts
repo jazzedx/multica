@@ -25,7 +25,7 @@ import {
   splitMemberDetailRows,
   type MemberDetailRow,
   cacheHitRatePercent,
-  costCoverage,
+  costPerMillionNonCache,
   formatPercent1,
   formatUsdGrouped,
   modelCounts,
@@ -621,24 +621,15 @@ describe("model families and cost ratios (VTX-481)", () => {
     expect(formatPercent1(0.947)).toBe("94.7%");
   });
 
-  it("computes cost reporting coverage and handles missing data", () => {
-    expect(costCoverage(null)).toBeNull();
-    expect(costCoverage([])).toBeNull();
-    expect(
-      costCoverage([
-        model({ input_tokens: 100, output_tokens: 0, uncosted_input_tokens: 0, uncosted_output_tokens: 0 }),
-      ]),
-    ).toBe(1);
-    expect(
-      costCoverage([
-        model({ input_tokens: 100, output_tokens: 0, uncosted_input_tokens: 100, uncosted_output_tokens: 0 }),
-      ]),
-    ).toBe(0);
-    expect(
-      costCoverage([
-        model({ input_tokens: 1_000, output_tokens: 0, uncosted_input_tokens: 999, uncosted_output_tokens: 0 }),
-      ]),
-    ).toBeCloseTo(0.001);
+  it("computes cost per million non-cached tokens and handles missing data", () => {
+    const comp = tokenComposition([
+      model({ input_tokens: 900, output_tokens: 100, cache_read_tokens: 9_000, cache_write_tokens: 0 }),
+    ]);
+    expect(costPerMillionNonCache(null, comp)).toBeNull();
+    expect(costPerMillionNonCache(10, null)).toBeNull();
+    // Denominator is input + output (1,000), cache reads (9,000) must not dilute it.
+    expect(costPerMillionNonCache(10, comp)).toBe(10_000);
+    expect(costPerMillionNonCache(10, tokenComposition([]))).toBeNull();
   });
 
   it("formats USD with thousands separators", () => {
@@ -653,17 +644,25 @@ describe("model families and cost ratios (VTX-481)", () => {
 describe("model and cost locale copy (VTX-481)", () => {
   it("names the new metrics in both languages", () => {
     expect(zhHans.models.kpi.cache_hit_rate).toContain("缓存命中率");
-    expect(zhHans.models.kpi.cost_coverage).toContain("覆盖率");
-    expect(zhHans.kpi.cost_coverage).toContain("覆盖率");
     expect(zhHans.models.detail.non_cache).toBe("非缓存");
     expect(zhHans.models.detail.cache).toBe("缓存");
     expect(zhHans.models.highlight).toContain("非缓存");
-    expect(zhHans.models.highlight).toContain("覆盖率");
+    expect(zhHans.models.highlight).toContain("费用估算");
     expect(zhHans.models.kpi.tokens_help).toContain("不含缓存读与缓存写");
     expect(en.models.kpi.cache_hit_rate).toBe("Cache hit rate");
-    expect(en.models.kpi.cost_coverage).toBe("Cost reporting coverage");
     expect(en.models.detail.non_cache).toBe("Non-cached");
     expect(en.models.detail.cache).toBe("Cached");
+  });
+
+  it("drops the cost coverage metric and names unit cost instead", () => {
+    expect(zhHans.models.kpi).not.toHaveProperty("cost_coverage");
+    expect(zhHans.kpi).not.toHaveProperty("cost_coverage");
+    expect(zhHans.models.kpi).not.toHaveProperty("uncosted");
+    expect(zhHans.models.kpi.unit_cost).toBe("单位成本");
+    expect(zhHans.kpi.cost_per_million).toContain("每百万非缓存 Token");
+    expect(zhHans.kpi.cost_help).toContain("费率表");
+    expect(en.models.kpi.unit_cost).toBe("Unit cost");
+    expect(en.models.kpi).not.toHaveProperty("cost_coverage");
   });
 });
 

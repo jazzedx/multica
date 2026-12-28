@@ -65,7 +65,7 @@ import {
   codeLinesText,
   codeRowState,
   completionRate,
-  costCoverage,
+  costPerMillionNonCache,
   daysUntil,
   formatLineCount,
   formatPercent1,
@@ -93,7 +93,6 @@ import {
   topLineWorkspace,
   totalModelCost,
   totalModelTokens,
-  uncostedTokensOf,
   usageDailyRows,
   usdFromTicks,
   ownerDisplayName,
@@ -608,7 +607,7 @@ function PlatformBoardReport({
   const rate = completionRate(data.tasks);
   const success = runSuccessRate(data.agents);
   const cost = totalModelCost(data.models);
-  const coverage = costCoverage(data.models);
+  const unitCost = costPerMillionNonCache(cost, data.models === null ? null : tokenComposition(data.models));
   const previousCost = usdFromTicks(comparison?.cost_usd_ticks);
   const blocked = data.tasks.blocked;
   const attention = attentionSummary({
@@ -671,12 +670,14 @@ function PlatformBoardReport({
         />
         <KpiCell
           icon={<Coins aria-hidden="true" className="size-3.5" />}
-          label={t(($) => $.kpi.cost_coverage)}
-          help={t(($) => $.kpi.cost_coverage_help)}
-          value={coverage === null ? t(($) => $.unavailable) : formatPercent1(coverage)}
-          sub={t(($) => $.kpi.cost_sub, {
-            cost: cost === null ? t(($) => $.unavailable) : formatUsdGrouped(cost),
-          })}
+          label={t(($) => $.kpi.cost)}
+          help={t(($) => $.kpi.cost_help)}
+          value={cost === null ? t(($) => $.unavailable) : formatUsdGrouped(cost)}
+          sub={
+            unitCost === null
+              ? t(($) => $.no_rate)
+              : t(($) => $.kpi.cost_per_million, { cost: formatUsdGrouped(unitCost) })
+          }
           extra={t(($) => $.kpi.vs_previous, {
             delta: formatDelta(
               changeOf(cost, previousCost),
@@ -848,7 +849,7 @@ function PlatformBoardReport({
             data.models === null
               ? t(($) => $.unavailable)
               : formatTokenCount(nonCacheTokens(tokenComposition(data.models))),
-          coverage: coverage === null ? t(($) => $.unavailable) : formatPercent1(coverage),
+          cost: cost === null ? t(($) => $.unavailable) : formatUsdGrouped(cost),
         })}
         open={openSection === "models"}
         onOpenChange={() => onToggleSection("models")}
@@ -2141,8 +2142,6 @@ function ModelsBody({
   const counts = models === null ? null : modelCounts(models);
   const totalTokens = totalModelTokens(models);
   const cost = totalModelCost(models);
-  const uncostedTokens = uncostedTokensOf(models);
-  const coverage = costCoverage(models);
   const shares = models === null ? [] : modelShares(models);
   const topShares = shares.slice(0, MODEL_LIMIT);
   const otherShares = shares.slice(MODEL_LIMIT);
@@ -2201,6 +2200,7 @@ function ModelsBody({
   const format = (value: number | null) => (value === null ? t(($) => $.unavailable) : value.toLocaleString(locale));
   const composition = models === null ? null : tokenComposition(models);
   const hitRate = composition === null ? null : cacheHitRatePercent(composition);
+  const unitCost = costPerMillionNonCache(cost, composition);
   const details = models === null ? [] : modelDetailRows(models);
   const topDetail = details.slice(0, SECTION_LIMIT);
   const otherDetail = details.slice(SECTION_LIMIT);
@@ -2246,12 +2246,9 @@ function ModelsBody({
           help={t(($) => $.models.kpi.cache_hit_rate_help)}
         />
         <SectionKpi
-          label={t(($) => $.models.kpi.cost_coverage)}
-          value={coverage === null ? t(($) => $.unavailable) : formatPercent1(coverage)}
-          sub={t(($) => $.models.kpi.cost_sub, {
-            cost: cost === null ? t(($) => $.unavailable) : formatUsdGrouped(cost),
-          })}
-          help={t(($) => $.models.kpi.cost_coverage_help)}
+          label={t(($) => $.models.kpi.cost)}
+          value={cost === null ? t(($) => $.unavailable) : formatUsdGrouped(cost)}
+          help={t(($) => $.models.kpi.cost_help)}
         />
         <SectionKpi
           label={t(($) => $.models.kpi.models)}
@@ -2259,10 +2256,10 @@ function ModelsBody({
           unit={counts === null ? undefined : `/ ${counts.providers}`}
         />
         <SectionKpi
-          label={t(($) => $.models.kpi.uncosted)}
-          value={uncostedTokens === null ? t(($) => $.unavailable) : formatTokenCount(uncostedTokens)}
-          help={t(($) => $.models.kpi.uncosted_help)}
-          warn
+          label={t(($) => $.models.kpi.unit_cost)}
+          value={unitCost === null ? t(($) => $.unavailable) : formatUsdGrouped(unitCost)}
+          unit="/ M"
+          help={t(($) => $.models.kpi.unit_cost_help)}
         />
       </SectionKpis>
       <SubTitle>{t(($) => $.models.composition_title)}</SubTitle>
