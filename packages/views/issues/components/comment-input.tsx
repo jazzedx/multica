@@ -79,6 +79,44 @@ interface CommentInputProps {
   steerByDefault?: (task: AgentTask) => boolean;
   /** Wakeup beam appearance: omitted renders neither the beam nor the dismiss button. */
   wakeupBeam?: { active: boolean; onDismiss: () => void };
+  /** Light the brand beam for ~10s when the composer is focused or clicked. Default false. */
+  focusBeam?: boolean;
+}
+
+const FOCUS_BEAM_DURATION_MS = 10_000;
+const WAKEUP_DISMISS_ATTR = "data-wakeup-beam-dismiss";
+
+function isWakeupDismissTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(`[${WAKEUP_DISMISS_ATTR}]`) !== null;
+}
+
+function useFocusBeam(enabled: boolean) {
+  const [lit, setLit] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const trigger = () => {
+    if (!enabled) return;
+    setLit(true);
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      setLit(false);
+    }, FOCUS_BEAM_DURATION_MS);
+  };
+
+  useEffect(() => {
+    if (!enabled) {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+      timerRef.current = null;
+      setLit(false);
+    }
+    return () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+      timerRef.current = null;
+    };
+  }, [enabled]);
+
+  return { lit: enabled && lit, trigger };
 }
 
 // A top-level comment belongs to no thread, so it takes a running turn by
@@ -101,6 +139,7 @@ function CommentInput({
   prominent = false,
   steerByDefault: steerByDefaultOverride,
   wakeupBeam,
+  focusBeam: focusBeamProp = false,
 }: CommentInputProps) {
   const { t } = useT("issues");
   const { t: tEditor } = useT("editor");
@@ -341,6 +380,7 @@ function CommentInput({
     scope: issueId,
   });
   const { focused, focusProps } = useComposerFocus();
+  const focusBeam = useFocusBeam(focusBeamProp);
   const showsTriggerChips = recipients.length > 0 || triggerPreview.blocked.length > 0 || triggerPreview.hasAllMembersMention;
 
   return (<>
@@ -359,9 +399,15 @@ function CommentInput({
         focused ? "ring-foreground/25" : "ring-border",
       )}
       ref={voice.rootRef}
-      onFocusCapture={voice.onFocusCapture}
+      onFocusCapture={(event) => {
+        voice.onFocusCapture();
+        if (!isWakeupDismissTarget(event.target)) focusBeam.trigger();
+      }}
+      onPointerDownCapture={(event) => {
+        if (!isWakeupDismissTarget(event.target)) focusBeam.trigger();
+      }}
     >
-      {wakeupBeam?.active && <BorderBeam variant="brand" />}
+      {(wakeupBeam?.active || focusBeam.lit) && <BorderBeam variant="brand" />}
       {annotations.length > 0 && <div className="px-3 pt-2">
         <ReplyAnnotations draftKey={draftKey} annotations={annotations} disabled={submitting}
           onEditAnnotation={onEditAnnotation} />
@@ -464,6 +510,7 @@ function CommentInput({
           {wakeupBeam?.active && (
             <IconButton
               type="button"
+              data-wakeup-beam-dismiss=""
               label={t(($) => $.comment.wakeup_beam_dismiss)}
               onClick={wakeupBeam.onDismiss}
               className="text-muted-foreground"
