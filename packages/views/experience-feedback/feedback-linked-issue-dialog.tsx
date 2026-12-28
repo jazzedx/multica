@@ -19,6 +19,7 @@ import { LabelChip } from "../labels/label-chip";
 import { useStatusLabel } from "../issues/utils/status-label";
 import { priorityLabel } from "../issues/utils/priority-label";
 import { formatActivity } from "../issues/components/activity-text";
+import { AttachmentList } from "../issues/components/comment-card";
 import type { ExperienceFeedbackLinkedIssueActivity } from "@multica/core/experience-feedback/types";
 
 /**
@@ -148,7 +149,11 @@ export function FeedbackLinkedIssueDialog({
                 {t(($) => $.feedback_links.field_description)}
               </span>
               {detail.description.trim() ? (
-                <ReadonlyContent content={detail.description} className="text-body" />
+                <ReadonlyContent
+                  content={detail.description}
+                  attachments={detail.attachments}
+                  className="text-body"
+                />
               ) : (
                 <p className="text-caption text-muted-foreground">
                   {t(($) => $.feedback_links.description_empty)}
@@ -218,7 +223,16 @@ function LinkedIssueActivity({
                     {actorName ? <span className="font-medium text-foreground">{actorName}</span> : null}
                     {time}
                   </div>
-                  <ReadonlyContent content={entry.content} className="text-body" />
+                  <ReadonlyContent
+                    content={entry.content}
+                    attachments={entry.attachments}
+                    className="text-body"
+                  />
+                  <AttachmentList
+                    attachments={entry.attachments}
+                    content={entry.content}
+                    className="mt-1.5"
+                  />
                 </li>
               );
             }

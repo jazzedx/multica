@@ -39,6 +39,9 @@ type ExperienceFeedbackLinkedIssueDetail struct {
 	CreatedAt      string          `json:"created_at"`
 	UpdatedAt      string          `json:"updated_at"`
 	Labels         []LabelResponse `json:"labels"`
+	// Attachments are the files on the task description, so inline images and
+	// file cards render without granting access to the hub workspace.
+	Attachments []AttachmentResponse `json:"attachments"`
 	// Activity is the task's read-only timeline (comments and system events),
 	// oldest first, so a viewer outside the hub can follow the work.
 	Activity    []TimelineEntry   `json:"activity"`
@@ -136,6 +139,18 @@ func (h *Handler) GetExperienceFeedbackLinkedIssue(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusInternalServerError, "failed to load issue")
 		return
 	}
+	attachments := []AttachmentResponse{}
+	issueAttachments, err := h.Queries.ListSourceContextIssueAttachments(r.Context(), db.ListSourceContextIssueAttachmentsParams{
+		WorkspaceID: acc.storageWS,
+		IssueID:     issue.ID,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load issue")
+		return
+	}
+	for _, a := range issueAttachments {
+		attachments = append(attachments, h.attachmentToResponse(a, attachmentURLModeSigned))
+	}
 	detail := ExperienceFeedbackLinkedIssueDetail{
 		ID:             uuidToString(issue.ID),
 		Identifier:     prefix + "-" + strconv.Itoa(int(issue.Number)),
@@ -156,6 +171,7 @@ func (h *Handler) GetExperienceFeedbackLinkedIssue(w http.ResponseWriter, r *htt
 		CreatedAt:      timestampToString(issue.CreatedAt),
 		UpdatedAt:      timestampToString(issue.UpdatedAt),
 		Labels:         labels,
+		Attachments:    attachments,
 		Activity:       activity,
 		ActorNames:     activityActorNames,
 		StatusNames:    activityStatusNames,

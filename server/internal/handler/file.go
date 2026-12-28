@@ -350,11 +350,17 @@ func (h *Handler) attachmentDownloadURLTTL() time.Duration {
 
 // groupAttachments loads attachments for multiple comments and groups them by comment ID.
 func (h *Handler) groupAttachments(r *http.Request, commentIDs []pgtype.UUID) map[string][]AttachmentResponse {
+	return h.groupAttachmentsInWorkspace(r.Context(), h.resolveWorkspaceID(r), attachmentURLModeFromRequest(r), commentIDs)
+}
+
+// groupAttachmentsInWorkspace loads comment attachments from the workspace
+// that owns the comments. Callers that read another workspace's task (the
+// read-only linked task view) must not resolve it from the request headers.
+func (h *Handler) groupAttachmentsInWorkspace(ctx context.Context, workspaceID string, mode attachmentURLMode, commentIDs []pgtype.UUID) map[string][]AttachmentResponse {
 	if len(commentIDs) == 0 {
 		return nil
 	}
-	workspaceID := h.resolveWorkspaceID(r)
-	attachments, err := h.Queries.ListAttachmentsByCommentIDs(r.Context(), db.ListAttachmentsByCommentIDsParams{
+	attachments, err := h.Queries.ListAttachmentsByCommentIDs(ctx, db.ListAttachmentsByCommentIDsParams{
 		Column1:     commentIDs,
 		WorkspaceID: parseUUID(workspaceID),
 	})
@@ -362,7 +368,6 @@ func (h *Handler) groupAttachments(r *http.Request, commentIDs []pgtype.UUID) ma
 		slog.Error("failed to load attachments for comments", "error", err)
 		return nil
 	}
-	mode := attachmentURLModeFromRequest(r)
 	grouped := make(map[string][]AttachmentResponse, len(commentIDs))
 	for _, a := range attachments {
 		cid := uuidToString(a.CommentID)
@@ -996,6 +1001,11 @@ func (h *Handler) loadAttachmentForDownload(w http.ResponseWriter, r *http.Reque
 			if !h.requireAttachmentVisible(w, r, workspaceID, att) {
 				return db.Attachment{}, false
 			}
+			return att, true
+		}
+		// A viewer outside the hub may read files bound to a task linked from
+		// feedback in their own workspace (VTX-452).
+		if h.canReadLinkedIssueAttachment(r, att, userID) {
 			return att, true
 		}
 		writeError(w, http.StatusNotFound, "attachment not found")
