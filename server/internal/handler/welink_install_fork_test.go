@@ -107,6 +107,11 @@ func (f *welinkInstallFixture) serve(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		f.lastCode = r.Form.Get("code")
 		_, _ = w.Write([]byte(`{"code":"60001","message":"success","access_token":"user-token","expires_in":7200}`))
+	case "/api/auth/v1/tickets":
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.lastCode = body["code"]
+		_, _ = w.Write([]byte(`{"code":"0","message":"ok","access_token":"user-token","expires_in":7200}`))
 	case "/api/auth/v1/userid":
 		_, _ = w.Write([]byte(`{"code":"0","message":"ok","userId":"wl-user-42"}`))
 	case "/api/contact/v1/users/accounts":

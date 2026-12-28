@@ -33,6 +33,9 @@ const (
 	// open-platform API host: https://login.welink.huaweicloud.com/sso/oauth2/authorize
 	pathOAuthAuthorize     = "/sso/oauth2/authorize"
 	pathOAuthToken         = "/api/oauth2/v1/token"
+	// pathAuthUserTickets trades identity-auth codes (JSAPI login-free, type
+	// "u") for a user access token; the app-level ticket above is v2 and code-free.
+	pathAuthUserTickets    = "/api/auth/v1/tickets"
 	pathUserInfo           = "/api/auth/v1/userid"
 	pathContactAccounts    = "/api/contact/v1/users/accounts"
 	oauthScopeBackendLogin = "backendlogin"
@@ -251,6 +254,54 @@ func (r *RealUpstream) ExchangeCode(ctx context.Context, code, redirectURI strin
 	if userToken == "" {
 		return "", errors.New("weLink oauth token returned no access token")
 	}
+	return r.userIDFromToken(ctx, userToken)
+}
+
+// ExchangeLightappCode trades a JSAPI login-free auth code (HWH5.getAuthCode)
+// for the member's access token and then their WeLink userId. Login-free codes
+// go through /api/auth/v1/tickets (type "u"), NOT the OAuth2.0 backendlogin
+// token endpoint: exchanging them there returns 60007 "code has expired"
+// (observed in the field on 2026-12-28 before this split).
+func (r *RealUpstream) ExchangeLightappCode(ctx context.Context, code string) (string, error) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return "", ErrExchangeCodeMissing
+	}
+	appID, appSecret, err := r.appCredentials(ctx)
+	if err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(map[string]string{
+		"type":          "u",
+		"client_id":     appID,
+		"client_secret": appSecret,
+		"code":          code,
+	})
+	if err != nil {
+		return "", err
+	}
+	raw, _, err := r.do(ctx, http.MethodPost, pathAuthUserTickets, nil, body, map[string]string{
+		"Content-Type": "application/json",
+	})
+	if err != nil {
+		return "", err
+	}
+	resp, err := decodeResponse(raw)
+	if err != nil {
+		return "", err
+	}
+	if resp.Code != "" && resp.Code != "0" {
+		return "", fmt.Errorf("weLink lightapp ticket failed: code %s: %s", resp.Code, resp.ErrorMessage())
+	}
+	userToken, _ := extractToken(raw)
+	if userToken == "" {
+		return "", errors.New("weLink lightapp ticket returned no access token")
+	}
+	return r.userIDFromToken(ctx, userToken)
+}
+
+// userIDFromToken resolves the WeLink userId behind a user access token.
+func (r *RealUpstream) userIDFromToken(ctx context.Context, userToken string) (string, error) {
 	infoRaw, _, err := r.do(ctx, http.MethodGet, pathUserInfo, nil, nil, map[string]string{
 		"x-wlk-Authorization": userToken,
 	})
