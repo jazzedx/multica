@@ -2505,8 +2505,22 @@
       "empty_title": "保存したビューはまだありません",
       "empty_description": "タスク一覧でフィルターと表示方法を調整し、ビューとして保存します。"
     },
-    "my_work_scope_note": "自分に割り当てられたタスク、または自分が所有するエージェントに割り当てられたタスクのみを表示します。",
-    "view_all_issues": "すべてのタスクを表示"
+    "my_work_scope_note": "あなたに割り当てられたタスク、あなたが所有するエージェントに割り当てられたタスク、またはあなたが起票したタスクを表示します。\"実行中\"、\"購読中\"、受信箱の\"対応が必要\"は別の入口のままです。",
+    "view_all_issues": "すべてのタスクを表示",
+    "my_work_segment_all": "自分に関係するすべて",
+    "my_work_segment_assigned": "自分が担当",
+    "my_work_segment_created": "自分が起票",
+    "my_work_segment_my_agents": "自分のエージェント",
+    "my_work_segment_subscribed": "購読中",
+    "my_work_more": "その他",
+    "my_work_rel_assigned": "自分が担当",
+    "my_work_rel_created": "自分が起票",
+    "my_work_rel_my_agents": "自分のエージェント",
+    "my_work_relation_aria": "自分との関係：{{relations}}",
+    "my_work_updated_aria": "{{time}} に更新",
+    "my_work_empty_segment_title": "このセグメントにタスクはありません",
+    "my_work_empty_segment_description": "現在の絞り込みでは「{{segment}}」のタスクはありません。「自分に関係するすべて」には {{count}} 件あります。",
+    "my_work_empty_show_all": "自分に関係するすべてを表示"
   },
   "app_calls": {
     "section_title": "アプリ",

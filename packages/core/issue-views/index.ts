@@ -9,3 +9,4 @@ export * from "./view-target";
 export * from "./definition";
 export * from "./rename-store";
 export * from "./edit-store";
+export * from "./my-work-segment-store";

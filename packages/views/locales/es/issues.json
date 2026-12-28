@@ -2591,8 +2591,22 @@
       "empty_title": "Aún no hay vistas guardadas",
       "empty_description": "Configura los filtros y las opciones de visualización de una lista de tareas y guárdalos como vista."
     },
-    "my_work_scope_note": "Muestra solo las tareas asignadas a ti o a los agentes que posees.",
-    "view_all_issues": "Ver todas las tareas"
+    "my_work_scope_note": "Muestra los issues asignados a ti, a los agentes que posees o creados por ti; \"En ejecución\", \"Suscritas\" y \"Pendiente de mí\" en la bandeja de entrada siguen siendo entradas independientes.",
+    "view_all_issues": "Ver todas las tareas",
+    "my_work_segment_all": "Todo lo relacionado conmigo",
+    "my_work_segment_assigned": "Asignados a mí",
+    "my_work_segment_created": "Creados por mí",
+    "my_work_segment_my_agents": "Mis agentes",
+    "my_work_segment_subscribed": "Suscritos",
+    "my_work_more": "Más",
+    "my_work_rel_assigned": "Asignados a mí",
+    "my_work_rel_created": "Creados por mí",
+    "my_work_rel_my_agents": "Mis agentes",
+    "my_work_relation_aria": "Relacionado contigo: {{relations}}",
+    "my_work_updated_aria": "Actualizado {{time}}",
+    "my_work_empty_segment_title": "No hay issues en este segmento",
+    "my_work_empty_segment_description": "No hay issues de «{{segment}}» con los filtros actuales; «Todo lo relacionado conmigo» aún tiene {{count}}.",
+    "my_work_empty_show_all": "Ver todo lo relacionado conmigo"
   },
   "app_calls": {
     "section_title": "Aplicaciones",

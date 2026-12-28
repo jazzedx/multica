@@ -4,7 +4,7 @@ import { memo, useCallback, type Ref } from "react";
 import { useSortable, defaultAnimateLayoutChanges } from "@dnd-kit/sortable";
 import type { AnimateLayoutChanges } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CalendarClock, CalendarDays, Folder } from "@multica/ui/icons";
+import { Bot, CalendarClock, CalendarDays, Flag, Folder, UserRound } from "@multica/ui/icons";
 import { AppLink } from "../../navigation";
 import type {
   Issue,
@@ -18,6 +18,9 @@ import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useModalStore } from "@multica/core/modals";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { DeferredPopup } from "../../common/deferred-popup";
+import { DeferredTooltip } from "../../common/deferred-tooltip";
+import { RelativeTime } from "../../common/relative-time";
+import type { MyWorkRowRelation, MyWorkRowRelations } from "../utils/row-relations";
 import { PropertyIcon } from "../../common/property-icon";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useQuery } from "@tanstack/react-query";
@@ -57,7 +60,7 @@ import {
 } from "../surface/peek-context";
 import { useStatusLabel } from "../utils/status-label";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
-import { useLocale, useT } from "../../i18n";
+import { useLocale, useT, useTimeAgo } from "../../i18n";
 
 export interface ChildProgress {
   done: number;
@@ -90,12 +93,39 @@ const stopPointerProps = {
   onMouseDown: stopDrag,
 };
 
+/** The My work row's updated time, labelled with its relative age. */
+function MyWorkUpdatedTime({ value }: { value: string }) {
+  const { t } = useT("issues");
+  const timeAgo = useTimeAgo();
+  return (
+    <div
+      data-slot="issue-row-updated"
+      aria-label={t(($) => $.views.my_work_updated_aria, { time: timeAgo(value) })}
+      className="flex w-18 shrink-0 items-center justify-end"
+    >
+      <RelativeTime
+        value={value}
+        className="text-caption tabular-nums text-muted-foreground whitespace-nowrap"
+      />
+    </div>
+  );
+}
+
+const RELATION_ICON: Record<MyWorkRowRelation, typeof UserRound> = {
+  assigned: UserRound,
+  created: Flag,
+  my_agents: Bot,
+};
+
 function ListRowContent({
   issue,
   parity,
   childProgress,
   project,
   hideProjectSlot = false,
+  rowRelations,
+  showRelationSlot = false,
+  showUpdatedTimeSlot = false,
   isDragging,
   containerRef,
   containerStyle,
@@ -107,6 +137,12 @@ function ListRowContent({
   childProgress?: ChildProgress;
   project?: Project;
   hideProjectSlot?: boolean;
+  /** My work row tags: the primary relation plus the rest behind `+n`. */
+  rowRelations?: MyWorkRowRelations | null;
+  /** Show the fixed-width relation column (My work, All related only). */
+  showRelationSlot?: boolean;
+  /** Show the fixed-width updated-time column (My work). */
+  showUpdatedTimeSlot?: boolean;
   isDragging?: boolean;
   containerRef?: Ref<HTMLDivElement>;
   containerStyle?: React.CSSProperties;
@@ -171,6 +207,22 @@ function ListRowContent({
   const assigneeLabel = hasAssignee
     ? t(($) => $.detail.prop_assignee)
     : t(($) => $.pickers.assignee.trigger_unassigned);
+
+  const relationLabels: Record<MyWorkRowRelation, string> = {
+    assigned: t(($) => $.views.my_work_rel_assigned),
+    created: t(($) => $.views.my_work_rel_created),
+    my_agents: t(($) => $.views.my_work_rel_my_agents),
+  };
+  const allRelationLabels = rowRelations
+    ? [rowRelations.primary, ...rowRelations.extras].map((relation) => relationLabels[relation])
+    : [];
+  const relationAriaLabel = allRelationLabels.length > 0
+    ? t(($) => $.views.my_work_relation_aria, {
+        relations: new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(
+          allRelationLabels,
+        ),
+      })
+    : undefined;
 
   const statusIconNode = (
     <StatusIcon
@@ -382,8 +434,42 @@ function ListRowContent({
         </AppLink>
 
         {/* Fixed-width trailing property slots — empty cells stay quiet at rest and reveal inline pickers on row hover. */}
-        {(showProjectSlot || showStartDateSlot || showDueDateSlot || showAssigneeSlot) && (
+        {(showProjectSlot || showStartDateSlot || showDueDateSlot || showAssigneeSlot || showRelationSlot || showUpdatedTimeSlot) && (
           <div data-slot="issue-row-trailing" className="flex shrink-0 items-center gap-1.5">
+            {showRelationSlot && (
+              <div
+                data-slot="issue-row-relation"
+                className="hidden w-28 shrink-0 items-center md:flex"
+              >
+                {rowRelations && (() => {
+                  const RelationIcon = RELATION_ICON[rowRelations.primary];
+                  const primaryLabel = relationLabels[rowRelations.primary];
+                  const chip = (
+                    <span
+                      className="inline-flex h-5 max-w-full items-center gap-1 whitespace-nowrap rounded-full bg-muted px-2 text-caption text-muted-foreground"
+                      aria-label={relationAriaLabel}
+                    >
+                      <RelationIcon className="size-3 shrink-0" aria-hidden />
+                      <span className="truncate">{primaryLabel}</span>
+                      {rowRelations.extras.length > 0 && (
+                        <span className="shrink-0 tabular-nums">+{rowRelations.extras.length}</span>
+                      )}
+                    </span>
+                  );
+                  return rowRelations.extras.length > 0 ? (
+                    <DeferredTooltip
+                      content={new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(
+                        allRelationLabels,
+                      )}
+                      trigger={chip}
+                      openOnFocus
+                    />
+                  ) : (
+                    chip
+                  );
+                })()}
+              </div>
+            )}
             {showProjectSlot && (
               <div
                 data-slot="issue-row-project"
@@ -563,6 +649,10 @@ function ListRowContent({
                 )}
               </div>
             )}
+
+            {showUpdatedTimeSlot && (
+              <MyWorkUpdatedTime value={issue.updated_at} />
+            )}
           </div>
         )}
       </div>
@@ -576,12 +666,18 @@ export const ListRow = memo(function ListRow({
   childProgress,
   project,
   hideProjectSlot,
+  rowRelations,
+  showRelationSlot,
+  showUpdatedTimeSlot,
 }: {
   issue: Issue;
   parity: RowParity;
   childProgress?: ChildProgress;
   project?: Project;
   hideProjectSlot?: boolean;
+  rowRelations?: MyWorkRowRelations | null;
+  showRelationSlot?: boolean;
+  showUpdatedTimeSlot?: boolean;
 }) {
   return (
     <ListRowContent
@@ -590,6 +686,9 @@ export const ListRow = memo(function ListRow({
       childProgress={childProgress}
       project={project}
       hideProjectSlot={hideProjectSlot}
+      rowRelations={rowRelations}
+      showRelationSlot={showRelationSlot}
+      showUpdatedTimeSlot={showUpdatedTimeSlot}
     />
   );
 });
@@ -607,6 +706,9 @@ export const DraggableListRow = memo(function DraggableListRow({
   project,
   hideProjectSlot,
   disableSorting,
+  rowRelations,
+  showRelationSlot,
+  showUpdatedTimeSlot,
 }: {
   issue: Issue;
   parity: RowParity;
@@ -614,6 +716,9 @@ export const DraggableListRow = memo(function DraggableListRow({
   project?: Project;
   hideProjectSlot?: boolean;
   disableSorting?: boolean;
+  rowRelations?: MyWorkRowRelations | null;
+  showRelationSlot?: boolean;
+  showUpdatedTimeSlot?: boolean;
 }) {
   const {
     attributes,
@@ -641,6 +746,9 @@ export const DraggableListRow = memo(function DraggableListRow({
       childProgress={childProgress}
       project={project}
       hideProjectSlot={hideProjectSlot}
+      rowRelations={rowRelations}
+      showRelationSlot={showRelationSlot}
+      showUpdatedTimeSlot={showUpdatedTimeSlot}
       isDragging={isDragging}
       containerRef={setNodeRef}
       containerStyle={style}
