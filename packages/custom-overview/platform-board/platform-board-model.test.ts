@@ -14,7 +14,11 @@ import {
   dateTickIndexes,
   daysUntil,
   agentUsageRows,
+  codeLinesText,
+  codeRowState,
   formatLineCount,
+  sortCodeWorkspaceRows,
+  topLineWorkspace,
   isActiveMemberRow,
   isNonHumanMemberRow,
   memberDetailRows,
@@ -482,6 +486,58 @@ describe("member detail activity split", () => {
     expect(formatLineCount(120_000_000)).toBe("1.2亿");
     expect(formatLineCount(-52_000)).toBe("-5.2万");
     expect(formatLineCount(Number.NaN)).toBe("—");
+  });
+
+  it("sorts code workspace rows by commits descending with null last", () => {
+    const row = (name: string, commits: number | null) =>
+      workspace({ name, code: { repositories: 1, commits, additions: 0, deletions: 0, refreshed_at: null } });
+    const sorted = sortCodeWorkspaceRows([
+      row("Beta", 10),
+      row("Alpha", 10),
+      row("Unreadable", null),
+      row("Geoshape", 327),
+      row("Zero", 0),
+    ]);
+    expect(sorted.map((r) => r.name)).toEqual(["Geoshape", "Alpha", "Beta", "Zero", "Unreadable"]);
+  });
+
+  it("classifies code workspace rows into four states", () => {
+    const base = workspace();
+    const origin = { total: 20, multica: 12, multica_inferred: 0, ai_outside: 2, other: 6, agent_share: 0.6 };
+    expect(
+      codeRowState({ ...base, code: { ...base.code, commits: null } }),
+    ).toBe("unreadable");
+    expect(
+      codeRowState({ ...base, code: { ...base.code, commits: 0 }, origin }),
+    ).toBe("zero");
+    expect(
+      codeRowState({ ...base, code: { ...base.code, commits: 327 }, origin: null }),
+    ).toBe("unclassified");
+    expect(
+      codeRowState({ ...base, code: { ...base.code, commits: 327 }, origin: { ...origin, total: 0 } }),
+    ).toBe("unclassified");
+    expect(
+      codeRowState({ ...base, code: { ...base.code, commits: 20 }, origin }),
+    ).toBe("classified");
+  });
+
+  it("formats code line deltas in ten-thousands with an em dash for unreadable sides", () => {
+    expect(codeLinesText(25_910_000, 1_610_000)).toEqual({
+      additions: "+2,591万",
+      deletions: "−161万",
+    });
+    expect(codeLinesText(120_000_000, null)).toEqual({ additions: "+1.2亿", deletions: "—" });
+    expect(codeLinesText(null, null)).toEqual({ additions: "—", deletions: "—" });
+  });
+
+  it("finds the top line-contributing workspace and its share", () => {
+    const rows = [
+      workspace({ name: "Vertex-AI", code: { repositories: 1, commits: 1, additions: 920, deletions: 0, refreshed_at: null } }),
+      workspace({ name: "Geoshape", code: { repositories: 1, commits: 1, additions: 80, deletions: 0, refreshed_at: null } }),
+      workspace({ name: "Unreadable", code: { repositories: 0, commits: null, additions: null, deletions: null, refreshed_at: null } }),
+    ];
+    expect(topLineWorkspace(rows)).toEqual({ name: "Vertex-AI", share: 92 });
+    expect(topLineWorkspace([rows[2]!])).toBeNull();
   });
 
   it("treats tasks, runs, comments, tokens or commits as activity", () => {

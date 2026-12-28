@@ -924,13 +924,148 @@ it("folds zero-activity and service accounts into an expandable rest row", async
   expect(screen.queryByTestId("member-row-u-svc")).toBeNull();
 });
 
+async function openCode() {
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-toggle-code")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-code"));
+  await waitFor(() => expect(screen.getByTestId("section-code").getAttribute("data-open")).toBe("true"));
+  return screen.getByTestId("section-code");
+}
+
+it("shows a four-cell code KPI band with line warnings and a 5-column table header", async () => {
+  answer(
+    report({
+      code: { repositories: 87, commits: 4_171, additions: 25_910_000, deletions: 1_610_000 },
+      workspaces: Array.from({ length: 12 }, (_, i) =>
+        workspace(i + 1, {
+          code: {
+            repositories: i < 5 ? 2 : 0,
+            commits: i < 5 ? 100 - i : 0,
+            additions: i === 0 ? 23_880_000 : i < 5 ? 1_000 : 0,
+            deletions: i === 0 ? 1_350_000 : 0,
+          },
+        }),
+      ),
+    }),
+  );
+  const section = await openCode();
+  const kpis = section.querySelectorAll("dl")[0] as HTMLElement;
+  expect(kpis.querySelectorAll("dt")).toHaveLength(4);
+  const dts = Array.from(kpis.querySelectorAll("dt")).map((dt) => dt.textContent);
+  expect(dts).toEqual([
+    "code.kpi.commits",
+    "code.kpi.share",
+    "code.kpi.active",
+    "code.kpi.lines",
+  ]);
+  const dds = kpis.querySelectorAll("dd");
+  expect(dds[0]?.textContent).toContain("4,171");
+  expect(dds[2]?.textContent).toContain("5 / 12");
+  expect(dds[3]?.textContent).toMatch(/^\+[0-9,.]+(万|亿)( \/ −[0-9,.]+(万|亿))?$/);
+  expect(dds[3]?.textContent).toContain("2,591万");
+  expect(kpis.textContent).toContain("code.kpi.commits_sub");
+  expect(kpis.textContent).toContain("code.kpi.active_sub");
+  expect(kpis.textContent).toContain("code.kpi.lines_sub");
+  const thead = screen.getByTestId("code-thead");
+  expect(thead.querySelectorAll("th")).toHaveLength(5);
+  expect(thead.textContent).toContain("code.table.workspace");
+  expect(thead.textContent).toContain("code.table.share");
+  expect(thead.textContent).toContain("code.table.commits");
+  expect(thead.textContent).toContain("code.table.repos");
+  expect(thead.textContent).toContain("code.table.lines");
+});
+
+it("sorts by commits and shows three states for Geoshape, zero and unreadable rows", async () => {
+  const base = workspace(1, {
+    code: { repositories: 9, commits: 2_261, additions: 23_880_000, deletions: 1_350_000 },
+  });
+  const origin = {
+    total: 20,
+    multica: 12,
+    multica_inferred: 0,
+    ai_outside: 2,
+    other: 6,
+    agent_share: 0.6,
+  };
+  const geoshape = workspace(2, {
+    id: "ws-geoshape",
+    name: "Geoshape",
+    slug: "geoshape",
+    origin: null,
+    code: { repositories: 1, commits: 327, additions: 12_000, deletions: 400 },
+  });
+  const zero = workspace(3, {
+    id: "ws-zero",
+    name: "烟机协同",
+    slug: "yanji",
+    origin,
+    code: { repositories: 6, commits: 0, additions: 0, deletions: 0 },
+  });
+  const unreadable = workspace(4, {
+    id: "ws-unreadable",
+    name: "PLM-AI",
+    slug: "plm-ai",
+    origin: null,
+    code: { repositories: null, commits: null, additions: null, deletions: null },
+  });
+  answer(report({ workspaces: [base, geoshape, zero, unreadable] }));
+  await openCode();
+
+  const geoshapeRow = screen.getByTestId("code-row-ws-geoshape");
+  const geoshapeCells = geoshapeRow.querySelectorAll("td");
+  expect(geoshapeCells).toHaveLength(5);
+  expect(geoshapeCells[1]?.textContent).toContain("no_rate");
+  expect(geoshapeCells[1]?.textContent).not.toContain("unavailable");
+  expect(geoshapeCells[1]?.querySelector("[data-testid='help-tip']")?.getAttribute("title")).toBe(
+    "code.unclassified_help",
+  );
+  expect(geoshapeCells[2]?.textContent).toContain("code.commits_count");
+
+  const zeroRow = screen.getByTestId("code-row-ws-zero");
+  expect(zeroRow.querySelectorAll("td")[2]?.textContent).toContain("code.commits_count");
+  expect(zeroRow.querySelectorAll("td")[1]?.textContent).toContain("no_rate");
+
+  const unreadableRow = screen.getByTestId("code-row-ws-unreadable");
+  expect(unreadableRow.querySelectorAll("td")[1]?.textContent).toContain("unavailable");
+  expect(unreadableRow.querySelectorAll("td")[2]?.textContent).toContain("unavailable");
+  expect(unreadableRow.querySelectorAll("td")[4]?.textContent).toContain("—");
+  expect(unreadableRow.textContent).not.toContain("+0");
+  expect(unreadableRow.textContent).not.toContain("−0");
+
+  const visibleIds = Array.from(
+    screen.getByTestId("code-table").querySelectorAll("tbody tr[data-testid^='code-row-']"),
+  ).map((row) => row.getAttribute("data-testid"));
+  expect(visibleIds).toContain("code-row-ws-geoshape");
+  expect(visibleIds.indexOf("code-row-ws-geoshape")).toBeLessThan(
+    visibleIds.indexOf("code-row-ws-zero"),
+  );
+});
+
+it("expands the aggregated code workspaces row and collapses it again", async () => {
+  answer();
+  await openCode();
+  const toggle = screen.getByTestId("code-rest-toggle");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.textContent).toContain("code.other");
+  const initialRows = screen.getAllByTestId(/^code-row-/);
+  expect(initialRows).toHaveLength(5);
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(screen.getByTestId("code-rest-toggle").getAttribute("aria-expanded")).toBe("true"),
+  );
+  expect(screen.getAllByTestId(/^code-row-/)).toHaveLength(12);
+  expect(screen.getAllByTestId(/^code-row-/).length).toBe(12);
+  fireEvent.click(screen.getByTestId("code-rest-toggle"));
+  await waitFor(() =>
+    expect(screen.getByTestId("code-rest-toggle").getAttribute("aria-expanded")).toBe("false"),
+  );
+  expect(screen.getAllByTestId(/^code-row-/)).toHaveLength(5);
+});
+
 it("shows the code accordion with the repository count", async () => {
   answer();
-  render(page(<PlatformBoardPage />) as never);
-  await waitFor(() => expect(screen.getByTestId("section-code")).toBeTruthy());
-  fireEvent.click(screen.getByTestId("section-toggle-code"));
-  await waitFor(() => expect(screen.getByTestId("code-row-ws-1")).toBeTruthy());
-  expect(screen.getByTestId("section-code").textContent).toContain("code.kpi.repositories");
+  await openCode();
+  expect(screen.getByTestId("section-code").textContent).toContain("code.kpi.commits_sub");
   expect(screen.getByTestId("code-row-ws-1").textContent).toContain("code.repo_count");
 });
 
