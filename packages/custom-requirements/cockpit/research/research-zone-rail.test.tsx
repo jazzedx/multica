@@ -12,23 +12,70 @@ describe("ResearchZoneRail", () => {
   it("renders six zone buttons in order under the rail label", () => {
     render(<ResearchZoneRail zone="overview" onSelect={vi.fn()} />);
     const rail = screen.getByRole("navigation", { name: RESEARCH_COPY.zoneRailLabel });
-    const buttons = Array.from(rail.querySelectorAll("button"));
-    expect(buttons.map((button) => button.textContent)).toEqual(
-      RESEARCH_ZONES.map((zone) => RESEARCH_COPY.zoneLabels[zone.id]),
-    );
+    const labels = Array.from(rail.querySelectorAll("button")).map((button) => {
+      const step = button.querySelector("[data-zone-step]");
+      return step
+        ? (button.textContent ?? "").slice((step.textContent ?? "").length)
+        : button.textContent;
+    });
+    expect(labels).toEqual(RESEARCH_ZONES.map((zone) => RESEARCH_COPY.zoneLabels[zone.id]));
     expect(RESEARCH_COPY.zoneLabels.requirements).toBe("候选需求");
   });
 
-  it("renders group headings 入口 / 三层 / 推进 at the group boundaries", () => {
+  it("omits group headings and separates groups with dividers", () => {
     render(<ResearchZoneRail zone="overview" onSelect={vi.fn()} />);
     const rail = screen.getByRole("navigation", { name: RESEARCH_COPY.zoneRailLabel });
-    const headings = Array.from(rail.querySelectorAll("[data-zone-group]"));
-    expect(headings.map((node) => node.getAttribute("data-zone-group"))).toEqual([
-      "entry",
+    expect(rail.querySelectorAll("[data-zone-group]")).toHaveLength(0);
+    expect(rail.textContent).not.toMatch(/入口|三层|推进/);
+    const separators = Array.from(rail.querySelectorAll("[data-zone-separator]"));
+    expect(separators.map((node) => node.getAttribute("data-zone-separator"))).toEqual([
       "layers",
       "followup",
     ]);
-    expect(headings.map((node) => node.textContent)).toEqual(["入口", "三层", "推进"]);
+    const [layersSeparator, followupSeparator] = separators;
+    expect(layersSeparator).toBeTruthy();
+    expect(followupSeparator).toBeTruthy();
+    expect(layersSeparator!.parentElement?.querySelector('[data-zone="materials"]')).toBeTruthy();
+    expect(
+      layersSeparator!.parentElement?.previousElementSibling?.querySelector(
+        '[data-zone="overview"]',
+      ),
+    ).toBeTruthy();
+    expect(followupSeparator!.parentElement?.querySelector('[data-zone="gaps"]')).toBeTruthy();
+    expect(
+      followupSeparator!.parentElement?.previousElementSibling?.querySelector(
+        '[data-zone="requirements"]',
+      ),
+    ).toBeTruthy();
+  });
+
+  it("renders numbered step dots only for the three layer zones", () => {
+    render(<ResearchZoneRail zone="overview" onSelect={vi.fn()} />);
+    const rail = screen.getByRole("navigation", { name: RESEARCH_COPY.zoneRailLabel });
+    const steps = Array.from(rail.querySelectorAll("[data-zone-step]"));
+    expect(
+      steps.map((node) => [
+        node.closest("button")?.getAttribute("data-zone"),
+        node.getAttribute("data-zone-step"),
+        node.textContent,
+      ]),
+    ).toEqual([
+      ["materials", "1", "1"],
+      ["knowledge", "2", "2"],
+      ["requirements", "3", "3"],
+    ]);
+  });
+
+  it("adds the layer tooltip title only to the three layer buttons", () => {
+    render(<ResearchZoneRail zone="overview" onSelect={vi.fn()} />);
+    for (const id of ["materials", "knowledge", "requirements"]) {
+      expect(document.querySelector(`[data-zone="${id}"]`)?.getAttribute("title")).toBe(
+        RESEARCH_COPY.layerTooltip,
+      );
+    }
+    for (const id of ["overview", "gaps", "deliverables"]) {
+      expect(document.querySelector(`[data-zone="${id}"]`)?.getAttribute("title")).toBeNull();
+    }
   });
 
   it("marks the active zone with aria-current", () => {
@@ -59,5 +106,12 @@ describe("ResearchZoneRail", () => {
     render(<ResearchZoneRail zone="overview" onSelect={onSelect} />);
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.zoneLabels.gaps }));
     expect(onSelect).toHaveBeenCalledWith("gaps");
+  });
+
+  it("reports clicks on a layer button with its step dot", () => {
+    const onSelect = vi.fn();
+    render(<ResearchZoneRail zone="overview" onSelect={onSelect} />);
+    fireEvent.click(document.querySelector('[data-zone="requirements"]') as HTMLElement);
+    expect(onSelect).toHaveBeenCalledWith("requirements");
   });
 });

@@ -3,7 +3,7 @@ import type { RequirementState } from "./requirement-model";
 export const RESEARCH_COPY = {
   zonesLabel: "调研工作台区域",
   zoneRailLabel: "调研区域",
-  zoneGroups: { entry: "入口", layers: "三层", followup: "推进" },
+  layerTooltip: "调研三层：证据 → 知识 → 需求",
   zoneLabels: {
     overview: "概览",
     materials: "资料",

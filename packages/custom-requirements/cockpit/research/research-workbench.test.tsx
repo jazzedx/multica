@@ -7179,9 +7179,9 @@ describe("ResearchWorkbench six research zones", () => {
     expect(rail).toBeTruthy();
     expect(Array.from(rail!.querySelectorAll("button")).map((button) => button.textContent)).toEqual([
       "概览",
-      "资料1",
-      "知识2",
-      "候选需求1",
+      "1资料1",
+      "2知识2",
+      "3候选需求1",
       "缺口与追问",
       "交付物0",
     ]);
@@ -8370,7 +8370,9 @@ describe("ResearchWorkbench MULT-250 information architecture", () => {
     renderWorkbench();
     await waitForCatalog();
     expect(document.querySelector('[data-zone="requirements"]')?.textContent).toContain("候选需求");
-    expect(document.querySelector('[data-zone-group="layers"]')).toBeTruthy();
+    expect(
+      document.querySelector('[data-zone="requirements"] [data-zone-step="3"]'),
+    ).toBeTruthy();
     expect(document.querySelector("[data-requirements-zone-hint]")).toBeTruthy();
     const jump = document.querySelector("[data-open-requirements-management]") as HTMLElement;
     expect(jump).toBeTruthy();
