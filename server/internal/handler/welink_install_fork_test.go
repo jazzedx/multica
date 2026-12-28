@@ -21,16 +21,17 @@ import (
 // other tests see the state they expect.
 type welinkInstallFixture struct {
 	welinkNotifyFixture
-	fakeMu       sync.Mutex
-	sendResponse string
-	sendStatus   int
-	lastAuth     string
-	lastSendBody map[string]any
-	lastCode     string
-	lastPath     string
-	lastEmployee string
-	server       *httptest.Server
-	upstream     *welink.RealUpstream
+	fakeMu        sync.Mutex
+	sendResponse  string
+	sendStatus    int
+	lastAuth      string
+	lastSendBody  map[string]any
+	lastCode      string
+	lastPath      string
+	lastTokenPath string
+	lastEmployee  string
+	server        *httptest.Server
+	upstream      *welink.RealUpstream
 }
 
 func newWelinkInstallFixture(t *testing.T, name string) *welinkInstallFixture {
@@ -106,10 +107,12 @@ func (f *welinkInstallFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write([]byte(f.sendResponse))
 	case "/api/oauth2/v1/token":
+		f.lastTokenPath = r.URL.Path
 		_ = r.ParseForm()
 		f.lastCode = r.Form.Get("code")
 		_, _ = w.Write([]byte(`{"code":"60001","message":"success","access_token":"user-token","expires_in":7200}`))
 	case "/api/auth/v1/tickets":
+		f.lastTokenPath = r.URL.Path
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.lastCode = body["code"]
@@ -371,8 +374,8 @@ func TestWelinkBinding_OAuthCallbackAndEmployeeFallback(t *testing.T) {
 	if lastCode != "oauth-code" {
 		t.Errorf("oauth code sent = %q", lastCode)
 	}
-	if f.lastPath != "/api/oauth2/v1/token" {
-		t.Errorf("oauth exchange hit %s, want the backendlogin token endpoint", f.lastPath)
+	if f.lastTokenPath != "/api/oauth2/v1/token" {
+		t.Errorf("oauth exchange hit %s, want the backendlogin token endpoint", f.lastTokenPath)
 	}
 	var boundUser, source, status string
 	if err := testPool.QueryRow(context.Background(), `
@@ -470,8 +473,8 @@ func TestWelinkBinding_LightappEntryAndBind(t *testing.T) {
 	if lastCode != "jsapi-code-1" {
 		t.Errorf("code sent to upstream = %q", lastCode)
 	}
-	if f.lastPath != "/api/auth/v1/tickets" {
-		t.Errorf("lightapp exchange hit %s, want /api/auth/v1/tickets", f.lastPath)
+	if f.lastTokenPath != "/api/auth/v1/tickets" {
+		t.Errorf("lightapp exchange hit %s, want /api/auth/v1/tickets", f.lastTokenPath)
 	}
 	var source string
 	if err := testPool.QueryRow(context.Background(), `SELECT source FROM welink_user_binding WHERE user_id = $1`, f.member).Scan(&source); err != nil {
@@ -512,6 +515,11 @@ func TestWelinkBinding_LightappEntryAndBind(t *testing.T) {
 	body := w.Body.String()
 	if !strings.Contains(body, "hwh5-cloudonline.js") || !strings.Contains(body, "app-1") || !strings.Contains(body, "/api/welink/bind/lightapp") {
 		t.Error("entry page missing SDK/app id/bind endpoint")
+	}
+	for _, want := range []string{"授权 Vertex Multica", "确认授权", "已成功授权 Vertex Multica", "重新授权"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("entry page missing %q", want)
+		}
 	}
 	if strings.Contains(body, "secret-1") {
 		t.Error("entry page leaks the app secret")

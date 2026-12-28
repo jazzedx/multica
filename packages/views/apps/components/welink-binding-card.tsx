@@ -157,7 +157,7 @@ export function WelinkBindingCard() {
   const statusInfo = !data.available
     ? { status: "not_connected" as const, label: t(($) => $.bind_card.status_unavailable), detail: t(($) => $.bind_card.unavailable_hint) }
     : data.status === "bound"
-      ? { status: "connected" as const, label: t(($) => $.bind_card.status_bound), detail: `${t(($) => $.bind_card.personal_account)} · ${data.welink_user_id}` }
+      ? { status: "connected" as const, label: t(($) => $.bind_card.status_bound), detail: t(($) => $.bind_card.personal_account) }
       : data.status === "needs_follow"
         ? { status: "needs_reconnecting" as const, label: t(($) => $.bind_card.status_needs_follow), detail: undefined as string | undefined }
         : { status: "not_connected" as const, label: t(($) => $.bind_card.status_unbound), detail: t(($) => $.bind_card.personal_account) };

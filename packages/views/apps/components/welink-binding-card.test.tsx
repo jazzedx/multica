@@ -93,8 +93,8 @@ it("shows the bound account and unbinds it", async () => {
       : { status: "unbound", welink_user_id: "", source: "", bound_at: null, available: true };
   });
   renderCard();
-  await waitFor(() => expect(screen.getByTestId("welink-bind-card").textContent).toContain("wl-user-42"));
-  expect(screen.getByTestId("welink-bind-status").textContent).toContain("Bound");
+  await waitFor(() => expect(screen.getByTestId("welink-bind-status").textContent).toContain("Bound"));
+  expect(screen.getByTestId("welink-bind-status").textContent).not.toContain("wl-user-42");
   await userEvent.click(screen.getByTestId("welink-bind-unbind"));
   await waitFor(() => expect(request).toHaveBeenCalledWith("/api/welink/bind", expect.objectContaining({ method: "DELETE" })));
   await waitFor(() => expect(screen.getByTestId("welink-bind-status").textContent).toContain("Not bound"));
