@@ -53,7 +53,7 @@ export interface UsageLocation {
   issueId: string | null;
   showRoles: boolean;
   days: number;
-  breakdown: "project" | "agent";
+  breakdown: "project" | "agent" | "person";
 }
 
 /** Reads the drill-down from the URL; each level needs the one above it. */
@@ -66,8 +66,13 @@ export function readUsageLocation(params: URLSearchParams): UsageLocation {
     issueId,
     showRoles: !!issueId && params.get(USAGE_SEARCH.roles) === "1",
     days: (USAGE_RANGES as readonly number[]).includes(days) ? days : DEFAULT_DAYS,
-    breakdown: params.get(USAGE_SEARCH.breakdown) === "project" ? "project" : "agent",
+    breakdown: readBreakdown(params.get(USAGE_SEARCH.breakdown)),
   };
+}
+
+function readBreakdown(value: string | null): "project" | "agent" | "person" {
+  if (value === "project" || value === "person") return value;
+  return "agent";
 }
 
 /** Parameter updates that move the drill-down to `level`. */
@@ -83,7 +88,7 @@ export const usageDaysSearch = (days: number): SearchUpdates => ({
   [USAGE_SEARCH.days]: days === DEFAULT_DAYS ? null : String(days),
 });
 
-export const usageBreakdownSearch = (breakdown: "project" | "agent"): SearchUpdates => ({
+export const usageBreakdownSearch = (breakdown: "project" | "agent" | "person"): SearchUpdates => ({
   [USAGE_SEARCH.breakdown]: breakdown === "agent" ? null : breakdown,
 });
 
