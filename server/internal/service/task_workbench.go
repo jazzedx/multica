@@ -141,29 +141,12 @@ func (s *TaskService) SendWorkbenchChatTurn(ctx context.Context, p WorkbenchChat
 // workbenchCarrierContext wraps the workbench metadata patch in the standard
 // chat task context envelope and stamps the carrier chat session id onto it.
 func workbenchCarrierContext(patch []byte, sessionID pgtype.UUID) ([]byte, error) {
-	var meta map[string]json.RawMessage
-	if err := json.Unmarshal(patch, &meta); err != nil {
+	var tc workbench.TaskContext
+	if err := json.Unmarshal(patch, &tc); err != nil {
 		return nil, fmt.Errorf("decode workbench context patch: %w", err)
 	}
-	if meta == nil {
-		meta = map[string]json.RawMessage{}
-	}
-	carrierID, err := json.Marshal(util.UUIDToString(sessionID))
-	if err != nil {
-		return nil, err
-	}
-	meta["carrier_chat_session_id"] = carrierID
-	workbenchJSON, err := json.Marshal(meta)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(struct {
-		ChatInputActorType string          `json:"chat_input_actor_type"`
-		Workbench          json.RawMessage `json:"workbench"`
-	}{
-		ChatInputActorType: "member",
-		Workbench:          workbenchJSON,
-	})
+	tc.CarrierChatSessionID = util.UUIDToString(sessionID)
+	return workbench.MarshalChatTurnContext(tc)
 }
 
 // IsWorkbenchCarrierTask reports whether a task row runs a workbench chat turn

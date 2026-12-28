@@ -72,8 +72,9 @@
 调研工作台绑定在项目上的 Git 仓库 / 本地目录（`/api/projects/{id}/resources`）会作为只读证据接入助手：
 
 - 调研阶段（`stageId` 为空、`research.*`，即非 `docs.*`）的项目问答在项目确实有资源时，工作台元数据带
-  `attach_project_resources: true`；`handler/daemon.go` 的 claim 分支在旧 `workbench` 任务上调用
-  `resolveClaimProjectContext` 并 `applyTo(&resp)`，把 `project_resources` / `repos` 下发给 daemon。
+  `attach_project_resources: true`；新聊天任务由 `handler/daemon.go` 的 chat claim 分支解析工作台元数据
+  （同工作区 + `attach_project_resources` + `project_id`）后调用 `resolveClaimProjectContext` 并 `applyTo(&resp)`，
+  旧 `workbench` 任务仍走旧 claim 分支的同等处理，把 `project_resources` / `repos` 下发给 daemon。
   daemon 运行 brief（`daemon/execenv/runtime_config_sections.go`）在该任务带项目资源时说明资源只读可用、
   `local_directory` 是当前工作目录、`github_repo` 可用 `multica repo checkout <url>` 拉取，引用文件时使用仓库相对路径。
 - 提示词在 `【项目】` 后渲染 `【项目资源】`（`workbench/project_resources.go`），只列资源指针、不读取文件正文；

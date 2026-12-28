@@ -503,9 +503,13 @@ Seams in upstream files:
 | `server/pkg/db/generated/{chat,account_deletion}.sql.go`, `models.go` | sqlc regeneration for `origin` column and the new query (hand-trimmed to the chat-related diff) | Low. Generated code only. |
 | `server/internal/handler/workbench_agent.go` | remove `runtimeHasCapability` gate; replace `EnqueueTask` with `EnqueueWorkbenchChat` via `SendWorkbenchChatTurn` | Low. Adapter only; no workbench logic in handler. |
 | `server/internal/service/task.go` | gate chat completion/failure/cancel/retry side effects on `IsWorkbenchCarrierTask`: skip resume pointer updates, assistant message writes, `chat:done` broadcast, quick actions and auto-retry; add carrier terminal log | **Medium.** In-body hooks in `CompleteTaskWithTransition`, `failTaskWithTransition`, `CancelTaskWithResult`; additive guards around existing chat side effects, re-apply if upstream rewrites these terminal paths. Legacy `workbench_assistant` tasks are unaffected because `IsWorkbenchCarrierTask` only matches the new chat-turn envelope. |
+| `server/internal/handler/daemon.go` | inside the chat claim branch, parse `workbench.ParseTaskContext(task.Context)` and, when `attach_project_resources` is set with a project id in the same workspace, use that project id for `resolveClaimProjectContext` (the hidden carrier session itself has no `project_id`) | **Medium.** In-body hook in the chat claim branch beside the existing `chatRunProjectID` call; workspace equality is checked before mounting project resources, and ordinary chat tasks without workbench metadata are unchanged. |
 
-Tests for this live in `server/internal/custom/workbench/{chat_runner,async,assistant,drafts,chat_session}_test.go`
-and `server/internal/service/task_workbench_test.go`; docs in `docs/workbench-assistant-agent.md`.
+Tests for this live in `server/internal/custom/workbench/{chat_runner,async,assistant,drafts,chat_session}_test.go`,
+`server/internal/service/task_workbench_test.go` (carrier enqueue, hidden-session filtering, silent completion/failure/cancel,
+visible transcript idempotency) and `server/internal/handler/workbench_agent_test.go` (runtime without `workbench-assistant-v1`,
+HTTP `/api/workbench/assistant` + `/knowledge-drafts` enqueue, carrier claim project resources); docs in
+`docs/workbench-assistant-agent.md`.
 
 ## server/internal/custom/stationflow retired (CUST-7, nine-station pipeline)
 
