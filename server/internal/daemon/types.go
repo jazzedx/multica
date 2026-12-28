@@ -123,6 +123,8 @@ type Task struct {
 	ParkedStatusKeys              *[]string              `json:"parked_status_keys,omitempty"`
 	ProjectWorkflow               *ProjectWorkflowData   `json:"project_workflow,omitempty"`
 	ThreadName                    string                 `json:"thread_name,omitempty"` // semantic title for provider-native session/thread history
+	QuickCreateLinkIssueID        string                 `json:"quick_create_link_issue_id,omitempty"` // existing issue the quick-create modal linked the new issue to
+	QuickCreateRelationType       string                 `json:"quick_create_relation_type,omitempty"` // duplicate|related|parent|dependency for quick_create_link_issue_id
 	Agent                         *AgentData             `json:"agent,omitempty"`
 	ModelOverride                 string                 `json:"model_override,omitempty"`     // claim-time snapshot of the agent's persistent OpenClaw model override
 	ConnectedApps                 []ConnectedAppData     `json:"connected_apps,omitempty"`     // per-run app capabilities mounted through runtime MCP overlays

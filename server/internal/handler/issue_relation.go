@@ -26,7 +26,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/llm"
 )
 
-// Relation types stored in issue_relation. "weak" is suggestion-only and is
+// Relation types stored in issue_relation_link. "weak" is suggestion-only and is
 // rejected on write (400 invalid_relation_type).
 const (
 	issueRelationDuplicate  = "duplicate"
@@ -234,10 +234,10 @@ func (h *Handler) CreateIssueRelation(w http.ResponseWriter, r *http.Request) {
 
 // createIssueRelation inserts the relation and mirrors the structural edge for
 // parent / dependency relations.
-func (h *Handler) createIssueRelation(ctx context.Context, issue, target db.Issue, relationType, reason, source, actorType string, actorID pgtype.UUID) (db.IssueRelation, error) {
+func (h *Handler) createIssueRelation(ctx context.Context, issue, target db.Issue, relationType, reason, source, actorType string, actorID pgtype.UUID) (db.IssueRelationLink, error) {
 	tx, err := h.TxStarter.Begin(ctx)
 	if err != nil {
-		return db.IssueRelation{}, err
+		return db.IssueRelationLink{}, err
 	}
 	defer tx.Rollback(ctx)
 	qtx := h.Queries.WithTx(tx)
@@ -253,26 +253,26 @@ func (h *Handler) createIssueRelation(ctx context.Context, issue, target db.Issu
 		CreatedByID:   actorID,
 	})
 	if err != nil {
-		return db.IssueRelation{}, err
+		return db.IssueRelationLink{}, err
 	}
 	if relationType == issueRelationParent && !issue.ParentIssueID.Valid {
 		if _, err := tx.Exec(ctx, `UPDATE issue SET parent_issue_id=$3, revision=revision+1, updated_at=now()
 			WHERE workspace_id=$1 AND id=$2 AND parent_issue_id IS NULL`, issue.WorkspaceID, issue.ID, target.ID); err != nil {
-			return db.IssueRelation{}, err
+			return db.IssueRelationLink{}, err
 		}
 	}
 	if relationType == issueRelationDependency {
 		if err := service.AddIssueBlocker(ctx, qtx, issue.WorkspaceID, issue.ID, target.ID, actorType, actorID); err != nil {
-			return db.IssueRelation{}, err
+			return db.IssueRelationLink{}, err
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return db.IssueRelation{}, err
+		return db.IssueRelationLink{}, err
 	}
 	return relation, nil
 }
 
-func issueRelationResponse(relation db.IssueRelation, issue, target db.Issue, prefix string) IssueRelationResponse {
+func issueRelationResponse(relation db.IssueRelationLink, issue, target db.Issue, prefix string) IssueRelationResponse {
 	return IssueRelationResponse{
 		ID:      uuidToString(relation.ID),
 		IssueID: uuidToString(relation.IssueID),
@@ -293,7 +293,7 @@ func issueRelationResponse(relation db.IssueRelation, issue, target db.Issue, pr
 
 func writeIssueRelationWriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.ConstraintName == "idx_issue_relation_unique" {
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == "idx_issue_relation_link_unique" {
 		writeErrorCode(w, http.StatusConflict, "issue_relation_exists", "this relation already exists")
 		return
 	}

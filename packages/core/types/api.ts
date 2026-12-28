@@ -56,6 +56,9 @@ export interface CreateCommentSubIssueAgentRequest {
     due_date?: string;
     project_id?: string | null;
     attachment_ids?: string[];
+    /** Existing task chosen via 「建立关联」 in the quick-create modal (VTX-447). */
+    link_issue_id?: string;
+    relation_type?: "duplicate" | "related" | "parent" | "dependency";
   };
 }
 

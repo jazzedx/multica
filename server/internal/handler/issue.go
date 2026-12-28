@@ -3166,6 +3166,14 @@ type QuickCreateIssueRequest struct {
 	ProjectID     string   `json:"project_id,omitempty"`
 	ParentIssueID string   `json:"parent_issue_id,omitempty"`
 	AttachmentIDs []string `json:"attachment_ids,omitempty"`
+	// LinkIssueID / RelationType carry the existing task the requester chose
+	// "建立关联" for in the quick-create modal (VTX-447). The new issue is
+	// linked to it atomically with the create, the same way the public MCP
+	// `create_issue` `link_issue` argument and `multica issue create --link`
+	// write a relation. RelationType defaults to "related" and accepts
+	// duplicate | related | parent | dependency; weak is suggestion-only.
+	LinkIssueID  string `json:"link_issue_id,omitempty"`
+	RelationType string `json:"relation_type,omitempty"`
 }
 
 // QuickCreateIssueResponse echoes the queued task id so the frontend can
@@ -3389,7 +3397,43 @@ func (h *Handler) QuickCreateIssue(w http.ResponseWriter, r *http.Request) {
 		parentIssueUUID = pid
 	}
 
-	task, err := h.TaskService.EnqueueQuickCreateTask(r.Context(), wsUUID, requesterUUID, agentUUID, squadUUID, prompt, priority, dueDate, projectUUID, parentIssueUUID, attachmentIDs)
+	// Optional link_issue_id / relation_type — an existing task the requester
+	// picked "建立关联" for in the quick-create modal (VTX-447). Validate the
+	// target stays inside this workspace, same as parent_issue_id.
+	var linkIssueUUID pgtype.UUID
+	relationType := strings.ToLower(strings.TrimSpace(req.RelationType))
+	if strings.TrimSpace(req.LinkIssueID) != "" {
+		lid, ok := parseUUIDOrBadRequest(w, req.LinkIssueID, "link_issue_id")
+		if !ok {
+			return
+		}
+		linkTarget, err := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
+			ID:          lid,
+			WorkspaceID: wsUUID,
+		})
+		if err != nil || !linkTarget.ID.Valid {
+			writeError(w, http.StatusBadRequest, "link issue not found in this workspace")
+			return
+		}
+		if !h.requireProjectVisible(w, r, uuidToString(wsUUID), linkTarget.ProjectID, http.StatusBadRequest, "link issue not found in this workspace") {
+			return
+		}
+		if relationType == "" {
+			relationType = issueRelationRelated
+		}
+		switch relationType {
+		case issueRelationDuplicate, issueRelationRelated, issueRelationParent, issueRelationDependency:
+		default:
+			writeError(w, http.StatusBadRequest, "relation_type must be duplicate, related, parent, or dependency")
+			return
+		}
+		linkIssueUUID = lid
+	} else if relationType != "" {
+		writeError(w, http.StatusBadRequest, "relation_type requires link_issue_id")
+		return
+	}
+
+	task, err := h.TaskService.EnqueueQuickCreateTask(r.Context(), wsUUID, requesterUUID, agentUUID, squadUUID, prompt, priority, dueDate, projectUUID, parentIssueUUID, attachmentIDs, linkIssueUUID, relationType)
 	if err != nil {
 		if writeIssueBlockerError(w, err) {
 			return
@@ -3540,7 +3584,7 @@ type CreateIssueRequest struct {
 	OriginType *string `json:"origin_type,omitempty"`
 	OriginID   *string `json:"origin_id,omitempty"`
 
-	// Relations are issue_relation rows written atomically with the new issue
+	// Relations are issue_relation_link rows written atomically with the new issue
 	// (VTX-447). relation_type accepts duplicate|related|parent|dependency;
 	// weak is suggestion-only and rejected with 400 invalid_relation_type.
 	Relations []IssueRelationInput `json:"relations,omitempty"`

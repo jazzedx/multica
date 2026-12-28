@@ -1187,6 +1187,9 @@ func newIssueCreateTestCmd() *cobra.Command {
 	cmd.Flags().StringArray("attachment", nil, "")
 	cmd.Flags().StringSlice("attachment-id", nil, "")
 	cmd.Flags().StringArray("property", nil, "")
+	cmd.Flags().String("link", "", "")
+	cmd.Flags().String("relation-type", "related", "")
+	cmd.Flags().Bool("no-relation-suggestions", false, "")
 	return cmd
 }
 
@@ -7101,5 +7104,99 @@ func TestRunIssueCommentAddRefusesOverLimitContentLocally(t *testing.T) {
 	err := runIssueCommentAdd(cmd, []string{"MUL-1"})
 	if err == nil || !strings.Contains(err.Error(), "65537 characters") || !strings.Contains(err.Error(), "--attachment") {
 		t.Fatalf("err = %v, want a local refusal pointing to --attachment", err)
+	}
+}
+
+// VTX-447: `multica issue create` prints possibly related issues to stderr
+// before creating and writes --link/--relation-type with the create.
+func TestRunIssueCreatePrintsRelationSuggestionsAndLinks(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var createBody map[string]any
+	var suggestCalled bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/config":
+			json.NewEncoder(w).Encode(map[string]any{})
+		case "/api/workspaces/ws-1/issue-relation-suggestions":
+			suggestCalled = true
+			json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{{
+					"issue":           map[string]any{"id": "target-1", "identifier": "MUL-42", "title": "登录后页面空白", "status": "in_progress"},
+					"relation_type":   "duplicate",
+					"reason":          "标题语义一致，均提到登录后页面空白",
+					"high_similarity": true,
+				}},
+				"degraded": false,
+			})
+		case "/api/issues":
+			_ = json.NewDecoder(r.Body).Decode(&createBody)
+			json.NewEncoder(w).Encode(map[string]any{"id": "issue-1", "identifier": "MUL-43", "title": "登录跳转白屏", "status": "todo"})
+		case "/api/issues/MUL-42":
+			json.NewEncoder(w).Encode(map[string]any{"id": "target-1", "identifier": "MUL-42"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("MULTICA_SERVER_URL", srv.URL)
+	t.Setenv("MULTICA_WORKSPACE_ID", "ws-1")
+	t.Setenv("MULTICA_TOKEN", "mat_test-token")
+
+	stderr := captureStderr(t)
+	cmd := newIssueCreateTestCmd()
+	_ = cmd.Flags().Set("title", "登录跳转白屏")
+	_ = cmd.Flags().Set("link", "MUL-42")
+	_ = cmd.Flags().Set("relation-type", "duplicate")
+	if err := runIssueCreate(cmd, nil); err != nil {
+		t.Fatalf("runIssueCreate: %v", err)
+	}
+	out := stderr.read()
+	if !suggestCalled {
+		t.Fatalf("suggestion endpoint was not called")
+	}
+	for _, want := range []string{"Possibly related issues:", "MUL-42", "duplicate", "标题语义一致", "--link <identifier>"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stderr should mention %q, got %q", want, out)
+		}
+	}
+	rels, _ := createBody["relations"].([]any)
+	if len(rels) != 1 {
+		t.Fatalf("relations in create body = %v, want 1", createBody["relations"])
+	}
+	rel, _ := rels[0].(map[string]any)
+	if rel["issue_id"] != "target-1" || rel["relation_type"] != "duplicate" || rel["source"] != "manual" {
+		t.Fatalf("unexpected relation body: %v", rel)
+	}
+}
+
+func TestRunIssueCreateSkipsRelationSuggestionsWhenDisabled(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var suggestCalled bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/config":
+			json.NewEncoder(w).Encode(map[string]any{})
+		case "/api/workspaces/ws-1/issue-relation-suggestions":
+			suggestCalled = true
+			http.NotFound(w, r)
+		case "/api/issues":
+			json.NewEncoder(w).Encode(map[string]any{"id": "issue-1", "identifier": "MUL-43", "title": "x", "status": "todo"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("MULTICA_SERVER_URL", srv.URL)
+	t.Setenv("MULTICA_WORKSPACE_ID", "ws-1")
+	t.Setenv("MULTICA_TOKEN", "mat_test-token")
+
+	cmd := newIssueCreateTestCmd()
+	_ = cmd.Flags().Set("title", "x")
+	_ = cmd.Flags().Set("no-relation-suggestions", "true")
+	if err := runIssueCreate(cmd, nil); err != nil {
+		t.Fatalf("runIssueCreate: %v", err)
+	}
+	if suggestCalled {
+		t.Fatalf("suggestion endpoint should be skipped with --no-relation-suggestions")
 	}
 }

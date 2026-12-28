@@ -6,7 +6,7 @@
 -- Relations between issues suggested when creating a task or added by hand
 -- (VTX-447). No foreign keys: issue delete and workspace delete clean the rows
 -- up in application code (see DeleteIssue and workspace_delete.sql).
-CREATE TABLE IF NOT EXISTS issue_relation (
+CREATE TABLE IF NOT EXISTS issue_relation_link (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id UUID NOT NULL,
     issue_id UUID NOT NULL,

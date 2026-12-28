@@ -444,7 +444,7 @@ deleted_issue_blockers AS (
  DELETE FROM issue_blocker WHERE workspace_id=$1
 ),
 deleted_issue_relations AS (
- DELETE FROM issue_relation WHERE workspace_id=$1
+ DELETE FROM issue_relation_link WHERE workspace_id=$1
 ),
 deleted_issue_dependencies AS (
     DELETE FROM issue_dependency

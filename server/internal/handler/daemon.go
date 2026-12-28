@@ -4974,6 +4974,11 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		resp.QuickCreatePriority = qc.Priority
 		resp.QuickCreateDueDate = qc.DueDate
 		resp.QuickCreateAttachmentIDs = append([]string(nil), qc.AttachmentIDs...)
+		// The requester accepted a relation suggestion in the quick-create
+		// modal (VTX-447): hand the target and type to the daemon so its one
+		// create call writes the relation atomically.
+		resp.QuickCreateLinkIssueID = qc.LinkIssueID
+		resp.QuickCreateRelationType = qc.RelationType
 		resp.ThreadName = qc.Prompt
 		resp.WorkspaceID = qc.WorkspaceID
 		if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, true); failure != nil {

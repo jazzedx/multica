@@ -99,7 +99,7 @@ type IssueCreateParams struct {
 	// Its immutable snapshot and cloned attachment rows commit in the same
 	// transaction as the new issue.
 	SourceContext *SourceContextCapture
-	// Relations are the issue_relation rows written with the new issue (VTX-447).
+	// Relations are the issue_relation_link rows written with the new issue (VTX-447).
 	// Each target was validated by the caller; parent/dependency mirror their
 	// structural edge inside the same transaction.
 	Relations []IssueRelationCreate

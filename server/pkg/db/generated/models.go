@@ -1670,7 +1670,7 @@ type IssueReaction struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
-type IssueRelation struct {
+type IssueRelationLink struct {
 	ID            pgtype.UUID        `json:"id"`
 	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
 	IssueID       pgtype.UUID        `json:"issue_id"`

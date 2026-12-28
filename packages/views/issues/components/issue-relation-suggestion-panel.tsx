@@ -40,7 +40,9 @@ export function IssueRelationSuggestionPanel({
   onLink,
   onUnlink,
   onIgnore,
+  className,
 }: {
+  className?: string;
   items: readonly IssueRelationSuggestion[];
   loading: boolean;
   failed: boolean;
@@ -64,7 +66,7 @@ export function IssueRelationSuggestionPanel({
   if (items.length === 0 && !loading) {
     if (!failed) return null;
     return (
-      <div className="mx-5 mb-2 text-caption text-muted-foreground">
+      <div className={cn("mx-5 mb-2 text-caption text-muted-foreground", className)}>
         {t(($) => $.create_issue.relation_suggestions.failed)}
       </div>
     );
@@ -89,7 +91,10 @@ export function IssueRelationSuggestionPanel({
     <div
       aria-live="polite"
       data-testid="issue-relation-suggestions"
-      className="mx-5 mb-2 max-h-64 shrink-0 overflow-y-auto rounded-lg border bg-muted/30 p-2"
+      className={cn(
+        "mx-5 mb-2 max-h-64 shrink-0 overflow-y-auto rounded-lg border bg-muted/30 p-2",
+        className,
+      )}
     >
       <div className="mb-1 flex items-center gap-1.5 text-caption text-muted-foreground">
         <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />

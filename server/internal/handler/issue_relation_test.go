@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -235,5 +237,86 @@ func TestSuggestIssueRelationsUsesLLM(t *testing.T) {
 	}
 	if strings.Contains(items[0].Reason, "%") {
 		t.Fatalf("reason should explain the basis, not a percentage: %q", items[0].Reason)
+	}
+}
+
+// seedSuggestionAttachment inserts an attachment row owned by the test member.
+func seedSuggestionAttachment(t *testing.T, filename string) string {
+	t.Helper()
+	var id string
+	if err := testPool.QueryRow(context.Background(), `
+		INSERT INTO attachment (workspace_id, uploader_type, uploader_id, filename, url, content_type, size_bytes)
+		VALUES ($1, 'member', $2, $3, $4, 'image/png', 1024)
+		RETURNING id::text
+	`, testWorkspaceID, testUserID, filename, "https://s3.example.com/test-bucket/"+filename).Scan(&id); err != nil {
+		t.Fatalf("seed suggestion attachment: %v", err)
+	}
+	t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM attachment WHERE id = $1`, id) })
+	return id
+}
+
+func TestSuggestIssueRelationsAttachmentTriggersLookup(t *testing.T) {
+	target := relationTestIssue(t, map[string]any{"title": "登录后页面空白 刷新才恢复"})
+	attID := seedSuggestionAttachment(t, "登录页面空白截图.png")
+	// No title/description at all: the attachment alone must trigger the lookup.
+	status, items, _ := suggestRelations(t, map[string]any{"attachment_ids": []string{attID}})
+	if status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	if len(items) == 0 || len(items) > 3 {
+		t.Fatalf("attachment-only lookup should return 1..3 items, got %d", len(items))
+	}
+	found := false
+	for _, item := range items {
+		if item.Issue.ID == target.ID {
+			found = true
+		}
+		if item.Reason == "" || strings.Contains(item.Reason, "%") {
+			t.Fatalf("reason should explain the match basis, got %q", item.Reason)
+		}
+	}
+	if !found {
+		t.Fatalf("attachment filename keyword should recall %s, got %+v", target.ID, items)
+	}
+}
+
+func TestSuggestIssueRelationsAttachmentBasisReachesLLM(t *testing.T) {
+	target := relationTestIssue(t, map[string]any{"title": "登录后页面空白 刷新才恢复"})
+	attID := seedSuggestionAttachment(t, "登录页面空白截图.png")
+	var prompt string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		prompt += string(body)
+		w.Header().Set("Content-Type", "application/json")
+		out, _ := json.Marshal(map[string]any{
+			"id": "chatcmpl-att",
+			"choices": []map[string]any{{
+				"index": 0,
+				"message": map[string]any{
+					"role":    "assistant",
+					"content": `{"items":[{"issue_id":"` + target.ID + `","relation_type":"duplicate","reason":"附件「登录页面空白截图.png」与已有任务描述一致，同属登录模块","high_similarity":true}]}`,
+				},
+				"finish_reason": "stop",
+			}},
+		})
+		_, _ = w.Write(out)
+	}))
+	defer srv.Close()
+	previous := testHandler.LLM
+	testHandler.LLM = llm.New(llm.Config{APIKey: "test", BaseURL: srv.URL, DefaultModel: "test-model"})
+	t.Cleanup(func() { testHandler.LLM = previous })
+
+	status, items, degraded := suggestRelations(t, map[string]any{"attachment_ids": []string{attID}})
+	if status != http.StatusOK || degraded {
+		t.Fatalf("status=%d degraded=%v", status, degraded)
+	}
+	if !strings.Contains(prompt, "登录页面空白截图.png") {
+		t.Fatalf("attachment filename should be part of the LLM prompt: %s", prompt)
+	}
+	if len(items) != 1 || items[0].Issue.ID != target.ID {
+		t.Fatalf("unexpected attachment suggestion: %+v", items)
+	}
+	if !strings.Contains(items[0].Reason, "附件") || strings.Contains(items[0].Reason, "%") {
+		t.Fatalf("reason should cite the attachment, got %q", items[0].Reason)
 	}
 }

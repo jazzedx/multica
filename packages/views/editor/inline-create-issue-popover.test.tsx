@@ -61,10 +61,26 @@ vi.mock("@multica/core/workspace/hooks", () => ({
 
 vi.mock("../navigation", () => ({
   useOptionalNavigation: () => ({ push: vi.fn() }),
+  AppLink: ({ children, href, className, title }: { children: React.ReactNode; href: string; className?: string; title?: string }) => (
+    <a href={href} className={className} title={title}>{children}</a>
+  ),
 }));
 
 vi.mock("../issues/utils/status-label", () => ({
   useStatusLabel: () => (s: string) => (s === "backlog" ? "Backlog" : "Todo"),
+}));
+
+const relationHook = vi.hoisted(() => ({
+  result: {
+    items: [] as unknown[],
+    loading: false,
+    failed: false,
+    dismiss: vi.fn(),
+    inputKey: "",
+  },
+}));
+vi.mock("../issues/components/use-issue-relation-suggestions", () => ({
+  useIssueRelationSuggestions: () => relationHook.result,
 }));
 
 vi.mock("../issues/components/pickers/status-picker", () => ({
@@ -282,5 +298,51 @@ describe("InlineCreateIssuePopover", () => {
       fireEvent.keyDown(document, { key: "Escape" });
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("InlineCreateIssuePopover relation suggestions (VTX-447)", () => {
+  it("links the chosen suggestion atomically with the create", async () => {
+    relationHook.result = {
+      items: [{
+        issue: {
+          id: "inline-target",
+          identifier: "TES-5",
+          title: "登录后页面空白",
+          status: "in_progress",
+          updated_at: "2026-12-24T16:20:00Z",
+        },
+        relation_type: "duplicate",
+        reason: "标题语义一致",
+        high_similarity: false,
+      }],
+      loading: false,
+      failed: false,
+      dismiss: vi.fn(),
+      inputKey: "",
+    };
+    mutateAsyncMock.mockResolvedValueOnce(MOCK_ISSUE);
+    const anchor = document.createElement("div");
+    render(
+      <InlineCreateIssuePopover
+        anchor={anchor}
+        initialTitle="Draft onboarding checklist"
+        sourceDoc={{ id: "doc-9", title: "Sprint 14 Plan" }}
+        onCreated={vi.fn()}
+        onOpenFullForm={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByLabelText("Link this task"));
+    fireEvent.keyDown(screen.getByLabelText("Issue title"), { key: "Enter" });
+    await waitFor(() => expect(mutateAsyncMock).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Draft onboarding checklist",
+      relations: [{
+        issue_id: "inline-target",
+        relation_type: "duplicate",
+        reason: "标题语义一致",
+        source: "suggestion",
+      }],
+    })));
   });
 });

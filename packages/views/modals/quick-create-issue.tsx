@@ -33,7 +33,7 @@ import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import { api, ApiError } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
+import { issueRouteRef, useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { AppLink, resolveClickIntent } from "../navigation";
 import { agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { projectListOptions } from "@multica/core/projects/queries";
@@ -102,6 +102,9 @@ import { StorageLimitNotice, storageLimitRefusal, type StorageLimitRefusal } fro
 import { MAX_INLINE_ISSUE_TITLE_LENGTH } from "../editor/inline-create-issue-utils";
 import { matchesPinyin } from "../editor/extensions/pinyin-match";
 import { SourceContextPreviewCard, useSourceContextFailureMessage } from "./source-context-preview";
+import { IssueRelationSuggestionPanel, type PendingIssueRelation } from "../issues/components/issue-relation-suggestion-panel";
+import { useIssueRelationSuggestions } from "../issues/components/use-issue-relation-suggestions";
+import type { IssueRelationSuggestion } from "@multica/core/types";
 
 type ActorSelection =
   | { type: "agent"; id: string }
@@ -467,6 +470,20 @@ export function AgentCreatePanel({
   const [justSent, setJustSent] = useState(false);
   const [sentCount, setSentCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // Relation suggestions (VTX-447): the agent-mode prompt is matched against
+  // existing tasks through the same endpoint the manual form uses. A linked
+  // suggestion is submitted as link_issue_id / relation_type with the create,
+  // matching the public MCP create_issue link_issue contract.
+  const [linkedRelation, setLinkedRelation] = useState<PendingIssueRelation | null>(null);
+  const linkSuggestion = (item: IssueRelationSuggestion) => {
+    if (item.relation_type === "weak") return;
+    setLinkedRelation({
+      issue_id: item.issue.id,
+      relation_type: item.relation_type as PendingIssueRelation["relation_type"],
+      reason: item.reason,
+      source: "suggestion",
+    });
+  };
   const uploadGate = useUploadGate(editorRef);
   // Coordinator-owned uploads in the shared draft pool (MUL-5181, L2): a file
   // pasted into the prompt survives dialog close and mode switches, aborts on
@@ -479,6 +496,30 @@ export function AgentCreatePanel({
     storageRefusal,
     dismissStorageRefusal,
   } = useIssueCreateUploads("agent", uploadGate, editorRef);
+  const agentRelationSuggestions = useIssueRelationSuggestions({
+    workspaceId: wsId,
+    input: {
+      title: "",
+      description: draft.agent.prompt,
+      attachmentIds: pendingAttachments.map((a) => a.id),
+      projectId,
+      parentIssueId: parentIssueId ?? null,
+    },
+    enabled: !anchorCommentId,
+  });
+  const appendAgentDraftToExisting = async (item: IssueRelationSuggestion) => {
+    const md = editorRef.current?.flushPendingUpdate?.() ?? editorRef.current?.getMarkdown() ?? "";
+    const attachmentIds = pendingAttachments
+      .filter((a) => contentReferencesAttachment(md, a))
+      .map((a) => a.id);
+    try {
+      await api.createComment(item.issue.id, md.trim(), undefined, undefined, attachmentIds.length > 0 ? attachmentIds : undefined);
+      clearDraft();
+      onClose();
+    } catch {
+      toast.error(t(($) => $.create_issue.relation_suggestions.append_failed));
+    }
+  };
   const [storageCopyRefusal, setStorageCopyRefusal] = useState<StorageLimitRefusal | null>(null);
   // The Qoder bridge cannot read attachments, so the issue it creates would be
   // assigned to an agent whose run fails immediately. Block instead of
@@ -555,6 +596,9 @@ export function AgentCreatePanel({
               ...(priority !== "none" ? { priority } : {}),
               ...(dueDate ? { due_date: dueDate } : {}),
               ...(activeAttachmentIds.length > 0 ? { attachment_ids: activeAttachmentIds } : {}),
+              ...(linkedRelation
+                ? { link_issue_id: linkedRelation.issue_id, relation_type: linkedRelation.relation_type }
+                : {}),
             },
           });
         } else {
@@ -568,6 +612,9 @@ export function AgentCreatePanel({
             ...(dueDate ? { due_date: dueDate } : {}),
             parent_issue_id: parentIssueId,
             ...(activeAttachmentIds.length > 0 ? { attachment_ids: activeAttachmentIds } : {}),
+            ...(linkedRelation
+              ? { link_issue_id: linkedRelation.issue_id, relation_type: linkedRelation.relation_type }
+              : {}),
           });
         }
         setLastActor(actor.type, actor.id);
@@ -661,6 +708,7 @@ export function AgentCreatePanel({
       const untouched =
         useIssueDraftStore.getState().draft === submittedDraftRef.current;
       if (untouched) clearDraft();
+      setLinkedRelation(null);
       // An edit made during the request survives; the panel stays open on it.
       if (!mountedRef.current || !untouched) return;
       if (keepOpen) {
@@ -887,6 +935,29 @@ export function AgentCreatePanel({
           />
           {isDragOver && <FileDropOverlay />}
         </div>
+
+        {!anchorCommentId && (
+          <IssueRelationSuggestionPanel
+            items={agentRelationSuggestions.items}
+            loading={agentRelationSuggestions.loading}
+            failed={agentRelationSuggestions.failed}
+            pending={linkedRelation ? [linkedRelation] : []}
+            onView={(item) => {
+              window.open(workspacePaths.issueDetail(issueRouteRef(item.issue)), "_blank", "noopener,noreferrer");
+            }}
+            onAppend={(item) => {
+              void appendAgentDraftToExisting(item);
+            }}
+            onLink={linkSuggestion}
+            onUnlink={(issueId) => {
+              setLinkedRelation((prev) => (prev?.issue_id === issueId ? null : prev));
+            }}
+            onIgnore={() => {
+              agentRelationSuggestions.dismiss();
+              setLinkedRelation(null);
+            }}
+          />
+        )}
 
         {storageRefusal && (
           <StorageLimitNotice refusal={storageRefusal} onDismiss={dismissStorageRefusal} className="mx-5 mb-2" />
