@@ -431,10 +431,11 @@ func (h *Handler) WelinkBindCallback(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, http.StatusServiceUnavailable, "welink_not_configured", err.Error())
 		return
 	}
+	redirectURI := h.welinkBindRedirectURI(r)
 	binding, err := h.WelinkState.Callback(r.Context(), state, code, func(ctx context.Context, authCode string) (string, error) {
-		// Login-free (JSAPI) codes exchange through /api/auth/v1/tickets;
-		// the OAuth backendlogin token endpoint rejects them with 60007.
-		return upstream.ExchangeLightappCode(ctx, authCode)
+		// OAuth authorize codes exchange through the backendlogin token
+		// endpoint; the tickets endpoint only takes JSAPI login-free codes.
+		return upstream.ExchangeCode(ctx, authCode, redirectURI)
 	})
 	if err != nil {
 		slog.Warn("welink bind callback failed", append(logger.RequestAttrs(r), "error", err)...)
@@ -581,9 +582,10 @@ func (h *Handler) BindWelinkLightapp(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, http.StatusServiceUnavailable, "welink_not_configured", err.Error())
 		return
 	}
-	redirectURI := h.welinkBindRedirectURI(r)
 	binding, err := h.WelinkState.Callback(r.Context(), state, code, func(ctx context.Context, authCode string) (string, error) {
-		return upstream.ExchangeCode(ctx, authCode, redirectURI)
+		// Login-free (JSAPI) codes exchange through /api/auth/v1/tickets;
+		// the OAuth backendlogin token endpoint rejects them with 60007.
+		return upstream.ExchangeLightappCode(ctx, authCode)
 	})
 	if err != nil {
 		slog.Warn("welink lightapp bind failed", append(logger.RequestAttrs(r), "error", err)...)

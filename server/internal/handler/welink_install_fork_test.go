@@ -27,6 +27,7 @@ type welinkInstallFixture struct {
 	lastAuth     string
 	lastSendBody map[string]any
 	lastCode     string
+	lastPath     string
 	lastEmployee string
 	server       *httptest.Server
 	upstream     *welink.RealUpstream
@@ -91,6 +92,7 @@ func newWelinkInstallFixture(t *testing.T, name string) *welinkInstallFixture {
 func (f *welinkInstallFixture) serve(w http.ResponseWriter, r *http.Request) {
 	f.fakeMu.Lock()
 	defer f.fakeMu.Unlock()
+	f.lastPath = r.URL.Path
 	switch r.URL.Path {
 	case "/api/auth/v2/tickets":
 		_, _ = w.Write([]byte(`{"code":"0","ticket":"test-ticket","expiresIn":7200}`))
@@ -369,6 +371,9 @@ func TestWelinkBinding_OAuthCallbackAndEmployeeFallback(t *testing.T) {
 	if lastCode != "oauth-code" {
 		t.Errorf("oauth code sent = %q", lastCode)
 	}
+	if f.lastPath != "/api/oauth2/v1/token" {
+		t.Errorf("oauth exchange hit %s, want the backendlogin token endpoint", f.lastPath)
+	}
 	var boundUser, source, status string
 	if err := testPool.QueryRow(context.Background(), `
 		SELECT welink_user_id, source, status FROM welink_user_binding WHERE user_id = $1`, f.member).
@@ -464,6 +469,9 @@ func TestWelinkBinding_LightappEntryAndBind(t *testing.T) {
 	f.fakeMu.Unlock()
 	if lastCode != "jsapi-code-1" {
 		t.Errorf("code sent to upstream = %q", lastCode)
+	}
+	if f.lastPath != "/api/auth/v1/tickets" {
+		t.Errorf("lightapp exchange hit %s, want /api/auth/v1/tickets", f.lastPath)
 	}
 	var source string
 	if err := testPool.QueryRow(context.Background(), `SELECT source FROM welink_user_binding WHERE user_id = $1`, f.member).Scan(&source); err != nil {
