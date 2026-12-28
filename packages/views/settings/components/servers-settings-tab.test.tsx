@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   revoke: vi.fn(),
   editing: false,
   protocol: "ssh",
-  relayId: null as string | null,
+  connectionMode: null as "relay" | "direct" | null,
   access: { agent_access: "all", allowed_agent_ids: [] as string[] },
 }));
 vi.mock("@multica/core/api", () => ({
@@ -46,7 +46,8 @@ vi.mock("@multica/core/resources", async (importOriginal) => ({
           {
             id: "s",
             name: "Build",
-            relay_id: state.relayId,
+            relay_id: state.connectionMode === "relay" ? "r1" : null,
+            connection_mode: state.connectionMode ?? "direct",
             protocol: state.protocol,
             root_path: state.protocol === "sftp" ? "/srv/multica" : "/proc",
             port: 22,
@@ -88,7 +89,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.role = "admin";
   state.editing = false;
-  state.relayId = null;
+  state.connectionMode = null;
   state.protocol = "ssh";
   state.access = { agent_access: "all", allowed_agent_ids: [] };
   vi.mocked(api.listWorkspaceRelays).mockResolvedValue({
@@ -198,7 +199,7 @@ describe("server connection settings", () => {
     ).toBeInTheDocument();
   });
   it.each(["ssh", "sftp", "telnet", "ftp"])(
-    "tests and saves an unsaved %s connection using the selected relay",
+    "tests and saves an unsaved %s connection in relay mode",
     async (protocol) => {
       const user = setup();
       await user.click(
@@ -207,8 +208,8 @@ describe("server connection settings", () => {
       fireEvent.change(screen.getByRole("combobox", { name: "Protocol" }), {
         target: { value: protocol },
       });
-      await user.click(screen.getByRole("combobox", { name: "Relay" }));
-      await user.click(await screen.findByRole("option", { name: /Workshop/ }));
+      await user.click(screen.getByRole("combobox", { name: "Connection mode" }));
+      await user.click(await screen.findByRole("option", { name: "Relay" }));
       expect(
         screen.getByText(
           protocol === "ssh" || protocol === "sftp"
@@ -226,7 +227,7 @@ describe("server connection settings", () => {
       }
       const payload = expect.objectContaining({
         protocol,
-        relay_id: site.id,
+        connection_mode: "relay",
         secret: "fixture",
       });
       await user.click(screen.getByRole("button", { name: "Test connection" }));
@@ -261,17 +262,16 @@ describe("server connection settings", () => {
     expect(screen.getByRole("button", { name: "Save connection" })).toBeEnabled();
     expect(state.save).not.toHaveBeenCalled();
   });
-  it("rechecks a newly selected relay and uses it for an existing server's test and update", async () => {
+  it("rechecks an online relay and uses relay mode for an existing server's test and update", async () => {
     state.editing = true;
     const user = setup();
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    await user.click(screen.getByRole("combobox", { name: "Relay" }));
-    await user.click(await screen.findByRole("option", { name: /Workshop/ }));
+    await user.click(screen.getByRole("combobox", { name: "Connection mode" }));
+    await user.click(await screen.findByRole("option", { name: "Relay" }));
     fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "replacement" },
     });
-    vi.mocked(api.listWorkspaceRelays).mockResolvedValueOnce({
-      can_manage: true,
+    vi.mocked(api.listWorkspaceRelayChoices).mockResolvedValueOnce({
       relays: [{ ...site, status: "offline" }],
     });
     await user.click(screen.getByRole("button", { name: "Test connection" }));
@@ -296,7 +296,7 @@ describe("server connection settings", () => {
     await user.click(screen.getByRole("button", { name: "Test connection" }));
     await screen.findByText("Connection test passed.");
     const payload = expect.objectContaining({
-      relay_id: site.id,
+      connection_mode: "relay",
       secret: "replacement",
     });
     expect(state.test).toHaveBeenCalledWith(payload, "s");
@@ -307,7 +307,7 @@ describe("server connection settings", () => {
     "distinguishes SSH host trust from permission errors on %s",
     async (intent) => {
       state.editing = true;
-      state.relayId = site.id;
+      state.connectionMode = "relay";
       const user = setup();
       await user.click(screen.getByRole("button", { name: "Edit" }));
       const submit = screen.getByRole("button", {
@@ -335,7 +335,7 @@ describe("server connection settings", () => {
   );
   it("requires a replacement credential when editing a relay's transfer directory", async () => {
     state.editing = true;
-    state.relayId = site.id;
+    state.connectionMode = "relay";
     state.protocol = "sftp";
     const user = setup();
     await user.click(screen.getByRole("button", { name: "Edit" }));
@@ -350,33 +350,28 @@ describe("server connection settings", () => {
   });
   it("can switch to direct access when the relay list is unavailable", async () => {
     state.editing = true;
-    state.relayId = site.id;
+    state.connectionMode = "relay";
     vi.mocked(api.listWorkspaceRelayChoices).mockRejectedValue(
       new Error("unavailable"),
     );
     const user = setup();
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    await screen.findByRole("alert");
-    await user.click(screen.getByRole("combobox", { name: "Relay" }));
-    await user.click(
-      await screen.findByRole("option", { name: "Direct connection" }),
-    );
-    expect(screen.getByRole("combobox", { name: "Relay" })).toHaveTextContent(
-      "Direct connection",
+    await user.click(screen.getByRole("combobox", { name: "Connection mode" }));
+    await user.click(await screen.findByRole("option", { name: "Direct" }));
+    expect(screen.getByRole("combobox", { name: "Connection mode" })).toHaveTextContent(
+      "Direct",
     );
     expect(screen.getByLabelText("Password")).toBeRequired();
   });
   it("clears the relay and old fingerprint before testing or saving the direct route", async () => {
     state.editing = true;
-    state.relayId = site.id;
+    state.connectionMode = "relay";
     const user = setup();
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    const route = screen.getByRole("combobox", { name: "Relay" });
-    await waitFor(() => expect(route).toHaveTextContent("Workshop"));
+    const route = screen.getByRole("combobox", { name: "Connection mode" });
+    await waitFor(() => expect(route).toHaveTextContent("Relay"));
     await user.click(route);
-    await user.click(
-      await screen.findByRole("option", { name: "Direct connection" }),
-    );
+    await user.click(await screen.findByRole("option", { name: "Direct" }));
     expect(screen.queryByText("SHA256:old")).toBeNull();
     fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "replacement" },
@@ -385,7 +380,7 @@ describe("server connection settings", () => {
     await screen.findByText("Connection test passed.");
     const [input, id] = state.test.mock.calls[0]!;
     expect(id).toBe("s");
-    expect(input).toMatchObject({ relay_id: null, secret: "replacement" });
+    expect(input).toMatchObject({ connection_mode: "direct", secret: "replacement" });
     expect(input).not.toHaveProperty("host_fingerprint");
     await user.click(screen.getByRole("button", { name: "Save connection" }));
     await waitFor(() => expect(state.save).toHaveBeenCalledWith(input, id));
@@ -420,8 +415,8 @@ describe("server connection settings", () => {
     });
   });
   it.each([
-    ["ssh", null], ["ssh", site.id], ["sftp", site.id],
-  ] as const)("requires explicit host trust before retrying %s via %s", async (protocol, relayId) => {
+    ["ssh", null], ["ssh", "relay"], ["sftp", "relay"],
+  ] as const)("requires explicit host trust before retrying %s via %s", async (protocol, relayMode) => {
     const fp = "SHA256:testFingerprint";
     state.test
       .mockRejectedValueOnce(
@@ -436,9 +431,9 @@ describe("server connection settings", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Protocol" }), {
       target: { value: protocol },
     });
-    if (relayId) {
-      await user.click(screen.getByRole("combobox", { name: "Relay" }));
-      await user.click(await screen.findByRole("option", { name: /Workshop/ }));
+    if (relayMode) {
+      await user.click(screen.getByRole("combobox", { name: "Connection mode" }));
+      await user.click(await screen.findByRole("option", { name: "Relay" }));
     }
     for (const [label, value] of [
       ["Connection name", "Build"],
@@ -457,7 +452,7 @@ describe("server connection settings", () => {
     );
     await screen.findByText("Connection test passed.");
     expect(state.test.mock.calls[1]?.[0]).toMatchObject({
-      relay_id: relayId,
+      connection_mode: relayMode ?? "direct",
       protocol,
       host_fingerprint: fp,
     });

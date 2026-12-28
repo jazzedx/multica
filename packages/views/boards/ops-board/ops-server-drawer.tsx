@@ -12,7 +12,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentMember } from "@multica/core/permissions";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { serverOptions } from "@multica/core/resources";
-import { RelayRouteName } from "../../settings/components/relay-access";
+import { ConnectionModeName } from "../../settings/components/relay-access";
 import { AppLink } from "../../navigation";
 import { useBoardsT } from "../i18n";
 import type { AssessedOpsServer } from "./ops-board-model";
@@ -124,7 +124,7 @@ export function OpsServerDrawer({
             {conn ? (
               <p className="break-all">
                 {conn.protocol.toUpperCase()} · {conn.host}:{conn.port}
-                {manage && <> · <RelayRouteName wsId={wsId} relayId={conn.relay_id} /></>}
+                {manage && <> · <ConnectionModeName mode={conn.connection_mode ?? (conn.relay_id ? "relay" : "direct")} /></>}
               </p>
             ) : manage && server.relay ? (
               <p>{t(($) => $.ops.drawer_ssh_relay)}</p>

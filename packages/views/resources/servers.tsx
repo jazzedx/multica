@@ -33,7 +33,7 @@ import {
   DialogDescription,
 } from "@multica/ui/components/ui/dialog";
 import { cn } from "@multica/ui/lib/utils";
-import { RelayRouteName } from "../settings/components/relay-access";
+import { ConnectionModeName } from "../settings/components/relay-access";
 import { ServerAgentAccessLabel } from "./server-agent-access";
 import { AppLink } from "../navigation";
 import { useT } from "../i18n";
@@ -265,7 +265,7 @@ export function ServersPage() {
                         </strong>
                         <span className="text-caption text-muted-foreground">
                           {s.protocol.toUpperCase()} · {s.host}:{s.port}
-                          {manage && <> · <RelayRouteName wsId={ws} relayId={s.relay_id} /></>}
+                          {manage && <> · <ConnectionModeName mode={s.connection_mode ?? (s.relay_id ? "relay" : "direct")} /></>}
                         </span>
                       </div>
                       {sample && (
@@ -315,7 +315,7 @@ export function ServerDetailPage({ connectionId }: { connectionId: string }) {
             {server.data.host} · {server.data.protocol.toUpperCase()} /{" "}
             {server.data.port} ·{" "}
             <ServerAgentAccessLabel ws={ws} server={server.data} />
-            {(role === "admin" || role === "owner") && <> · <RelayRouteName wsId={ws} relayId={server.data.relay_id} /></>}
+            {(role === "admin" || role === "owner") && <> · <ConnectionModeName mode={server.data.connection_mode ?? (server.data.relay_id ? "relay" : "direct")} /></>}
           </p>
         )}
         <QueryState

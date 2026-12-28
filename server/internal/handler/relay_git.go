@@ -327,50 +327,7 @@ type gitRelayCall struct {
 	recheck    func(context.Context) bool
 }
 
-// tryDirectGitRelay lets an adaptive connection prefer a direct path when the
-// API process can reach the code host. Buffered requests can be replayed
-// through the relay pool after a transport failure; streams cannot.
-func (h *Handler) tryDirectGitRelay(ctx context.Context, conn db.VcsConnection, request relay.Request, call gitRelayCall) (*http.Response, bool) {
-	if connectionModeOrDefault(conn.ConnectionMode) != connectionModeAdaptive || call.stream != nil {
-		return nil, false
-	}
-	op := relaygit.Operation(request.Operation)
-	if op != relaygit.DiscoverFetch && op != relaygit.Fetch && op != relaygit.DiscoverPush && op != relaygit.Push {
-		return nil, false
-	}
-	instance, err := url.Parse(vcs.NormalizeInstanceURL(conn.InstanceUrl))
-	if err != nil {
-		return nil, false
-	}
-	username, credential := request.Auth.Username, request.Auth.Secret
-	if username == "" || credential == "" {
-		return nil, false
-	}
-	discovery := op == relaygit.DiscoverFetch || op == relaygit.DiscoverPush
-	var body io.Reader
-	if !discovery {
-		if call.payload == nil {
-			return nil, false
-		}
-		body = bytes.NewReader(call.payload)
-	}
-	res, err := relaygit.Exchange(ctx, directGitClient, instance, request.Repository, op, username, credential, request.VersionTwo, body, request.ContentLength)
-	if err != nil {
-		var upstream *relaygit.UpstreamError
-		if errors.As(err, &upstream) {
-			// The code host answered: direct connectivity works, so do not
-			// silently fall back to another station for a refusal.
-			return nil, false
-		}
-		return nil, false
-	}
-	return res, true
-}
-
 func (h *Handler) dispatchGitRelay(ctx context.Context, conn db.VcsConnection, request relay.Request, call gitRelayCall) (*http.Response, error) {
-	if res, ok := h.tryDirectGitRelay(ctx, conn, request, call); ok {
-		return res, nil
-	}
 	request.Kind = "gitlab"
 	request.Provider = relayProvider(conn.Provider)
 	request.Target = conn.InstanceUrl

@@ -159,7 +159,7 @@ func TestWorkspaceServerRelayLifecycle(t *testing.T) {
 	out = call("POST", "/", cfg, 201)
 	done()
 	var summary serverSummary
-	if json.Unmarshal(out, &summary) != nil || summary.RelayID != id || summary.ID == "" {
+	if json.Unmarshal(out, &summary) != nil || summary.RelayID != id || summary.ConnectionMode != connectionModeRelay || summary.ID == "" {
 		t.Fatal("binding missing in response")
 	}
 	path := "/" + summary.ID

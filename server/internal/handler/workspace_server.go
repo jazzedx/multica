@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,11 +24,12 @@ import (
 
 type serverSummary struct {
 	serverconn.Target
-	ID        string      `json:"id"`
-	Workspace string      `json:"workspace_id"`
-	RelayID   pgtype.UUID `json:"relay_id"`
-	HasSecret bool        `json:"has_secret"`
-	UpdatedAt time.Time   `json:"updated_at"`
+	ID             string      `json:"id"`
+	Workspace      string      `json:"workspace_id"`
+	RelayID        pgtype.UUID `json:"relay_id"`
+	ConnectionMode string      `json:"connection_mode"`
+	HasSecret      bool        `json:"has_secret"`
+	UpdatedAt      time.Time   `json:"updated_at"`
 	// AgentAccess is "all" or "selected"; with "selected" only the agents in
 	// AllowedAgentIDs may run commands or read files on the server.
 	AgentAccess     string   `json:"agent_access"`
@@ -83,6 +85,7 @@ type savedServer struct {
 type serverInput struct {
 	serverconn.Target
 	RelayID         json.RawMessage `json:"relay_id"`
+	ConnectionMode  *string         `json:"connection_mode"`
 	Secret          *string         `json:"secret"`
 	AgentAccess     *string         `json:"agent_access"`
 	AllowedAgentIDs *[]string       `json:"allowed_agent_ids"`
@@ -218,7 +221,10 @@ func (h *Handler) loadServer(w http.ResponseWriter, r *http.Request, ws string) 
 	}
 	s.ID = uuidToString(id)
 	s.Workspace = ws
-	e := h.DB.QueryRow(r.Context(), `SELECT target,credential,updated_at,sample,relay_id,relay_fallback_ids,agent_access,allowed_agent_ids::text[] FROM workspace_server WHERE workspace_id=$1 AND id=$2`, ws, s.ID).Scan(&s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID, &s.fallbacks, &s.AgentAccess, &s.AllowedAgentIDs)
+	e := h.DB.QueryRow(r.Context(), `SELECT target,credential,updated_at,sample,relay_id,relay_fallback_ids,agent_access,allowed_agent_ids::text[],connection_mode FROM workspace_server WHERE workspace_id=$1 AND id=$2`, ws, s.ID).Scan(&s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID, &s.fallbacks, &s.AgentAccess, &s.AllowedAgentIDs, &s.ConnectionMode)
+	if e == nil {
+		s.ConnectionMode = connectionModeOrDefault(s.ConnectionMode)
+	}
 	if e != nil {
 		if errors.Is(e, pgx.ErrNoRows) {
 			writeError(w, 404, "server not found")
@@ -254,7 +260,7 @@ func (h *Handler) ListWorkspaceServers(w http.ResponseWriter, r *http.Request) {
 	includeSamples := r.URL.Query().Get("include_samples") == "true"
 	rows, e := h.DB.Query(r.Context(), `
     SELECT id::text, target, updated_at, relay_id, agent_access, allowed_agent_ids::text[],
-           CASE WHEN $4::boolean AND octet_length(sample::text) <= $5 THEN sample END
+           CASE WHEN $4::boolean AND octet_length(sample::text) <= $5 THEN sample END, connection_mode
       FROM workspace_server
      WHERE workspace_id = $1
      ORDER BY target->>'name', id LIMIT $2 OFFSET $3`, ws, limit+1, offset, includeSamples, maxListedSampleBytes)
@@ -269,10 +275,11 @@ func (h *Handler) ListWorkspaceServers(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		s := serverListEntry{serverSummary: serverSummary{Workspace: ws, HasSecret: true}}
 		var raw []byte
-		if rows.Scan(&s.ID, &s.Target, &s.UpdatedAt, &s.RelayID, &s.AgentAccess, &s.AllowedAgentIDs, &raw) != nil {
+		if rows.Scan(&s.ID, &s.Target, &s.UpdatedAt, &s.RelayID, &s.AgentAccess, &s.AllowedAgentIDs, &raw, &s.ConnectionMode) != nil {
 			writeError(w, 500, "failed to list servers")
 			return
 		}
+		s.ConnectionMode = connectionModeOrDefault(s.ConnectionMode)
 		if includeSamples && len(raw) <= remaining && len(list) < limit {
 			if sample := listedSample(raw, now); sample != nil {
 				s.Sample = sample
@@ -369,7 +376,38 @@ func (h *Handler) serverDraft(w http.ResponseWriter, r *http.Request, ws string,
 	if !ok {
 		return s, "", false
 	}
-	sameBinding := route == s.RelayID && s.Target.SameCredentialTarget(in.Target) && (!route.Valid || s.Root == in.Root)
+	previousMode := connectionModeOrDefault(s.ConnectionMode)
+	mode := previousMode
+	if in.ConnectionMode != nil {
+		mode = strings.TrimSpace(*in.ConnectionMode)
+		if !validConnectionMode(mode) {
+			writeError(w, 400, "invalid connection_mode")
+			return s, "", false
+		}
+	} else if len(in.RelayID) > 0 {
+		if string(in.RelayID) == "null" {
+			mode = connectionModeDirect
+		} else {
+			mode = connectionModeRelay
+		}
+	}
+	if usesRelay(mode) {
+		if !route.Valid {
+			primary, err := h.relayPoolBinding(r.Context(), parseUUID(ws))
+			if err != nil {
+				writeError(w, 503, "relay configuration unavailable")
+				return s, "", false
+			}
+			if !primary.Valid {
+				writeError(w, 400, "relay is unavailable in this workspace")
+				return s, "", false
+			}
+			route = primary
+		}
+	} else {
+		route = pgtype.UUID{}
+	}
+	sameBinding := mode == previousMode && route == s.RelayID && s.Target.SameCredentialTarget(in.Target) && (!route.Valid || s.Root == in.Root)
 	var secret string
 	if in.Secret != nil {
 		s.rotation = editing
@@ -390,10 +428,21 @@ func (h *Handler) serverDraft(w http.ResponseWriter, r *http.Request, ws string,
 		return s, "", false
 	}
 	s.fallbacks = nil // An edited target needs a fresh grant for every backup.
-	s.verifyIdentity = route.Valid || in.Target.Secure() && (!editing || !sameBinding)
+	s.verifyIdentity = usesRelay(mode) || in.Target.Secure() && (!editing || !sameBinding)
 	s.RelayID = route
+	s.ConnectionMode = mode
 	s.Target = in.Target
 	return s, secret, true
+}
+
+// serverUsesRelay reports whether a server connection runs through the relay
+// pool. Legacy rows without a stored connection mode fall back to their relay
+// binding.
+func serverUsesRelay(s savedServer) bool {
+	if s.ConnectionMode == "" {
+		return s.RelayID.Valid
+	}
+	return usesRelay(connectionModeOrDefault(s.ConnectionMode))
 }
 
 var serverSlots = make(chan struct{}, 32)
@@ -408,7 +457,7 @@ func (h *Handler) runServer(ctx context.Context, s savedServer, secret string, o
 	default:
 		return nil, errServerBusy
 	}
-	if s.RelayID.Valid {
+	if serverUsesRelay(s) {
 		return h.relayServerCall(ctx, s, secret, o)
 	}
 	return serverconn.Execute(ctx, s.Target, secret, o)
@@ -483,22 +532,22 @@ func (h *Handler) SaveWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 			AND revoked_at IS NULL AND session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds'
 		FOR SHARE))`
 	// Only agents of this workspace are stored; deleted or foreign ids drop out.
-	const allowedAgents = `ARRAY(SELECT a.id FROM agent a WHERE a.workspace_id=$1 AND a.id = ANY($7::uuid[]) ORDER BY a.id)`
+	const allowedAgents = `ARRAY(SELECT a.id FROM agent a WHERE a.workspace_id=$1 AND a.id = ANY($8::uuid[]) ORDER BY a.id)`
 	status := 200
 	if chi.URLParam(r, "serverId") == "" {
 		status = 201
 		// Serialize resource creation with workspace teardown; workspace-owned rows
 		// use explicit deletion rather than foreign keys in this schema.
 		e = h.DB.QueryRow(r.Context(), `WITH live AS (SELECT id FROM workspace WHERE id=$1 FOR KEY SHARE)
-			INSERT INTO workspace_server(workspace_id,id,target,credential,relay_id,agent_access,allowed_agent_ids)
-			SELECT live.id,$2,$3,$4,$5,$6,`+allowedAgents+` FROM live WHERE `+bindingAvailable+`
-			RETURNING updated_at,allowed_agent_ids::text[]`, ws, s.ID, s.Target, cipher, s.RelayID, s.AgentAccess, s.AllowedAgentIDs).Scan(&s.UpdatedAt, &s.AllowedAgentIDs)
+			INSERT INTO workspace_server(workspace_id,id,target,credential,relay_id,connection_mode,agent_access,allowed_agent_ids)
+			SELECT live.id,$2,$3,$4,$5,$6,$7,`+allowedAgents+` FROM live WHERE `+bindingAvailable+`
+			RETURNING updated_at,allowed_agent_ids::text[]`, ws, s.ID, s.Target, cipher, s.RelayID, connectionModeOrDefault(s.ConnectionMode), s.AgentAccess, s.AllowedAgentIDs).Scan(&s.UpdatedAt, &s.AllowedAgentIDs)
 	} else {
 		e = h.DB.QueryRow(r.Context(), `UPDATE workspace_server
-			SET target=$3,credential=$4,relay_id=$5,relay_fallback_ids='{}',preferred_relay_id=NULL,updated_at=clock_timestamp(),sample=NULL,next_sample_at=now(),
-				agent_access=$6,allowed_agent_ids=`+allowedAgents+`
-			WHERE workspace_id=$1 AND id=$2 AND updated_at=$8 AND `+bindingAvailable+`
-			RETURNING updated_at,allowed_agent_ids::text[]`, ws, s.ID, s.Target, cipher, s.RelayID, s.AgentAccess, s.AllowedAgentIDs, s.UpdatedAt).Scan(&s.UpdatedAt, &s.AllowedAgentIDs)
+			SET target=$3,credential=$4,relay_id=$5,connection_mode=$6,relay_fallback_ids='{}',preferred_relay_id=NULL,updated_at=clock_timestamp(),sample=NULL,next_sample_at=now(),
+				agent_access=$7,allowed_agent_ids=`+allowedAgents+`
+			WHERE workspace_id=$1 AND id=$2 AND updated_at=$9 AND `+bindingAvailable+`
+			RETURNING updated_at,allowed_agent_ids::text[]`, ws, s.ID, s.Target, cipher, s.RelayID, connectionModeOrDefault(s.ConnectionMode), s.AgentAccess, s.AllowedAgentIDs, s.UpdatedAt).Scan(&s.UpdatedAt, &s.AllowedAgentIDs)
 	}
 	if errors.Is(e, pgx.ErrNoRows) {
 		writeError(w, 409, "workspace or server changed")
@@ -727,7 +776,7 @@ func (h *Handler) collectServerSampleShared(ctx context.Context, s savedServer) 
 // container sampling: those stations omit the containers field, which decodes
 // to nil, while every current station sends a list even when it is empty.
 func relaySampleMissingContainers(s savedServer, sample serverconn.Sample) bool {
-	return s.RelayID.Valid && s.Target.Protocol == "ssh" && sample.Containers == nil && sample.Status != "unavailable"
+	return serverUsesRelay(s) && s.Target.Protocol == "ssh" && sample.Containers == nil && sample.Status != "unavailable"
 }
 
 func applyRelayContainers(sample *serverconn.Sample, result serverconn.ExecResult) {
@@ -772,17 +821,18 @@ func (h *Handler) RunWorkspaceServerSampler(ctx context.Context) {
 	}
 }
 func (h *Handler) refreshDueServers(ctx context.Context) error {
-	rows, e := h.DB.Query(ctx, `WITH due AS (SELECT workspace_id,id FROM workspace_server WHERE next_sample_at<=now() ORDER BY next_sample_at LIMIT $1 FOR UPDATE SKIP LOCKED) UPDATE workspace_server s SET next_sample_at=now()+make_interval(secs => $2) FROM due WHERE s.workspace_id=due.workspace_id AND s.id=due.id RETURNING s.workspace_id::text,s.id::text,s.target,s.credential,s.updated_at,s.sample,s.relay_id,s.relay_fallback_ids`, serverSamplerBatch, serverSamplerInterval.Seconds())
+	rows, e := h.DB.Query(ctx, `WITH due AS (SELECT workspace_id,id FROM workspace_server WHERE next_sample_at<=now() ORDER BY next_sample_at LIMIT $1 FOR UPDATE SKIP LOCKED) UPDATE workspace_server s SET next_sample_at=now()+make_interval(secs => $2) FROM due WHERE s.workspace_id=due.workspace_id AND s.id=due.id RETURNING s.workspace_id::text,s.id::text,s.target,s.credential,s.updated_at,s.sample,s.relay_id,s.relay_fallback_ids,s.connection_mode`, serverSamplerBatch, serverSamplerInterval.Seconds())
 	if e != nil {
 		return e
 	}
 	var targets []savedServer
 	for rows.Next() {
 		var s savedServer
-		if e = rows.Scan(&s.Workspace, &s.ID, &s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID, &s.fallbacks); e != nil {
+		if e = rows.Scan(&s.Workspace, &s.ID, &s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID, &s.fallbacks, &s.ConnectionMode); e != nil {
 			rows.Close()
 			return e
 		}
+		s.ConnectionMode = connectionModeOrDefault(s.ConnectionMode)
 		targets = append(targets, s)
 	}
 	rows.Close()

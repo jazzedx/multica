@@ -89,8 +89,10 @@ export function VCSConnectionDetail({
   // ── 访问设置 ───────────────────────────────────────────────────────────
   const canRelay = relaySupported(connection.instance_url);
   const [relayId, setRelayId] = useState<string | null>(canRelay ? (connection.relay_id ?? null) : null);
-  const [connectionMode, setConnectionMode] = useState<"adaptive" | "relay" | "direct">(
-    canRelay ? (connection.connection_mode ?? (connection.relay_id ? "relay" : "direct")) : "direct",
+  const [connectionMode, setConnectionMode] = useState<"relay" | "direct">(
+    canRelay
+      ? (connection.connection_mode === "relay" || connection.relay_id ? "relay" : "direct")
+      : "direct",
   );
   const [personal, setPersonal] = useState(connection.auth_mode !== "fixed");
   const [savingAccess, setSavingAccess] = useState(false);

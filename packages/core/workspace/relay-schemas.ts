@@ -35,7 +35,7 @@ export const WorkspaceRelayChoiceSchema = z.object({
 export const WorkspaceRelayChoicesSchema = z.object({
   relays: z.array(WorkspaceRelayChoiceSchema),
 });
-export const ConnectionModeSchema = z.enum(["adaptive", "relay", "direct"]).catch("direct");
+export const ConnectionModeSchema = z.enum(["relay", "direct"]).catch("direct");
 export type ConnectionMode = z.infer<typeof ConnectionModeSchema>;
 const RelayPoolStationSchema = z.object({
   id: z.string(),
