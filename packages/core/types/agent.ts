@@ -358,6 +358,8 @@ export interface AgentTask {
   issue_identifier?: string;
   issue_title?: string;
   wakeup_id?: string;
+  /** Set when a platform rule (e.g. child_done) started the run. */
+  wakeup_system_rule?: string;
   id: string;
   /** The workspace the run belongs to; absent from servers that predate it. */
   workspace_id?: string;

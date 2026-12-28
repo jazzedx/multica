@@ -1311,7 +1311,8 @@
       "tooltip_client": "用戶端：{{client}}",
       "tooltip_view_log": "檢視對應 MCP 日誌"
     },
-    "sidebar_title": "評論"
+    "sidebar_title": "評論",
+    "wakeup_beam_dismiss": "關閉喚醒流光"
   },
   "reply": {
     "recipients_changed": "回覆目標已變更。請重新確認收件者後再傳送。",

@@ -1311,7 +1311,8 @@
       "tooltip_client": "客户端：{{client}}",
       "tooltip_view_log": "查看对应 MCP 日志"
     },
-    "sidebar_title": "评论"
+    "sidebar_title": "评论",
+    "wakeup_beam_dismiss": "关闭唤醒流光"
   },
   "reply": {
     "recipients_changed": "回复目标已变更。重新发送前请先确认接收方。",

@@ -1397,7 +1397,8 @@
       "tooltip_client": "Клиент: {{client}}",
       "tooltip_view_log": "Открыть журнал MCP"
     },
-    "sidebar_title": "Комментарий"
+    "sidebar_title": "Комментарий",
+    "wakeup_beam_dismiss": "Закрыть подсветку пробуждения"
   },
   "reply": {
     "recipients_changed": "Адресат ответа изменился. Проверьте получателей перед повторной отправкой.",

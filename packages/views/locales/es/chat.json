@@ -95,7 +95,8 @@
     "change_project_context": "Cambiar contexto del proyecto",
     "remove_project_context": "Quitar contexto del proyecto",
     "no_projects": "Aún no hay proyectos",
-    "project_context_unsupported": "La descripción del proyecto no se aplicará: el daemon de este agente necesita una actualización"
+    "project_context_unsupported": "La descripción del proyecto no se aplicará: el daemon de este agente necesita una actualización",
+    "wakeup_beam_dismiss": "Cerrar el resaltado de activación"
   },
   "queue": {
     "title_one": "{{count}} mensaje en cola",

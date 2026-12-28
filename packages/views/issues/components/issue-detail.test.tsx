@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { useResolvedExpandStore } from "@multica/core/issues/stores/resolved-expand-store";
 import { useCommentBodyFoldStore } from "@multica/core/issues/stores/comment-body-fold-store";
 import { useCommentCollapseStore, useCommentComposerStore } from "@multica/core/issues/stores";
+import { useWakeupBeamStore } from "@multica/core/wakeup";
 import {
   DEFAULT_SUB_ISSUE_ROW_PROPERTIES,
   useSubIssueDisplayStore,
@@ -937,6 +938,7 @@ describe("IssueDetail (shared)", () => {
     // has project_id: null so getProject is not invoked.
     mockApiObj.getProject.mockReset();
     useIssueSidebarSectionsStore.getState().reset();
+    useWakeupBeamStore.setState({ acked: {} });
   });
 
   it("passes the issue's agent assignment to the local-directory hint", async () => {
@@ -6643,6 +6645,109 @@ describe("IssueDetail (shared)", () => {
       await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 80)); });
       expect(document.querySelector("[data-unread-divider]")).toBeNull();
       expect(document.querySelector("[data-unread-countdown]")).toBeNull();
+    });
+  });
+
+  describe("wakeup beam", () => {
+    const wakeupTaskId = "7d5b3e2d-8a0c-4f3b-8d2e-23456789abcd";
+
+    function dockedWakeupRun(): { task: AgentTask; agentReply: TimelineEntry } {
+      const task: AgentTask = {
+        id: wakeupTaskId, agent_id: "agent-1", runtime_id: "runtime-1", issue_id: "issue-1",
+        status: "completed", priority: 0, created_at: "2026-01-17T00:00:00Z",
+        started_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:00Z",
+        completed_at: "2026-01-17T00:01:00Z", result: null, error: null,
+        trigger_comment_id: "comment-1", delivered_comment_ids: [],
+        wakeup_id: "wakeup-1",
+      };
+      const root = mockTimeline[0]!;
+      const agentReply: TimelineEntry = {
+        ...mockTimeline[1]!, id: "agent-reply", parent_id: root.id, source_task_id: wakeupTaskId,
+      };
+      return { task, agentReply };
+    }
+
+    it("lights the docked reply composer after a new wakeup run", async () => {
+      const { task, agentReply } = dockedWakeupRun();
+      mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+      // The page was opened before any wakeup fired: the baseline is empty.
+      useWakeupBeamStore.setState({ acked: { "issue:issue-1": { fireId: "", at: 1 } } });
+
+      const { container } = renderIssueDetail();
+
+      await screen.findByText(agentReply.content!);
+      await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
+      await waitFor(() => expect(container.querySelector(".border-beam-ring")).not.toBeNull());
+      expect(container.querySelector(".border-beam-ring")?.getAttribute("data-variant")).toBe("brand");
+      expect(screen.getByRole("button", { name: "Dismiss wakeup highlight" })).toBeInTheDocument();
+    });
+
+    it("keeps the docked reply composer dark when the wakeup run was already seen", async () => {
+      const { task, agentReply } = dockedWakeupRun();
+      mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+      useWakeupBeamStore.setState({ acked: { "issue:issue-1": { fireId: wakeupTaskId, at: 1 } } });
+
+      const { container } = renderIssueDetail();
+
+      await screen.findByText(agentReply.content!);
+      await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
+      expect(container.querySelector(".border-beam-ring")).toBeNull();
+    });
+
+    it("stays dark on first visit when tasks load asynchronously with a historical wakeup", async () => {
+      const { task, agentReply } = dockedWakeupRun();
+      mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+
+      const { container } = renderIssueDetail();
+
+      await screen.findByText(agentReply.content!);
+      await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
+      // The pre-load null fire id must not become an empty baseline: once the
+      // tasks arrive, the historical wakeup run is adopted as the baseline.
+      await waitFor(() =>
+        expect(useWakeupBeamStore.getState().acked["issue:issue-1"]?.fireId).toBe(wakeupTaskId),
+      );
+      expect(container.querySelector(".border-beam-ring")).toBeNull();
+    });
+
+    it("lights up when a wakeup fires after the tasks first load with none", async () => {
+      const { task, agentReply } = dockedWakeupRun();
+      mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);
+      // First load: a normal comment-triggered run, no wakeup yet.
+      mockApiObj.listTasksByIssue.mockResolvedValue([{ ...task, wakeup_id: undefined }]);
+
+      const { container, queryClient } = renderIssueDetail();
+
+      await screen.findByText(agentReply.content!);
+      await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
+      await waitFor(() =>
+        expect(useWakeupBeamStore.getState().acked["issue:issue-1"]?.fireId).toBe(""),
+      );
+      expect(container.querySelector(".border-beam-ring")).toBeNull();
+
+      mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: issueKeys.tasks("issue-1") });
+      });
+
+      await waitFor(() => expect(container.querySelector(".border-beam-ring")).not.toBeNull());
+      expect(container.querySelector(".border-beam-ring")?.getAttribute("data-variant")).toBe("brand");
+    });
+
+    it("ignores platform system-rule runs for the wakeup beam", async () => {
+      const { task, agentReply } = dockedWakeupRun();
+      mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([{ ...task, wakeup_system_rule: "child_done" }]);
+      useWakeupBeamStore.setState({ acked: { "issue:issue-1": { fireId: "", at: 1 } } });
+
+      const { container } = renderIssueDetail();
+
+      await screen.findByText(agentReply.content!);
+      await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
+      expect(container.querySelector(".border-beam-ring")).toBeNull();
     });
   });
 });

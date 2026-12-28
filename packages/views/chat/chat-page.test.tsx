@@ -125,6 +125,7 @@ vi.mock("./components/chat-session-header", () => ({
 vi.mock("./components/chat-wakeups", () => ({
   ChatWakeupStrip: () => null,
   useChatWakeups: () => [],
+  useChatWakeupsState: () => ({ wakeups: [], loaded: false }),
 }));
 vi.mock("./components/chat-empty-state", () => ({
   EmptyState: () => <div>chat-empty-state</div>,

@@ -1311,7 +1311,8 @@
       "tooltip_client": "クライアント: {{client}}",
       "tooltip_view_log": "MCP ログを表示"
     },
-    "sidebar_title": "コメント"
+    "sidebar_title": "コメント",
+    "wakeup_beam_dismiss": "ウェイクアップのハイライトを閉じる"
   },
   "reply": {
     "recipients_changed": "返信先が変更されました。送信先を確認してから、もう一度送信してください。",
