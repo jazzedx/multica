@@ -121,6 +121,7 @@ type TaskContext struct {
 	WorkspaceID  string `json:"workspace_id"`
 	RequesterID  string `json:"requester_user_id"`
 	Step         string `json:"step"`
+	Kind         string `json:"kind,omitempty"`
 	ResponseMode string `json:"response_mode"`
 	Intent       string `json:"intent,omitempty"`
 	IssueID      string `json:"issue_id,omitempty"`

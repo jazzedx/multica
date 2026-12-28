@@ -128,10 +128,18 @@ func (s *TaskService) SendWorkbenchChatTurn(ctx context.Context, p WorkbenchChat
 		return db.AgentTaskQueue{}, db.ChatSession{}, err
 	}
 
+	logged := workbench.TaskContext{}
+	if parsed, ok := workbench.ParseTaskContext(carrierContext); ok {
+		logged = parsed
+	}
 	slog.Info("workbench assistant chat enqueued",
+		"request_id", logged.RequestID,
 		"task_id", util.UUIDToString(task.ID),
 		"carrier_chat_session_id", util.UUIDToString(session.ID),
+		"transcript_chat_session_id", logged.ChatSessionID,
 		"agent_id", util.UUIDToString(task.AgentID),
+		"kind", logged.Kind,
+		"step", logged.Step,
 	)
 	s.RecordHumanDelegation(ctx, attr)
 	s.NotifyTaskEnqueued(ctx, task)

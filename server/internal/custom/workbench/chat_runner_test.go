@@ -1,7 +1,9 @@
 package workbench
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -171,6 +173,39 @@ func TestParseTaskContextSupportsLegacyAndChatTurnShapes(t *testing.T) {
 	other, _ := json.Marshal(map[string]any{"chat_input_actor_type": "member"})
 	if _, ok := ParseTaskContext(other); ok {
 		t.Fatal("plugin style chat context must not parse as a workbench task")
+	}
+}
+
+func TestVisibleTranscriptWritesEmitRecordedLog(t *testing.T) {
+	store := chatSessionStore(t, testUserID, testAgentID)
+	runner := &pendingRunner{}
+	endpoint := Endpoint{Store: store, Runner: runner}
+
+	var buf bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	var pending pendingReply
+	callAssistant(t, endpoint, linkedQuestion()).Want(http.StatusOK).JSON(&pending)
+	runner.completeAll(`{"reply":"可以派发 PRD 草案。"}`)
+	var done availableReply
+	pollAssistant(t, endpoint, pending.RequestID).Want(http.StatusOK).JSON(&done)
+	if !done.Available {
+		t.Fatalf("poll response = %+v, want available", done)
+	}
+
+	logs := buf.String()
+	for _, want := range []string{
+		"workbench assistant chat transcript recorded",
+		"chat_session_id=" + testChatSessionID,
+		"task_id=" + pending.RequestID,
+		"role=user",
+		"role=assistant",
+	} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("transcript logs missing %q:\n%s", want, logs)
+		}
 	}
 }
 

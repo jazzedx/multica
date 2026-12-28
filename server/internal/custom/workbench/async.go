@@ -177,6 +177,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		if kind == "" {
 			kind = KindResearchQuestion
 		}
+		tc.Kind = kind
 		agentRef := agents[kind]
 		prompt := agentPrompt(plan.SystemPrompt, plan.UserPrompt)
 		receipt, err := e.Runner.EnqueueWorkbenchChat(ctx, ChatTurnEnqueue{
@@ -680,6 +681,7 @@ func (e Endpoint) recordChatUserMessage(ctx context.Context, sessionID, content,
 		slog.Warn("workbench assistant chat user message write failed", "chat_session_id", sessionID, "error", err)
 		return
 	}
+	slog.Info("workbench assistant chat transcript recorded", "chat_session_id", sessionID, "task_id", taskID, "role", "user")
 	if err := e.Store.TouchChatSession(ctx, sid); err != nil {
 		slog.Warn("workbench assistant chat session touch failed", "chat_session_id", sessionID, "error", err)
 	}
@@ -747,6 +749,7 @@ func (e Endpoint) recordChatAssistantMessage(ctx context.Context, tc TaskContext
 		slog.Warn("workbench assistant chat assistant message write failed", "chat_session_id", tc.ChatSessionID, "error", err)
 		return
 	}
+	slog.Info("workbench assistant chat transcript recorded", "chat_session_id", tc.ChatSessionID, "task_id", taskID, "role", "assistant")
 	if err := e.Store.TouchChatSession(writeCtx, sid); err != nil {
 		slog.Warn("workbench assistant chat session touch failed", "chat_session_id", tc.ChatSessionID, "error", err)
 	}
