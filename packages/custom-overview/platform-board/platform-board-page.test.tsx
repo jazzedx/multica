@@ -307,7 +307,7 @@ it("renders the KPI band, trend and activity ranking", async () => {
   expect(screen.getByTestId("trend-chart")).toBeTruthy();
   expect(screen.getByTestId("activity-ranking")).toBeTruthy();
   expect(screen.getByTestId("kpi-active-members").textContent).toContain("150");
-  expect(screen.getByTestId("kpi-attention").textContent).toContain("4");
+  expect(screen.getByTestId("kpi-attention").textContent).toContain("15");
   const rows = within(screen.getByTestId("activity-ranking")).getAllByRole("listitem");
   expect(rows).toHaveLength(10);
   expect(screen.getByTestId("rank-rest")).toBeTruthy();
@@ -1061,4 +1061,102 @@ it("merges routed model families, collapses the detail table to seven columns an
   expect(expanded!.textContent).toContain("models.detail.output");
   expect(expanded!.textContent).toContain("models.detail.cache_read");
   expect(expanded!.textContent).toContain("models.detail.cache_write");
+});
+
+it("orders the seven sections from activity to members (VTX-482)", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-activity")).toBeTruthy());
+  const order = Array.from(document.querySelectorAll('[data-testid^="section-"]'))
+    .map((node) => node.getAttribute("data-testid") ?? "")
+    .filter((id) => !id.startsWith("section-toggle-"))
+    .map((id) => id.replace(/^section-/, ""));
+  expect(order).toEqual(["activity", "agents", "tasks", "projects", "models", "code", "members"]);
+});
+
+it("shows the largest attention value without warning color when nothing is blocked (VTX-482)", async () => {
+  answer(
+    report({
+      tasks: {
+        created: 90,
+        done: 72,
+        closed: 6,
+        completed: 72,
+        blocked: 0,
+        daily: days.map((date, i) => ({ date, created: 5 + i, completed: 4 + i })),
+      },
+      agents: {
+        total: 24,
+        runs: 2000,
+        runs_succeeded: 437,
+        runs_failed: 1563,
+        runs_cancelled: 5,
+        daily: [],
+      },
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("kpi-attention")).toBeTruthy());
+  const cell = screen.getByTestId("kpi-attention");
+  expect(cell.querySelector("dd")?.textContent).toContain("1,563");
+  expect(cell.querySelector("dd")?.className).not.toContain("text-warning");
+});
+
+it("warns on the attention value when blocked tasks exist (VTX-482)", async () => {
+  answer(
+    report({
+      tasks: {
+        created: 90,
+        done: 72,
+        closed: 6,
+        completed: 72,
+        blocked: 5,
+        daily: days.map((date, i) => ({ date, created: 5 + i, completed: 4 + i })),
+      },
+      agents: {
+        total: 24,
+        runs: 200,
+        runs_succeeded: 196,
+        runs_failed: 4,
+        runs_cancelled: 0,
+        daily: [],
+      },
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("kpi-attention")).toBeTruthy());
+  const cell = screen.getByTestId("kpi-attention");
+  expect(cell.querySelector("dd")?.textContent).toContain("5");
+  expect(cell.querySelector("dd")?.className).toContain("text-warning");
+});
+
+it("expands and collapses the remaining workspaces in tasks, models and members (VTX-482)", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-activity")).toBeTruthy());
+  for (const key of ["tasks", "models", "members"] as const) {
+    fireEvent.click(screen.getByTestId(`section-toggle-${key}`));
+    await waitFor(() => expect(screen.getByTestId(`section-${key}`).getAttribute("data-open")).toBe("true"));
+    const toggle = screen.getByTestId(`${key}-rest-toggle`);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(screen.getByTestId(`${key}-rest-toggle`).getAttribute("aria-expanded")).toBe("true"),
+    );
+    expect(within(screen.getByTestId(`section-${key}`)).getAllByTestId(/rest-row-/)).toHaveLength(7);
+    fireEvent.click(screen.getByTestId(`${key}-rest-toggle`));
+    await waitFor(() =>
+      expect(screen.getByTestId(`${key}-rest-toggle`).getAttribute("aria-expanded")).toBe("false"),
+    );
+    expect(within(screen.getByTestId(`section-${key}`)).queryAllByTestId(/rest-row-/)).toHaveLength(0);
+  }
+});
+
+it("shows the moved members subtitle (VTX-482)", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-members")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-members"));
+  await waitFor(() => expect(screen.getByTestId("section-members").getAttribute("data-open")).toBe("true"));
+  expect(screen.getByTestId("section-members").textContent).toContain("members.by_workspace");
 });

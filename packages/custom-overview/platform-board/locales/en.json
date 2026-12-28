@@ -51,7 +51,12 @@
     "blocked_tasks_unit": "blocked tasks",
     "cost_coverage": "Cost reporting coverage",
     "cost_coverage_help": "Tokens with reported cost ÷ all tokens; below 1% the amount is shown as a sub-line only.",
-    "cost_sub": "Cost estimate {{cost}}"
+    "cost_sub": "Cost estimate {{cost}}",
+    "attention_source": {
+      "blocked": "Blocked tasks",
+      "failedRuns": "Failed runs",
+      "atRisk": "At-risk projects"
+    }
   },
   "trend": {
     "title": "Trend",
@@ -298,7 +303,7 @@
       "members": "Members",
       "active": "Active members"
     },
-    "by_workspace": "By workspace · select a row for member detail",
+    "by_workspace": "By workspace · select a row for member detail (end of page)",
     "table": {
       "workspace": "Workspace",
       "member": "Member",
