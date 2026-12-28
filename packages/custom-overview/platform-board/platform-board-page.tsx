@@ -64,6 +64,7 @@ import {
   completionRate,
   costCoverage,
   daysUntil,
+  formatLineCount,
   formatPercent1,
   formatUsdGrouped,
   modelCounts,
@@ -82,6 +83,7 @@ import {
   runSuccessRate,
   shortDate,
   sortWorkspacesByMembers,
+  splitMemberDetailRows,
   splitTop,
   tokenComposition,
   totalModelCost,
@@ -955,9 +957,9 @@ function SubTitle({ children }: { children: ReactNode }) {
   return <p className="mb-1.5 mt-3 text-caption text-muted-foreground first:mt-0">{children}</p>;
 }
 
-function DataTable({ children }: { children: ReactNode }) {
+function DataTable({ children, testId }: { children: ReactNode; testId?: string }) {
   return (
-    <table className="w-full border-collapse text-caption">
+    <table className="w-full border-collapse text-caption" data-testid={testId}>
       {children}
     </table>
   );
@@ -1742,6 +1744,138 @@ function MembersBody({
   const percentOf = (numerator: number, denominator: number): number | null =>
     denominator <= 0 ? null : Math.round((numerator / denominator) * 100);
 
+  const [openMemberId, setOpenMemberId] = useState<string | null>(null);
+  const [showFolded, setShowFolded] = useState(false);
+  const selectedRowId = selectedRow?.id ?? null;
+  useEffect(() => {
+    setOpenMemberId(null);
+    setShowFolded(false);
+  }, [selectedRowId]);
+  const { active: activeRows, folded: foldedRows } = splitMemberDetailRows(rowsDetail, statsAvailable);
+
+  const renderMemberRow = (row: (typeof rowsDetail)[number]) => {
+    const key = row.userId || "unattributed";
+    const open = openMemberId === key;
+    const displayName = row.userId
+      ? row.name || t(($) => $.members.nameless)
+      : t(($) => $.members.unattributed);
+    const completion = row.stat
+      ? percentOf(row.stat.issues_done, row.stat.issues_created)
+      : null;
+    const runSuccess = row.stat
+      ? percentOf(row.stat.runs_succeeded, row.stat.runs_succeeded + row.stat.runs_failed)
+      : null;
+    const statNumber = (pick: (stat: NonNullable<typeof row.stat>) => number) =>
+      !statsAvailable ? t(($) => $.unavailable) : row.stat ? pick(row.stat).toLocaleString(locale) : "—";
+    const codeNumber = (pick: (code: NonNullable<typeof row.code>) => number) =>
+      !codeAvailable ? t(($) => $.unavailable) : (row.code ? pick(row.code) : 0).toLocaleString(locale);
+    const toggle = () => setOpenMemberId((current) => (current === key ? null : key));
+    return (
+      <Fragment key={key}>
+        <tr
+          data-testid={`member-row-${key}`}
+          aria-expanded={open}
+          className={cn("cursor-pointer transition-colors hover:bg-muted", open && "bg-muted/40")}
+          onClick={toggle}
+        >
+          <Td>{displayName}</Td>
+          <Td numeric>
+            {!statsAvailable ? t(($) => $.unavailable) : row.stat ? (
+              <span>
+                {row.stat.issues_created.toLocaleString(locale)}
+                <span className="text-muted-foreground"> / </span>
+                {row.stat.issues_done.toLocaleString(locale)}
+              </span>
+            ) : "—"}
+          </Td>
+          <Td numeric>
+            {!statsAvailable ? t(($) => $.unavailable) : !row.stat ? "—" : completion === null ? t(($) => $.no_rate) : `${completion}%`}
+          </Td>
+          <Td numeric>
+            {!statsAvailable ? t(($) => $.unavailable) : !row.stat ? "—" : (
+              <span>
+                {row.stat.runs.toLocaleString(locale)}
+                {row.stat.runs > 0 && runSuccess !== null ? (
+                  <span className="ml-1 text-muted-foreground">{`(${runSuccess}%)`}</span>
+                ) : null}
+              </span>
+            )}
+          </Td>
+          <Td numeric>{!modelsAvailable ? t(($) => $.unavailable) : formatTokenCount(row.tokens)}</Td>
+          <Td numeric>{!modelsAvailable ? t(($) => $.unavailable) : formatUsdGrouped(row.cost)}</Td>
+          <Td numeric>{codeNumber((code) => code.commits)}</Td>
+          <Td numeric>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={`member-detail-${key}`}
+              aria-label={open ? t(($) => $.members.collapse_row) : t(($) => $.members.expand_row)}
+              data-testid={`member-expand-${key}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggle();
+              }}
+              className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            >
+              <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden="true" />
+            </button>
+          </Td>
+        </tr>
+        {open ? (
+          <tr id={`member-detail-${key}`} data-testid={`member-detail-${key}`}>
+            <td colSpan={8} className="border-b border-border bg-muted/40 px-2.5 py-2 text-caption text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                <span>
+                  {t(($) => $.members.table.priority_score)} {statNumber((stat) => stat.priority_score)}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {t(($) => $.members.table.priority_score_completed)}{" "}
+                  {statNumber((stat) => stat.priority_score_completed)}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {t(($) => $.members.table.comments)} {statNumber((stat) => stat.comments)}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {t(($) => $.members.table.repositories)}{" "}
+                  {!codeAvailable ? t(($) => $.unavailable) : row.code ? row.code.repositories.toLocaleString(locale) : "—"}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span title={t(($) => $.members.line_delta_note)}>
+                  {t(($) => $.members.line_delta)}{" "}
+                  {!codeAvailable ? t(($) => $.unavailable) : !row.code ? "—" : (
+                    <>
+                      <span className="text-success">+{formatLineCount(row.code.additions)}</span>
+                      <span className="text-muted-foreground"> / </span>
+                      <span className="text-destructive">−{formatLineCount(row.code.deletions)}</span>
+                      <span className="ml-1 text-muted-foreground">
+                        {t(($) => $.members.line_delta_note)}
+                      </span>
+                    </>
+                  )}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span title={row.models.join(", ")}>
+                  {t(($) => $.members.table.models)}{" "}
+                  {!modelsAvailable ? t(($) => $.unavailable) : row.models.length === 0 ? "—" : (
+                    <>
+                      {row.models.slice(0, 3).join("、")}
+                      {row.models.length > 3
+                        ? ` ${t(($) => $.members.models_more, { n: row.models.length - 3 })}`
+                        : ""}
+                    </>
+                  )}
+                </span>
+              </div>
+            </td>
+          </tr>
+        ) : null}
+      </Fragment>
+    );
+  };
+
   return (
     <>
       <SubTitle>{t(($) => $.members.by_workspace)}</SubTitle>
@@ -1799,93 +1933,66 @@ function MembersBody({
           <p className="text-caption text-muted-foreground">{t(($) => $.members.empty)}</p>
         )
       ) : (
-        <div className="overflow-x-auto">
-          <DataTable>
-            <thead>
-              <tr>
-                <Th>{t(($) => $.members.table.member)}</Th>
-                <Th numeric>{t(($) => $.members.table.created)}</Th>
-                <Th numeric>{t(($) => $.members.table.completed)}</Th>
-                <Th numeric>{t(($) => $.members.table.done)}</Th>
-                <Th numeric>{t(($) => $.members.table.priority_score)}</Th>
-                <Th numeric>{t(($) => $.members.table.priority_score_completed)}</Th>
-                <Th numeric>{t(($) => $.members.table.completion)}</Th>
-                <Th numeric>{t(($) => $.members.table.comments)}</Th>
-                <Th numeric>{t(($) => $.members.table.runs)}</Th>
-                <Th numeric>{t(($) => $.members.table.tokens)}</Th>
-                <Th numeric>{t(($) => $.members.table.cost)}</Th>
-                <Th numeric>{t(($) => $.members.table.commits)}</Th>
-                <Th numeric>{t(($) => $.members.table.additions)} / {t(($) => $.members.table.deletions)}</Th>
-                <Th numeric>{t(($) => $.members.table.repositories)}</Th>
-                <Th>{t(($) => $.members.table.models)}</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {rowsDetail.map((row) => {
-                const displayName = row.userId
-                  ? row.name || t(($) => $.members.nameless)
-                  : t(($) => $.members.unattributed);
-                const completion = row.stat
-                  ? percentOf(row.stat.issues_done, row.stat.issues_created)
-                  : null;
-                const runSuccess = row.stat
-                  ? percentOf(row.stat.runs_succeeded, row.stat.runs_succeeded + row.stat.runs_failed)
-                  : null;
-                const statNumber = (pick: (stat: NonNullable<typeof row.stat>) => number) =>
-                  !statsAvailable ? t(($) => $.unavailable) : row.stat ? pick(row.stat).toLocaleString(locale) : "—";
-                const codeNumber = (pick: (code: NonNullable<typeof row.code>) => number) =>
-                  !codeAvailable ? t(($) => $.unavailable) : (row.code ? pick(row.code) : 0).toLocaleString(locale);
-                return (
-                  <tr key={row.userId || "unattributed"} data-testid={`member-row-${row.userId || "unattributed"}`}>
-                    <Td>{displayName}</Td>
-                    <Td numeric>{statNumber((stat) => stat.issues_created)}</Td>
-                    <Td numeric>{statNumber((stat) => stat.issues_completed)}</Td>
-                    <Td numeric>{statNumber((stat) => stat.issues_done)}</Td>
-                    <Td numeric>{statNumber((stat) => stat.priority_score)}</Td>
-                    <Td numeric>{statNumber((stat) => stat.priority_score_completed)}</Td>
-                    <Td numeric>
-                      {!statsAvailable ? t(($) => $.unavailable) : !row.stat ? "—" : completion === null ? t(($) => $.no_rate) : `${completion}%`}
-                    </Td>
-                    <Td numeric>{statNumber((stat) => stat.comments)}</Td>
-                    <Td numeric>
-                      {!statsAvailable ? t(($) => $.unavailable) : !row.stat ? "—" : (
-                        <span>
-                          {row.stat.runs.toLocaleString(locale)}
-                          {row.stat.runs > 0 && runSuccess !== null ? (
-                            <span className="ml-1 text-muted-foreground">
-                              {t(($) => $.members.success_short, { pct: runSuccess })}
-                            </span>
-                          ) : null}
-                        </span>
-                      )}
-                    </Td>
-                    <Td numeric>{!modelsAvailable ? t(($) => $.unavailable) : formatTokenCount(row.tokens)}</Td>
-                    <Td numeric>{!modelsAvailable ? t(($) => $.unavailable) : formatUsdGrouped(row.cost)}</Td>
-                    <Td numeric>{codeNumber((code) => code.commits)}</Td>
-                    <Td numeric>
-                      {!codeAvailable ? t(($) => $.unavailable) : (
-                        <span>
-                          <span className="text-success">+{(row.code?.additions ?? 0).toLocaleString(locale)}</span>
-                          <span className="text-muted-foreground"> / </span>
-                          <span className="text-destructive">−{(row.code?.deletions ?? 0).toLocaleString(locale)}</span>
-                        </span>
-                      )}
-                    </Td>
-                    <Td numeric>{codeNumber((code) => code.repositories)}</Td>
-                    <Td muted>
-                      {!modelsAvailable ? t(($) => $.unavailable) : row.models.length === 0 ? "—" : (
-                        <span title={row.models.join(", ")}>
-                          {row.models.slice(0, 3).join("、")}
-                          {row.models.length > 3 ? ` +${row.models.length - 3}` : ""}
-                        </span>
-                      )}
-                    </Td>
-                  </tr>
-                );
+        <>
+          <div className="mb-2 flex flex-wrap items-center gap-2 text-caption" data-testid="members-scope-label">
+            <span className="inline-flex h-5 items-center gap-1.5 rounded-sm bg-info/10 px-2 font-medium text-info">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-info" />
+              {t(($) => $.members.only_active)}
+            </span>
+            <span className="text-muted-foreground">
+              {t(($) => $.members.active_summary, {
+                workspace: selectedRow ? selectedRow.name || selectedRow.slug : "—",
+                active: activeRows.length.toLocaleString(locale),
+                total: rowsDetail.length.toLocaleString(locale),
               })}
-            </tbody>
-          </DataTable>
-        </div>
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <DataTable testId="member-detail-table">
+              <thead>
+                <tr>
+                  <Th>{t(($) => $.members.table.member)}</Th>
+                  <Th numeric>{t(($) => $.members.table.created_done)}</Th>
+                  <Th numeric>{t(($) => $.members.table.completion_short)}</Th>
+                  <Th numeric>{t(($) => $.members.table.runs_short)}</Th>
+                  <Th numeric>{t(($) => $.members.table.tokens)}</Th>
+                  <Th numeric>{t(($) => $.members.table.cost)}</Th>
+                  <Th numeric>{t(($) => $.members.table.commits)}</Th>
+                  <Th><span className="sr-only">{t(($) => $.members.table.expand)}</span></Th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeRows.map((row) => renderMemberRow(row))}
+                {foldedRows.length > 0 ? (
+                  <tr data-testid="member-rest-row">
+                    <td colSpan={8} className="border-b border-border px-2.5 py-2">
+                      <button
+                        type="button"
+                        aria-expanded={showFolded}
+                        aria-controls="member-rest-rows"
+                        data-testid="member-rest-toggle"
+                        onClick={() => setShowFolded((current) => !current)}
+                        className="flex w-full items-center justify-between gap-3 text-left text-caption text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                      >
+                        <span>{t(($) => $.members.folded_rest, { n: foldedRows.length.toLocaleString(locale) })}</span>
+                        <span className="shrink-0 font-medium text-info">
+                          {showFolded
+                            ? t(($) => $.members.collapse)
+                            : t(($) => $.members.expand_all, { n: foldedRows.length.toLocaleString(locale) })}
+                        </span>
+                      </button>
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+              {showFolded && foldedRows.length > 0 ? (
+                <tbody id="member-rest-rows">
+                  {foldedRows.map((row) => renderMemberRow(row))}
+                </tbody>
+              ) : null}
+            </DataTable>
+          </div>
+        </>
       )}
       <p className="mt-2.5 text-caption text-muted-foreground">{t(($) => $.members.note)}</p>
     </>
