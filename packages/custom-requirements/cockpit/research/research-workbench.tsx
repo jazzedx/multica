@@ -914,6 +914,7 @@ export function ResearchWorkbench({
     return extractionBatches[key] ?? latestExtractionBatchFromStore(reviewStore, key);
   };
   const goToExtractionReview = (batch: ExtractionBatchSummary) => {
+    setActiveExtractionBatch(batch);
     setZone("knowledge");
     setKnowledgeView("review");
     setActiveDomain("all");
@@ -2606,7 +2607,6 @@ export function ResearchWorkbench({
       if (current && current.materialId === extractParam) return current;
       return latestExtractionBatchFromStore(reviewStore, extractParam);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [knowledgeViewParam, extractParam, reviewStore]);
   useEffect(() => {
     if ((REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqViewParam)) {
