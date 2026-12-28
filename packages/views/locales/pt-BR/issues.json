@@ -2757,7 +2757,23 @@
     "add_blocker_hint": "Esta tarefa começa depois que ela terminar",
     "add_blocking_hint": "Ela começa depois que esta tarefa terminar",
     "mark_duplicate_hint": "Cancela esta tarefa",
-    "blocking_picker_hint": "Selecione uma tarefa que não pode começar até que esta termine."
+    "blocking_picker_hint": "Selecione uma tarefa que não pode começar até que esta termine.",
+    "add_related": "Adicionar tarefa relacionada",
+    "add_related_hint": "Vincular uma tarefa existente",
+    "related_tasks": "Tarefas relacionadas",
+    "related_reason": "Motivo: {{reason}}",
+    "related_source_suggestion": "Origem: adicionada pelas sugestões ao criar",
+    "related_source_manual": "Origem: adicionada manualmente",
+    "remove_related": "Remover relação com {{identifier}}",
+    "add_related_picker_title": "Adicionar tarefa relacionada",
+    "add_related_picker_description": "Escolha uma tarefa para relacionar a esta.",
+    "related_type_label": "Tipo de relação",
+    "related_types": {
+      "duplicate": "Possível duplicata",
+      "related": "Tarefa relacionada",
+      "parent": "Pai/filha",
+      "dependency": "Pré-requisito"
+    }
   },
   "waiting": {
     "remove": "Remover {{identifier}}",

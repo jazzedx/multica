@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CircleEqual, Flag, Milestone, Plus, X } from "@multica/ui/icons";
+import { CircleEqual, Flag, Milestone, Plus, Sparkles, X } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -16,13 +16,14 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@multica/ui/compo
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { useUpdateIssueBlockers, useUpdateIssueBlocking } from "@multica/core/issues/blockers";
-import { issueDuplicatesOptions } from "@multica/core/issues/queries";
+import { issueDuplicatesOptions, issueRelationsOptions } from "@multica/core/issues/queries";
+import { useDeleteIssueRelation } from "@multica/core/issues/relations";
 import { workflowAllowsStatus } from "@multica/core/issue-workflows";
 import { useModalStore } from "@multica/core/modals";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
-import type { Issue, IssueBlocker, UpdateIssueRequest } from "@multica/core/types";
+import type { Issue, IssueBlocker, IssueRelation, UpdateIssueRequest } from "@multica/core/types";
 import { AppLink } from "../../navigation";
 import { useT } from "../../i18n";
 import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "./issue-sidebar-section";
@@ -155,6 +156,8 @@ export function IssueRelationTypeItems({ issue }: { issue: Issue }) {
       () => openModal("issue-add-blocker", { issueId: issue.id }))}
     {item(<Flag className="mt-0.5 text-warning" />, t(($) => $.actions.add_blocking), t(($) => $.relations.add_blocking_hint),
       () => openModal("issue-add-blocking", { issueId: issue.id }))}
+    {item(<Sparkles className="mt-0.5 text-info" />, t(($) => $.relations.add_related), t(($) => $.relations.add_related_hint),
+      () => openModal("issue-add-relation", { issueId: issue.id }))}
     {/* Marking a duplicate cancels the issue. (MUL-7420) */}
     {workflowAllowsStatus(workflow, "cancelled") && <>
       <DropdownMenuSeparator />
@@ -184,14 +187,16 @@ export function IssueRelationsSection({ issue, siblings, onUpdate }: {
   const blockedByMutation = useUpdateIssueBlockers(wsId, issue.id);
   const blockingMutation = useUpdateIssueBlocking(wsId, issue.id);
   const { data } = useQuery(issueDuplicatesOptions(wsId, issue.id));
+  const { data: relationData } = useQuery(issueRelationsOptions(wsId, issue.id));
+  const deleteRelation = useDeleteIssueRelation(wsId, issue.id);
   const { categoryOf, colorOf, iconOf, isParked } = useIssueStatuses(wsId);
   const statusLabel = useStatusLabel(wsId);
   if (issue.blocked_by === undefined) return null;
-  const relations = issueRelations(issue, data?.duplicates);
+  const relations = issueRelations(issue, data?.duplicates, relationData ?? []);
   if (relations.empty) return null;
-  const { blockedBy, blocking, duplicates, restricted, finished, total } = relations;
-  const pending = blockedByMutation.isPending || blockingMutation.isPending;
-  const error = blockedByMutation.error ?? blockingMutation.error;
+  const { blockedBy, blocking, duplicates, related, restricted, finished, total } = relations;
+  const pending = blockedByMutation.isPending || blockingMutation.isPending || deleteRelation.isPending;
+  const error = blockedByMutation.error ?? blockingMutation.error ?? deleteRelation.error;
   const statusIcon = (status: string) =>
     <StatusIcon status={status} category={categoryOf(status)} color={colorOf(status)} icon={iconOf(status)} className="size-3.5 shrink-0" />;
   const action = (relation: IssueBlocker, remove: () => void) => relation.via === "stage"
@@ -200,7 +205,7 @@ export function IssueRelationsSection({ issue, siblings, onUpdate }: {
       onClick={remove} className={ROW_ACTION_CLASS}><X /></Button>;
   return <div>
     <IssueSidebarSectionHeader title={t(($) => $.relations.title)} open={open} onOpenChange={setOpen}
-      count={blockedBy.length + restricted + blocking.length + duplicates.length}
+      count={blockedBy.length + restricted + blocking.length + duplicates.length + related.length}
       actions={<DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={t(($) => $.relations.add)} />}><Plus /></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-64"><IssueRelationTypeItems issue={issue} /></DropdownMenuContent>
@@ -225,6 +230,11 @@ export function IssueRelationsSection({ issue, siblings, onUpdate }: {
       {duplicates.length > 0 && <>
         <RelationGroup icon={<CircleEqual className="size-3.5" />} label={t(($) => $.duplicates.section_title)} />
         {duplicates.map((duplicate) => <RelationRow key={duplicate.id} issue={duplicate} icon={statusIcon(duplicate.status)} />)}
+      </>}
+      {related.length > 0 && <>
+        <RelationGroup icon={<Sparkles className="size-3.5" />} label={t(($) => $.relations.related_tasks)} />
+        {related.map((relation) => <RelatedTaskRow key={relation.id} relation={relation} icon={statusIcon(relation.target.status)}
+          onRemove={() => deleteRelation.mutate(relation.id)} pending={pending} />)}
       </>}
       {error && <p role="alert" className="px-2 py-1 text-caption text-destructive">{error.message}</p>}
     </div></IssueSidebarCollapsible>
@@ -273,5 +283,49 @@ function RelationRow({ issue, icon, action }: {
       <span className="truncate group-hover/relation:text-foreground">{issue.title}</span>
     </AppLink>
     {action}
+  </div>;
+}
+
+
+/** One stored "related task" row: type badge, title link, reason, source and remove (VTX-447). */
+function RelatedTaskRow({ relation, icon, onRemove, pending }: {
+  relation: IssueRelation;
+  icon: React.ReactNode;
+  onRemove: () => void;
+  pending: boolean;
+}) {
+  const { t } = useT("issues");
+  const paths = useWorkspacePaths();
+  const typeLabel = (() => {
+    switch (relation.relation_type) {
+      case "duplicate":
+        return t(($) => $.relations.related_types.duplicate);
+      case "parent":
+        return t(($) => $.relations.related_types.parent);
+      case "dependency":
+        return t(($) => $.relations.related_types.dependency);
+      default:
+        return t(($) => $.relations.related_types.related);
+    }
+  })();
+  const sourceLabel = relation.source === "suggestion"
+    ? t(($) => $.relations.related_source_suggestion)
+    : t(($) => $.relations.related_source_manual);
+  return <div className="group/relation flex min-w-0 items-start gap-1 rounded-md px-2 transition-colors hover:bg-accent/50">
+    <AppLink href={paths.issueDetail(issueRouteRef(relation.target))} title={relation.target.title}
+      className="flex min-w-0 flex-1 items-start gap-1.5 py-1.5 text-label">
+      {icon}
+      <span className="shrink-0 text-muted-foreground">{relation.target.identifier}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate group-hover/relation:text-foreground">{relation.target.title}</span>
+        <span className="block truncate text-caption text-muted-foreground">
+          {typeLabel}
+          {relation.reason ? ` · ${t(($) => $.relations.related_reason, { reason: relation.reason })}` : ""}
+          {` · ${sourceLabel}`}
+        </span>
+      </span>
+    </AppLink>
+    <Button variant="ghost" size="icon-xs" disabled={pending} aria-label={t(($) => $.relations.remove_related, { identifier: relation.target.identifier })}
+      onClick={onRemove} className={ROW_ACTION_CLASS}><X /></Button>
   </div>;
 }

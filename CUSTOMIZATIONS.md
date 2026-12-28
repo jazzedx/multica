@@ -1880,3 +1880,22 @@ and `POST /api/workbench/knowledge-drafts` are unchanged.
 | `packages/custom-requirements/cockpit/docs/{docs-chat-shell.tsx,scenario-model.ts,scenario-switcher.tsx,copy.ts}` | view state machine, promoted shell header, scenario-aware placeholder/hint, aligned starter/empty/sidebar/replay copy | Low. Own custom package. |
 
 Known difference (not implemented this round): the prototype note 「智能体决定可用场景与产物形态」 has no backend capability matrix (`/api/workbench/assistant/config` only exposes agents and per-kind bindings), so all five scenarios remain selectable for every agent; no misleading footnote is shown in the scenario menu.
+
+## 新建任务时提示「可能关联任务」（VTX-447）
+
+新建任务（手动弹窗、CLI、公共 MCP）时按标题、描述、附件异步检索可能关联的已有任务，最多展示 3 条并给出可解释的关联原因；支持查看、追加评论、建立关联或忽略继续创建。关联关系持久化在 `issue_relation_link`，详情页「关联任务」分组展示并可取消。不新增三方件；语义判断复用服务端已有的一次性模型调用层 `server/pkg/llm`（`MULTICA_LLM_*`），未配置或失败时降级为关键词相似度。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/migrations/20261228014203_issue_relation.{up,down}.sql`、`20261228014204_issue_relation_unique_idx.*`、`20261228014205_issue_relation_target_idx.*` | 新表 `issue_relation_link` 及两个 CONCURRENTLY 索引（无外键，删除由应用层清理） | Low. 新增表。 |
+| `server/pkg/db/queries/issue_relation.sql`（`issue_relation_link` 表）、`issue.sql`、`workspace_delete.sql`、生成代码 | 关系 CRUD、候选召回查询；删除任务/工作区时清理关联行 | Low. 新增查询 + 清理 CTE。 |
+| `server/internal/handler/issue_relation.go` | 新增 `ListIssueRelations` / `CreateIssueRelation` / `DeleteIssueRelation` / `SuggestIssueRelations`，含 LLM 提示、输出校验与关键词降级 | Medium. 新文件，按既有权限与可见性过滤。 |
+| `server/internal/handler/issue.go`、`server/internal/service/issue.go` | `CreateIssueRequest.Relations` 与事务内写入关系（parent/dependency 同步结构边） | Low. 可选字段，旧请求行为不变。 |
+| `server/cmd/server/router.go` | 注册 `/api/issues/{id}/relations`、`DELETE .../relations/{relationId}`、`POST /api/workspaces/{id}/issue-relation-suggestions` | Low. 路由登记。 |
+| `server/cmd/multica/cmd_issue.go` | `issue create` 创建前打印建议（不阻断）；新增 `--link`、`--relation-type`、`--no-relation-suggestions` | Low. 新增参数。 |
+| `server/internal/publicmcp/tools.go`、`handlers.go` | `create_issue` 增加 `link_issue`、`relation_type` 与响应 `relation_suggestions` | Low. 可选参数与附加字段。 |
+| `packages/core/{api/client.ts,api/schemas.ts,issues/relations.ts,issues/queries.ts,types/*.ts,modals/store.ts,package.json}` | 关系接口、schema、类型、查询/变更 hook、modal 类型与导出路径 | Low. 新增接口与类型。 |
+| `packages/views/issues/components/{use-issue-relation-suggestions.ts,issue-relation-suggestion-panel.tsx,create-issue-relation-suggestions.tsx}` | 建议检索 hook、方案 A 内联面板（高相似提示条 + ≤3 条列表） | Low. 新组件，无结果不渲染。 |
+| `packages/views/modals/{create-issue.tsx,issue-picker-modal.tsx,add-issue-relation.tsx,registry.tsx}` | 手动新建弹窗接入建议面板与随创建提交关系；手动添加关联弹窗 | Medium. 既有新建弹窗与选择器加可选插槽，行为向后兼容。 |
+| `packages/views/issues/components/issue-blockers.tsx`、`utils/relations.ts` | 详情页「关联任务」分组：类型、原因、来源与取消关联 | Low. 新增分组，原有分组不变。 |
+| `packages/views/locales/*/{issues,modals}.json` | 9 个语言包新增建议面板与关联任务文案 | Low. Copy only. |

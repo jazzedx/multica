@@ -12,6 +12,7 @@ import { SetParentIssueModal } from "./set-parent-issue";
 import { MarkDuplicateIssueModal } from "./mark-duplicate-issue";
 import { AddChildIssueModal } from "./add-child-issue";
 import { AddBlockerIssueModal } from "./add-blocker-issue";
+import { AddIssueRelationModal } from "./add-issue-relation";
 import { AddProjectIssueModal } from "./add-project-issue";
 import { RenameIssueModal } from "./rename-issue";
 import { RenameProjectModal } from "./rename-project";
@@ -207,6 +208,17 @@ export function ModalRegistry() {
             onOpenChangeComplete={handleOpenChangeComplete}
             data={currentData}
             direction={currentModal === "issue-add-blocking" ? "blocking" : "blocked_by"}
+          />
+        );
+        break;
+      case "issue-add-relation":
+        activeModal = (
+          <AddIssueRelationModal
+            key={sessionKey}
+            open={isOpen}
+            onClose={close}
+            onOpenChangeComplete={handleOpenChangeComplete}
+            data={currentData}
           />
         );
         break;

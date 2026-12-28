@@ -53,6 +53,7 @@
     "./issues/canonical-id": "./issues/canonical-id.ts",
     "./issues/queries": "./issues/queries.ts",
     "./issues/blockers": "./issues/blockers.ts",
+    "./issues/relations": "./issues/relations.ts",
     "./issues/wakeups": "./issues/wakeups.ts",
     "./issues/delivery": "./issues/delivery.ts",
     "./issues/environments": "./issues/environments.ts",

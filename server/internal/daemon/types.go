@@ -119,16 +119,18 @@ type Task struct {
 	// order. Rendered into the brief's status-command line; empty (including on
 	// old servers that never send the field) keeps the brief byte-identical to
 	// the built-in-only form. IssueStatusesOmitted is the cap overflow count.
-	IssueStatuses        []IssueStatusData    `json:"issue_statuses,omitempty"`
-	IssueStatusesOmitted int                  `json:"issue_statuses_omitted,omitempty"`
-	ParkedStatusKeys     *[]string            `json:"parked_status_keys,omitempty"`
-	ProjectWorkflow      *ProjectWorkflowData `json:"project_workflow,omitempty"`
-	ThreadName           string               `json:"thread_name,omitempty"` // semantic title for provider-native session/thread history
-	Agent                *AgentData           `json:"agent,omitempty"`
-	ModelOverride        string               `json:"model_override,omitempty"`     // claim-time snapshot of the agent's persistent OpenClaw model override
-	ConnectedApps        []ConnectedAppData   `json:"connected_apps,omitempty"`     // per-run app capabilities mounted through runtime MCP overlays
-	AppsGatewayToken     string               `json:"apps_gateway_token,omitempty"` // task-scoped run token minted for daemon-managed CLI app auth sidecars
-	Repos                []RepoData           `json:"repos,omitempty"`
+	IssueStatuses                 []IssueStatusData      `json:"issue_statuses,omitempty"`
+	IssueStatusesOmitted          int                    `json:"issue_statuses_omitted,omitempty"`
+	ParkedStatusKeys              *[]string              `json:"parked_status_keys,omitempty"`
+	ProjectWorkflow               *ProjectWorkflowData   `json:"project_workflow,omitempty"`
+	ThreadName                    string                 `json:"thread_name,omitempty"` // semantic title for provider-native session/thread history
+	QuickCreateLinkIssueID        string                 `json:"quick_create_link_issue_id,omitempty"` // existing issue the quick-create modal linked the new issue to
+	QuickCreateRelationType       string                 `json:"quick_create_relation_type,omitempty"` // duplicate|related|parent|dependency for quick_create_link_issue_id
+	Agent                         *AgentData             `json:"agent,omitempty"`
+	ModelOverride                 string                 `json:"model_override,omitempty"`     // claim-time snapshot of the agent's persistent OpenClaw model override
+	ConnectedApps                 []ConnectedAppData     `json:"connected_apps,omitempty"`     // per-run app capabilities mounted through runtime MCP overlays
+	AppsGatewayToken              string                 `json:"apps_gateway_token,omitempty"` // task-scoped run token minted for daemon-managed CLI app auth sidecars
+	Repos                         []RepoData             `json:"repos,omitempty"`
 	// ReviewSHA is the commit this run is pinned to: the head of the pull
 	// request under review, empty when the issue has no linked PR. The server
 	// has always resolved it for the reviewer-loop dedup (TEN-356) but never

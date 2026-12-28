@@ -49,6 +49,8 @@ func TestQuickCreateFailure_InboxKeepsOriginalRequestFields(t *testing.T) {
 		projectID,
 		parentID,
 		[]pgtype.UUID{attachmentID},
+		pgtype.UUID{},
+		"",
 	)
 	if err != nil {
 		t.Fatalf("EnqueueQuickCreateTask: %v", err)

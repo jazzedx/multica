@@ -2663,7 +2663,23 @@
     "add_blocker_hint": "이 작업은 그 작업이 끝난 뒤 시작됩니다",
     "add_blocking_hint": "그 작업은 이 작업이 끝난 뒤 시작됩니다",
     "mark_duplicate_hint": "이 작업이 취소됩니다",
-    "blocking_picker_hint": "이 작업이 끝나야 시작할 수 있는 작업을 선택하세요."
+    "blocking_picker_hint": "이 작업이 끝나야 시작할 수 있는 작업을 선택하세요.",
+    "add_related": "관련 작업 추가",
+    "add_related_hint": "기존 작업 연결",
+    "related_tasks": "관련 작업",
+    "related_reason": "이유: {{reason}}",
+    "related_source_suggestion": "출처: 작업 생성 시 제안으로 추가",
+    "related_source_manual": "출처: 수동으로 추가",
+    "remove_related": "{{identifier}} 연결 해제",
+    "add_related_picker_title": "관련 작업 추가",
+    "add_related_picker_description": "이 작업에 연결할 작업을 선택하세요.",
+    "related_type_label": "관련 유형",
+    "related_types": {
+      "duplicate": "중복 가능성",
+      "related": "관련 작업",
+      "parent": "상위/하위",
+      "dependency": "선행 조건"
+    }
   },
   "waiting": {
     "remove": "{{identifier}} 제거",

@@ -324,6 +324,8 @@ func TestRunIssueCreateKeepsInlineAttachmentInPlace(t *testing.T) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/upload-file":
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": "att-1", "filename": "a.png", "content_type": "image/png"})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/issue-relation-suggestions"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/issues":
 			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
 				t.Fatalf("decode issue: %v", err)

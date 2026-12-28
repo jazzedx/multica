@@ -1921,6 +1921,12 @@ type QuickCreateContext struct {
 	// link back to. Set when the feedback handover modal opens the agent
 	// quick-create flow; the issue transaction links the feedback atomically.
 	FeedbackID string `json:"feedback_id,omitempty"`
+	// LinkIssueID / RelationType is the existing issue the requester chose to
+	// link the new issue to from the quick-create relation suggestions
+	// (VTX-447). The claim hands it to the daemon, which passes
+	// `--link <uuid> --relation-type <type>` on its single create call.
+	LinkIssueID  string `json:"link_issue_id,omitempty"`
+	RelationType string `json:"relation_type,omitempty"`
 	// Set in the issue transaction. The task remains issue-less until it
 	// finishes, so it cannot accidentally run normal issue completion hooks.
 	CreatedIssueID   string `json:"created_issue_id,omitempty"`
@@ -1949,15 +1955,15 @@ const QuickCreateContextType = "quick_create"
 // parentIssueID is optional (zero-valued pgtype.UUID when the user didn't
 // open the modal from "Add sub issue"). The handler is responsible for
 // validating it belongs to the same workspace before passing it in.
-func (s *TaskService) EnqueueQuickCreateTask(ctx context.Context, workspaceID, requesterID pgtype.UUID, agentID, squadID pgtype.UUID, prompt, priority, dueDate string, projectID, parentIssueID pgtype.UUID, attachmentIDs []pgtype.UUID) (db.AgentTaskQueue, error) {
-	return s.enqueueQuickCreateTask(ctx, workspaceID, requesterID, agentID, squadID, prompt, priority, dueDate, projectID, parentIssueID, pgtype.UUID{}, attachmentIDs, nil)
+func (s *TaskService) EnqueueQuickCreateTask(ctx context.Context, workspaceID, requesterID pgtype.UUID, agentID, squadID pgtype.UUID, prompt, priority, dueDate string, projectID, parentIssueID pgtype.UUID, attachmentIDs []pgtype.UUID, linkIssueID pgtype.UUID, relationType string) (db.AgentTaskQueue, error) {
+	return s.enqueueQuickCreateTask(ctx, workspaceID, requesterID, agentID, squadID, prompt, priority, dueDate, projectID, parentIssueID, pgtype.UUID{}, attachmentIDs, linkIssueID, relationType, nil)
 }
 
-func (s *TaskService) EnqueueQuickCreateTaskWithSourceContext(ctx context.Context, workspaceID, requesterID pgtype.UUID, agentID, squadID pgtype.UUID, prompt, priority, dueDate string, projectID, parentIssueID pgtype.UUID, attachmentIDs []pgtype.UUID, capture SourceContextCapture) (db.AgentTaskQueue, error) {
-	return s.enqueueQuickCreateTask(ctx, workspaceID, requesterID, agentID, squadID, prompt, priority, dueDate, projectID, parentIssueID, pgtype.UUID{}, attachmentIDs, &capture)
+func (s *TaskService) EnqueueQuickCreateTaskWithSourceContext(ctx context.Context, workspaceID, requesterID pgtype.UUID, agentID, squadID pgtype.UUID, prompt, priority, dueDate string, projectID, parentIssueID pgtype.UUID, attachmentIDs []pgtype.UUID, linkIssueID pgtype.UUID, relationType string, capture SourceContextCapture) (db.AgentTaskQueue, error) {
+	return s.enqueueQuickCreateTask(ctx, workspaceID, requesterID, agentID, squadID, prompt, priority, dueDate, projectID, parentIssueID, pgtype.UUID{}, attachmentIDs, linkIssueID, relationType, &capture)
 }
 
-func (s *TaskService) enqueueQuickCreateTask(ctx context.Context, workspaceID, requesterID pgtype.UUID, agentID, squadID pgtype.UUID, prompt, priority, dueDate string, projectID, parentIssueID, feedbackID pgtype.UUID, attachmentIDs []pgtype.UUID, capture *SourceContextCapture) (db.AgentTaskQueue, error) {
+func (s *TaskService) enqueueQuickCreateTask(ctx context.Context, workspaceID, requesterID pgtype.UUID, agentID, squadID pgtype.UUID, prompt, priority, dueDate string, projectID, parentIssueID, feedbackID pgtype.UUID, attachmentIDs []pgtype.UUID, linkIssueID pgtype.UUID, relationType string, capture *SourceContextCapture) (db.AgentTaskQueue, error) {
 	agent, err := s.Queries.GetAgent(ctx, agentID)
 	if err != nil {
 		return db.AgentTaskQueue{}, fmt.Errorf("load agent: %w", err)
@@ -1988,6 +1994,10 @@ func (s *TaskService) enqueueQuickCreateTask(ctx context.Context, workspaceID, r
 	}
 	if feedbackID.Valid {
 		payload.FeedbackID = util.UUIDToString(feedbackID)
+	}
+	if linkIssueID.Valid {
+		payload.LinkIssueID = util.UUIDToString(linkIssueID)
+		payload.RelationType = relationType
 	}
 	if capture != nil {
 		payload.SourceContextID = util.UUIDToString(capture.ID)

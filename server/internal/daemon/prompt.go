@@ -620,6 +620,17 @@ func buildQuickCreatePrompt(task Task) string {
 			fmt.Fprintf(&b, "- **parent**: required for this run. Pass `--parent %q` so the new issue is filed as a sub-issue of the parent the user picked in the quick-create modal. Do not infer a different parent from the prompt text — the modal entry point is authoritative.\n", task.ParentIssueID)
 		}
 	}
+	// link — the requester accepted a "possibly related task" suggestion in
+	// the quick-create modal and chose "建立关联" (VTX-447). The target UUID is
+	// authoritative; the relation is written atomically with the create, the
+	// same way the MCP `create_issue` `link_issue` argument does.
+	if task.QuickCreateLinkIssueID != "" {
+		relationType := task.QuickCreateRelationType
+		if relationType == "" {
+			relationType = "related"
+		}
+		fmt.Fprintf(&b, "- **link**: required for this run. Pass `--link %q --relation-type %s` so the new issue is linked to the existing task the requester chose as %s in the quick-create modal. Do not infer a different link target from the prompt text — the modal selection is authoritative.\n", task.QuickCreateLinkIssueID, relationType, relationType)
+	}
 	b.WriteString("- **status**: omit (defaults to `todo`).\n")
 	b.WriteString("- **attachments**: `--attachment` takes LOCAL file paths, never URLs. Image URLs in the user input are already markdown — keep them inline. Files you produced: see `## Output`.\n\n")
 

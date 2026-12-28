@@ -266,6 +266,8 @@ func init() {
 						"assignee_id":     strProp("Assignee UUID: user_id from list_members for members, or id from list_agents_and_squads for agents and squads."),
 						"start_date":      strProp("Optional start date in YYYY-MM-DD format."),
 						"due_date":        strProp("Optional due date in YYYY-MM-DD format."),
+						"link_issue":      strProp("Optional related issue identifier or UUID to link the new issue to."),
+						"relation_type":   strProp("Relation type for link_issue: duplicate, related, parent, or dependency (default related)."),
 					},
 					"required": []string{"title"},
 				},

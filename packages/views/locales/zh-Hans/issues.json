@@ -2663,7 +2663,23 @@
     "add_blocker_hint": "它们结束后，本任务才开工",
     "add_blocking_hint": "本任务结束后，它们才开工",
     "mark_duplicate_hint": "本任务会被取消",
-    "blocking_picker_hint": "选择一个要等本任务结束才能开工的任务。"
+    "blocking_picker_hint": "选择一个要等本任务结束才能开工的任务。",
+    "add_related": "添加关联任务",
+    "add_related_hint": "关联一个已有任务",
+    "related_tasks": "关联任务",
+    "related_reason": "关联原因：{{reason}}",
+    "related_source_suggestion": "来源：新建任务时由智能提示建立",
+    "related_source_manual": "来源：用户手动添加",
+    "remove_related": "取消与 {{identifier}} 的关联",
+    "add_related_picker_title": "添加关联任务",
+    "add_related_picker_description": "选择一个要与此任务关联的任务。",
+    "related_type_label": "关联类型",
+    "related_types": {
+      "duplicate": "可能重复",
+      "related": "相关任务",
+      "parent": "父子任务",
+      "dependency": "前置依赖"
+    }
   },
   "waiting": {
     "remove": "移除 {{identifier}}",

@@ -233,6 +233,8 @@ func TestEnqueueQuickCreateTaskWithSourceContextIsAtomic(t *testing.T) {
 		pgtype.UUID{},
 		pgtype.UUID{},
 		nil,
+		pgtype.UUID{},
+		"",
 		successCapture,
 	)
 	if err != nil {
@@ -265,6 +267,8 @@ func TestEnqueueQuickCreateTaskWithSourceContextIsAtomic(t *testing.T) {
 		pgtype.UUID{},
 		pgtype.UUID{},
 		nil,
+		pgtype.UUID{},
+		"",
 		rollbackCapture,
 	)
 	if err == nil {

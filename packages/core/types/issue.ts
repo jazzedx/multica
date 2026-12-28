@@ -188,6 +188,46 @@ export interface IssueBlocker extends IssueDuplicateOf {
  closed: boolean;
 }
 
+/** Relation types shown on the detail page (VTX-447). `weak` is suggestion-only. */
+export type IssueRelationType = "duplicate" | "related" | "parent" | "dependency" | "weak";
+
+export interface IssueRelationTarget {
+  id: string;
+  identifier: string;
+  title: string;
+  status: IssueStatus;
+  status_category?: IssueStatusCategory;
+}
+
+/** One stored relation on an issue (GET /api/issues/:id/relations). */
+export interface IssueRelation {
+  id: string;
+  issue_id: string;
+  target: IssueRelationTarget;
+  relation_type: Exclude<IssueRelationType, "weak">;
+  reason: string;
+  source: "suggestion" | "manual";
+  created_by_type: string;
+  created_by_id: string;
+  created_at: string;
+}
+
+export interface IssueRelationSuggestion {
+  issue: {
+    id: string;
+    identifier: string;
+    title: string;
+    status: IssueStatus;
+    status_category?: IssueStatusCategory;
+    project?: { id: string; name: string };
+    assignee?: { type: string; id: string; name: string };
+    updated_at: string;
+  };
+  relation_type: IssueRelationType;
+  reason: string;
+  high_similarity: boolean;
+}
+
 export type AutopilotTriggerSource = "schedule" | "manual" | "webhook" | "api" | (string & {});
 
 /** Lightweight detail-only origin metadata for issues created by an autopilot. */

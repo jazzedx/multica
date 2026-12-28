@@ -144,6 +144,8 @@ func TestIssueAttachmentLiteralArgv(t *testing.T) {
 							})
 						case r.Method == http.MethodGet && r.URL.Path == issuePath:
 							_ = json.NewEncoder(w).Encode(map[string]any{"id": issueID, "identifier": "TEST-1", "description": "existing body", "revision": 1})
+						case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/issue-relation-suggestions"):
+							_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
 						case (r.Method == http.MethodPost && (r.URL.Path == "/api/issues" || r.URL.Path == issuePath+"/comments")) ||
 							(r.Method == http.MethodPut && r.URL.Path == issuePath):
 							mutations++
