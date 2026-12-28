@@ -1890,6 +1890,12 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// WeLink binding OAuth callback (VTX-410 B): the signed state identifies
 	// the member, so the redirect does not need a session.
 	r.Get("/api/welink/bind/callback", h.WelinkBindCallback)
+	// WeLink login-free entry page and bind endpoint (scan without the WeLink
+	// SSO login wall): the QR encodes this entry page, the client webview
+	// captures HWH5.getAuthCode and posts it back with the signed state.
+	r.Get("/api/welink/entry", h.WelinkEntryPage)
+	r.Get("/api/welink/entry.js", h.WelinkEntryScript)
+	r.Post("/api/welink/bind/lightapp", h.BindWelinkLightapp)
 	relayAuthLimit := authRateLimiter(envPositiveInt("RATE_LIMIT_RELAY_AUTH", 120), time.Minute)
 	r.With(relayAuthLimit).Post("/api/relay/enroll", h.EnrollWorkspaceRelay)
 	r.With(relayAuthLimit).Get("/api/relay/connect", h.RelaySocket)
