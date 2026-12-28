@@ -1341,7 +1341,13 @@
       "edit": "注釈 {{number}} を編集",
       "note_placeholder": "コメントを追加…"
     },
-    "agent_placeholder": "エージェントに返信..."
+    "agent_placeholder": "エージェントに返信...",
+    "mode_thread": "エージェントに返信",
+    "mode_new": "新しい会話",
+    "target_thread": "{{name}} の会話に返信中",
+    "target_new": "このタスクで新しい会話を開始します",
+    "new_thread_placeholder": "新しい会話を始める...",
+    "mode_label": "返信モード"
   },
   "agent_activity": {
     "hover_header_other": "作業中のエージェント {{count}} 件",

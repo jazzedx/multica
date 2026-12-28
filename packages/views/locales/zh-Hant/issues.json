@@ -1341,7 +1341,13 @@
       "edit": "編輯批註 {{number}}",
       "note_placeholder": "新增意見..."
     },
-    "agent_placeholder": "回覆智慧體..."
+    "agent_placeholder": "回覆智慧體...",
+    "mode_thread": "回覆智慧體",
+    "mode_new": "新開會話",
+    "target_thread": "目前回覆：{{name}} 的對話",
+    "target_new": "將在本任務下新開一條對話",
+    "new_thread_placeholder": "新開會話，輸入要傳送的評論...",
+    "mode_label": "回覆方式"
   },
   "agent_activity": {
     "hover_header_other": "{{count}} 個 AI 代理工作中",

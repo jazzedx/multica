@@ -1350,7 +1350,13 @@
       "edit": "Editar anotación {{number}}",
       "note_placeholder": "Añadir un comentario…"
     },
-    "agent_placeholder": "Responder al agente..."
+    "agent_placeholder": "Responder al agente...",
+    "mode_thread": "Responder al agente",
+    "mode_new": "Nueva conversación",
+    "target_thread": "Respondiendo a la conversación de {{name}}",
+    "target_new": "Inicia una nueva conversación en esta tarea",
+    "new_thread_placeholder": "Inicia una nueva conversación...",
+    "mode_label": "Modo de respuesta"
   },
   "agent_activity": {
     "hover_header_one": "{{count}} agente activo",

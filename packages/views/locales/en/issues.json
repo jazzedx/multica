@@ -1371,7 +1371,13 @@
       "edit": "Edit annotation {{number}}",
       "note_placeholder": "Add a comment..."
     },
-    "agent_placeholder": "Reply to the agent..."
+    "agent_placeholder": "Reply to the agent...",
+    "mode_thread": "Reply to agent",
+    "mode_new": "New conversation",
+    "target_thread": "Replying to {{name}}'s conversation",
+    "target_new": "Starts a new conversation on this issue",
+    "new_thread_placeholder": "Start a new conversation...",
+    "mode_label": "Reply mode"
   },
   "agent_activity": {
     "hover_header_one": "{{count}} active agent",

@@ -120,6 +120,7 @@ import { IssuePropertyPills } from "./issue-property-pills";
 import { LocalDirectoryHint } from "../../projects/components/local-directory-hint";
 import { revealElement, useNewRunIds } from "./use-run-comment-motion";
 import { AgentRunComment, CommentCard } from "./comment-card";
+import { registerReplyComposerFocus, replyComposerFocusFor } from "./composer-focus";
 import { IssueQuestionHeaderChip } from "./agent-question-card";
 import { useCommentBodyFoldStore, useCommentDraftStore } from "@multica/core/issues/stores";
 import { isPendingCommentId, usePendingCommentsStore } from "@multica/core/issues/stores/pending-comments-store";
@@ -3712,6 +3713,42 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     return latest;
   }, [commentRuns, isMobile, isPeek, normalizedTimeline]);
   const dockedThreadDraftKey = dockedAgentThread ? `reply:${id}:${dockedAgentThread.rootId}` as const : undefined;
+  // The bottom dock answers both "continue the latest agent thread" and
+  // "start a new conversation on this issue"; thread is the default.
+  const [dockedComposerMode, setDockedComposerMode] = useState<"thread" | "new">("thread");
+  const [pendingDockedReplyFocus, setPendingDockedReplyFocus] = useState(false);
+  const dockedThreadRootEntry = useMemo(
+    () => (dockedAgentThread
+      ? normalizedTimeline.find((entry) => entry.id === dockedAgentThread.rootId && entry.type === "comment")
+      : undefined),
+    [dockedAgentThread, normalizedTimeline],
+  );
+  useEffect(() => {
+    setDockedComposerMode("thread");
+  }, [dockedAgentThread?.rootId]);
+  useEffect(() => {
+    if (!pendingDockedReplyFocus || dockedComposerMode !== "thread" || !dockedThreadDraftKey) return;
+    const frame = requestAnimationFrame(() => {
+      replyComposerFocusFor(dockedThreadDraftKey)?.();
+      setPendingDockedReplyFocus(false);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dockedComposerMode, dockedThreadDraftKey, pendingDockedReplyFocus]);
+  const focusDockedThreadReply = useCallback(() => {
+    if (dockedComposerMode === "thread") {
+      replyComposerFocusFor(dockedThreadDraftKey ?? "")?.();
+      return;
+    }
+    setDockedComposerMode("thread");
+    setPendingDockedReplyFocus(true);
+  }, [dockedComposerMode, dockedThreadDraftKey]);
+  // While the docked composer is on "new conversation", the thread composer
+  // is not mounted; register a fallback under the thread draft key so Reply
+  // from a comment menu (and failed-reply recovery) brings the thread back.
+  useEffect(() => {
+    if (dockedComposerMode !== "new" || !dockedThreadDraftKey) return;
+    return registerReplyComposerFocus(dockedThreadDraftKey, focusDockedThreadReply);
+  }, [dockedComposerMode, dockedThreadDraftKey, focusDockedThreadReply]);
 
   if (issueReadState.loadFailed) {
     return (
@@ -5518,6 +5555,65 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             )}
             {(desktopPage || !landingChromeHeld) && (dockedAgentThread ? (
               <div data-agent-reply-composer="" className="contents">
+                <div
+                  data-docked-composer-switch=""
+                  className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1"
+                >
+                  <div
+                    role="tablist"
+                    aria-label={t(($) => $.reply.mode_label)}
+                    className="inline-flex items-center gap-0.5 rounded-md bg-muted p-0.5"
+                  >
+                    {(["thread", "new"] as const).map((mode) => {
+                      const active = dockedComposerMode === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setDockedComposerMode(mode)}
+                          className={cn(
+                            "inline-flex items-center whitespace-nowrap rounded-sm px-2 py-0.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            active
+                              ? "bg-surface text-foreground shadow-surface"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {mode === "thread" ? t(($) => $.reply.mode_thread) : t(($) => $.reply.mode_new)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span data-docked-composer-target="" className="min-w-0 truncate text-caption text-muted-foreground">
+                    {dockedComposerMode === "thread"
+                      ? t(($) => $.reply.target_thread, {
+                        name: dockedThreadRootEntry
+                          ? getActorName(dockedThreadRootEntry.actor_type, dockedThreadRootEntry.actor_id)
+                          : "",
+                      })
+                      : t(($) => $.reply.target_new)}
+                  </span>
+                </div>
+                {dockedComposerMode === "new" ? (
+                  <CommentInput
+                    key={`bottom-new:${id}`}
+                    issueId={id}
+                    placeholder={t(($) => $.reply.new_thread_placeholder)}
+                    onSubmit={submitComment}
+                    optimistic
+                    autoFocus={!highlightCommentId}
+                    prominent
+                    focusBeam
+                    onOptimisticSend={() => {
+                      const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
+                      if (latest) scrollToTimelineBottom(latest.clientId);
+                    }}
+                    annotationComposer={descriptionAnnotations.composer}
+                    onAccepted={handleOptimisticCommentAccepted}
+                    onEditAnnotation={(annotationId) => descriptionAnnotations.editAnnotation(annotationId, true)}
+                  />
+                ) : (
                 <CommentInput
                   key={`agent-reply:${id}:${dockedAgentThread.rootId}`}
                   issueId={id}
@@ -5545,6 +5641,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                     handleOptimisticCommentAccepted(commentId);
                   }}
                 />
+                )}
               </div>
             ) : (
               <CommentInput

@@ -1341,7 +1341,13 @@
       "edit": "주석 {{number}} 편집",
       "note_placeholder": "의견 추가…"
     },
-    "agent_placeholder": "에이전트에게 답글..."
+    "agent_placeholder": "에이전트에게 답글...",
+    "mode_thread": "에이전트에게 답글",
+    "mode_new": "새 대화",
+    "target_thread": "{{name}}님의 대화에 답글 중",
+    "target_new": "이 작업에서 새 대화를 시작합니다",
+    "new_thread_placeholder": "새 대화 시작...",
+    "mode_label": "답글 모드"
   },
   "agent_activity": {
     "hover_header_other": "작업 중인 에이전트 {{count}}개",

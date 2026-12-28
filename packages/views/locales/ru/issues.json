@@ -1430,7 +1430,13 @@
       "count_few": "{{count}} аннотации",
       "count_many": "{{count}} аннотаций"
     },
-    "agent_placeholder": "Ответить агенту..."
+    "agent_placeholder": "Ответить агенту...",
+    "mode_thread": "Ответить агенту",
+    "mode_new": "Новый диалог",
+    "target_thread": "Ответ в диалоге: {{name}}",
+    "target_new": "Начать новый диалог в этой задаче",
+    "new_thread_placeholder": "Начать новый диалог...",
+    "mode_label": "Режим ответа"
   },
   "agent_activity": {
     "hover_header_one": "{{count}} агент работает",

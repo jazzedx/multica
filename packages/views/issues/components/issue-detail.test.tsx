@@ -1934,6 +1934,79 @@ describe("IssueDetail (shared)", () => {
     expect(screen.queryByTestId("reply-composer-shell")).toBeNull();
   });
 
+  it("lets the docked composer switch from the agent thread to a new conversation", async () => {
+    const taskId = "7d5b3e2d-8a0c-4f3b-8d2e-23456789abcd";
+    const task: AgentTask = {
+      id: taskId, agent_id: "agent-1", runtime_id: "runtime-1", issue_id: "issue-1",
+      status: "completed", priority: 0, created_at: "2026-01-17T00:00:00Z",
+      started_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:00Z",
+      completed_at: "2026-01-17T00:01:00Z", result: null, error: null,
+      trigger_comment_id: "comment-1", delivered_comment_ids: [],
+    };
+    const root = mockTimeline[0]!;
+    const agentReply: TimelineEntry = {
+      ...mockTimeline[1]!, id: "agent-reply", parent_id: root.id, source_task_id: taskId,
+    };
+    mockApiObj.listTimeline.mockResolvedValue([root, agentReply]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+    mockApiObj.createComment.mockResolvedValue({
+      id: "comment-new", issue_id: "issue-1", content: "New session opener",
+      author_type: "member", author_id: "user-1", parent_id: null,
+      type: "comment", created_at: "2026-01-18T00:00:00Z", updated_at: "2026-01-18T00:00:00Z",
+    });
+
+    const { container } = renderIssueDetail();
+    await screen.findByText(agentReply.content!);
+    await waitFor(() => expect(container.querySelector("[data-docked-composer-switch]")).not.toBeNull());
+    const switcher = container.querySelector<HTMLElement>("[data-docked-composer-switch]")!;
+    const threadTab = within(switcher).getByRole("tab", { name: "Reply to agent" });
+    const newTab = within(switcher).getByRole("tab", { name: "New conversation" });
+    expect(threadTab).toHaveAttribute("aria-selected", "true");
+    expect(switcher.querySelector("[data-docked-composer-target]")?.textContent).toContain("Replying to");
+
+    fireEvent.click(newTab);
+    const editor = await screen.findByPlaceholderText("Start a new conversation...");
+    expect(newTab).toHaveAttribute("aria-selected", "true");
+    expect(switcher.querySelector("[data-docked-composer-target]")?.textContent).toBe("Starts a new conversation on this issue");
+
+    fireEvent.change(editor, { target: { value: "New session opener" } });
+    const composer = editor.closest<HTMLElement>("[data-mc='comment-composer']")!;
+    fireEvent.click(within(composer).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(mockApiObj.createComment).toHaveBeenCalled());
+    expect(mockApiObj.createComment.mock.calls[0]?.slice(0, 4)).toEqual([
+      "issue-1", "New session opener", undefined, undefined,
+    ]);
+  });
+
+  it("switches the docked composer back to the thread when Reply is chosen from a comment menu", async () => {
+    const taskId = "7d5b3e2d-8a0c-4f3b-8d2e-23456789abcd";
+    const task: AgentTask = {
+      id: taskId, agent_id: "agent-1", runtime_id: "runtime-1", issue_id: "issue-1",
+      status: "completed", priority: 0, created_at: "2026-01-17T00:00:00Z",
+      started_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:00Z",
+      completed_at: "2026-01-17T00:01:00Z", result: null, error: null,
+      trigger_comment_id: "comment-1", delivered_comment_ids: [],
+    };
+    const root = mockTimeline[0]!;
+    const agentReply: TimelineEntry = {
+      ...mockTimeline[1]!, id: "agent-reply", parent_id: root.id, source_task_id: taskId,
+    };
+    mockApiObj.listTimeline.mockResolvedValue([root, agentReply]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+
+    const { container } = renderIssueDetail();
+    await screen.findByText(agentReply.content!);
+    await waitFor(() => expect(container.querySelector("[data-docked-composer-switch]")).not.toBeNull());
+    fireEvent.click(await screen.findByRole("tab", { name: "New conversation" }));
+    await screen.findByPlaceholderText("Start a new conversation...");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Comment actions" })[0]!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Reply" }));
+
+    expect(await screen.findByPlaceholderText("Reply to the agent...")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Reply to agent" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("lets the composer ride the end of the timeline on mobile", async () => {
     // A pinned composer on a phone sits on the chat launcher's corner at every
     // scroll position, and the part it covers is its own send button.

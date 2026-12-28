@@ -1341,7 +1341,13 @@
       "edit": "编辑批注 {{number}}",
       "note_placeholder": "添加意见..."
     },
-    "agent_placeholder": "回复智能体..."
+    "agent_placeholder": "回复智能体...",
+    "mode_thread": "回复智能体",
+    "mode_new": "新开会话",
+    "target_thread": "当前回复：{{name}} 的对话",
+    "target_new": "将在本任务下新开一条对话",
+    "new_thread_placeholder": "新开会话，输入要发送的评论...",
+    "mode_label": "回复方式"
   },
   "agent_activity": {
     "hover_header_other": "{{count}} 个智能体工作中",
