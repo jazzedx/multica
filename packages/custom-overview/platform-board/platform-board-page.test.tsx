@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { TooltipProvider } from "@multica/ui/components/ui/tooltip";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -267,10 +268,21 @@ function report(overrides: Record<string, unknown> = {}) {
 function page(children: ReactNode) {
   return (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      {children}
+      <TooltipProvider delay={0}>{children}</TooltipProvider>
     </QueryClientProvider>
   );
 }
+
+async function hover(element: HTMLElement) {
+  await act(async () => {
+    fireEvent.pointerEnter(element, { pointerType: "mouse" });
+    fireEvent.mouseEnter(element);
+    fireEvent.pointerMove(element, { pointerType: "mouse" });
+    fireEvent.mouseMove(element);
+  });
+}
+
+const tooltip = () => document.querySelector("[data-slot='tooltip-content']") as HTMLElement | null;
 
 function answer(data: unknown = report()) {
   state.request.mockImplementation(async (path: string) => {
@@ -522,32 +534,40 @@ it("uses the prototype's categorical colors for the four trend dimensions", asyn
   await waitFor(() => expect(screen.getByTestId("trend-current").getAttribute("stroke")).toBe("var(--chart-cat-6)"));
 });
 
-it("shows the workspace owner's name on the ranking row", async () => {
+it("shows the workspace owner in the ranking row tooltip instead of a chip", async () => {
   answer();
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
 
   const owned = screen.getByTestId("ws-row-ws-1");
-  const ownerTag = owned.querySelector("[data-testid='owner-tag']");
-  expect(ownerTag).not.toBeNull();
-  expect(ownerTag!.getAttribute("title")).toBe("Owner 01");
-  expect(ownerTag!.classList.contains("whitespace-nowrap")).toBe(true);
-  expect(ownerTag!.classList.contains("shrink-0")).toBe(true);
+  expect(owned.querySelector("[data-testid='owner-tag']")).toBeNull();
+  const name = within(owned).getByText("Workspace 01");
+  expect(name.getAttribute("title")).toBeNull();
+  await hover(name);
+  const content = tooltip();
+  expect(content).not.toBeNull();
+  expect(content!.textContent).toContain("Owner 01");
+  expect(content!.textContent).toContain("Workspace 01");
+  expect(content!.classList.contains("dark")).toBe(true);
   // The viewer's own membership tag is independent of who owns the workspace.
   expect(within(owned).getByText("you_are_in")).toBeTruthy();
 
   const other = screen.getByTestId("ws-row-ws-2");
-  expect(other.querySelector("[data-testid='owner-tag']")?.getAttribute("title")).toBe("Owner 02");
   expect(within(other).queryByText("you_are_in")).toBeNull();
+  await hover(within(other).getByText("Workspace 02"));
+  expect(tooltip()!.textContent).toContain("Owner 02");
 });
 
-it("omits the owner tag when the workspace has no owner name", async () => {
+it("falls back to the owner email prefix when the owner has no name", async () => {
   const data = report();
   data.workspaces[0] = { ...data.workspaces[0]!, owner_name: "" };
   answer(data);
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
-  expect(screen.getByTestId("ws-row-ws-1").querySelector("[data-testid='owner-tag']")).toBeNull();
+  const row = screen.getByTestId("ws-row-ws-1");
+  expect(row.querySelector("[data-testid='owner-tag']")).toBeNull();
+  await hover(within(row).getByText("Workspace 01"));
+  expect(tooltip()!.textContent).toContain("owner1");
 });
 
 it("stacks the ranking row below the container breakpoint so tags stay in their column", async () => {
@@ -563,7 +583,7 @@ it("stacks the ranking row below the container breakpoint so tags stay in their 
   expect(row.querySelector("[data-testid='rank-bar']")?.className).toContain("@xl:col-start-3");
 });
 
-it("keeps the company tag on one line and truncates long workspace names", async () => {
+it("renders the company as muted text on one line and truncates long workspace names", async () => {
   const longName = `A-very-long-workspace-name-${"x".repeat(120)}`;
   const data = report();
   data.workspaces[0] = { ...data.workspaces[0]!, name: longName };
@@ -572,17 +592,20 @@ it("keeps the company tag on one line and truncates long workspace names", async
   await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
 
   const row = screen.getByTestId("ws-row-ws-1");
-  const tag = row.querySelector("[data-company]");
-  expect(tag).not.toBeNull();
-  expect(tag!.classList.contains("whitespace-nowrap")).toBe(true);
-  expect(tag!.classList.contains("shrink-0")).toBe(true);
+  const company = row.querySelector("[data-company]");
+  expect(company).not.toBeNull();
+  expect(company!.textContent).toBe("companies.hustcad");
+  expect(company!.classList.contains("whitespace-nowrap")).toBe(true);
+  expect(company!.classList.contains("shrink-0")).toBe(true);
+  expect(company!.classList.contains("rounded-sm")).toBe(false);
+  expect(company!.classList.contains("bg-info/10")).toBe(false);
   expect(row.className).not.toContain("minmax(120px,180px)");
 
   const name = within(row).getByText(longName);
   expect(name.classList.contains("min-w-0")).toBe(true);
   expect(name.classList.contains("flex-1")).toBe(true);
   expect(name.classList.contains("truncate")).toBe(true);
-  expect(name.getAttribute("title")).toBe(longName);
+  expect(name.getAttribute("title")).toBeNull();
 
   fireEvent.click(screen.getByTestId("section-toggle-agents"));
   await waitFor(() => expect(screen.getByTestId("section-agents").getAttribute("data-open")).toBe("true"));
@@ -590,7 +613,55 @@ it("keeps the company tag on one line and truncates long workspace names", async
   expect(cellName.classList.contains("min-w-0")).toBe(true);
   expect(cellName.classList.contains("flex-1")).toBe(true);
   expect(cellName.classList.contains("truncate")).toBe(true);
-  expect(cellName.getAttribute("title")).toBe(longName);
+  expect(cellName.getAttribute("title")).toBeNull();
+});
+
+it("drops the company segment when the company filter names one company", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("company-select")).toBeTruthy());
+  fireEvent.mouseDown(screen.getByTestId("company-select"));
+  const poisson = await screen.findByRole("option", { name: "companies.poisson" });
+  fireEvent.mouseMove(poisson);
+  fireEvent.click(poisson);
+  await waitFor(() => expect(screen.getByTestId("company-select").textContent).toContain("companies.poisson"));
+
+  expect(screen.getByTestId("activity-ranking").querySelectorAll("[data-company]")).toHaveLength(0);
+  for (const id of ["agents", "tasks", "projects", "models", "code", "members"] as const) {
+    fireEvent.click(screen.getByTestId(`section-toggle-${id}`));
+    await waitFor(() => expect(screen.getByTestId(`section-${id}`).getAttribute("data-open")).toBe("true"));
+    const section = screen.getByTestId(`section-${id}`);
+    expect(section.querySelectorAll("[data-company]")).toHaveLength(0);
+    expect(within(section).queryByText("you_are_in")).toBeNull();
+  }
+});
+
+it("keeps the company text in all-companies mode and the viewer tag only in the ranking", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
+  expect(within(screen.getByTestId("activity-ranking")).getByText("you_are_in")).toBeTruthy();
+  expect(screen.getByTestId("activity-ranking").querySelectorAll("[data-company]").length).toBeGreaterThan(0);
+
+  for (const id of ["agents", "tasks", "projects", "models", "code", "members"] as const) {
+    fireEvent.click(screen.getByTestId(`section-toggle-${id}`));
+    await waitFor(() => expect(screen.getByTestId(`section-${id}`).getAttribute("data-open")).toBe("true"));
+    const section = screen.getByTestId(`section-${id}`);
+    expect(section.querySelectorAll("[data-company]").length).toBeGreaterThan(0);
+    expect(within(section).queryByText("you_are_in")).toBeNull();
+  }
+});
+
+it("falls back to the unnamed workspace label when name and slug are empty", async () => {
+  const data = report();
+  data.workspaces[0] = { ...data.workspaces[0]!, name: "", slug: "" };
+  answer(data);
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
+  const row = screen.getByTestId("ws-row-ws-1");
+  expect(row.textContent).toContain("unnamed_workspace");
+  await hover(within(row).getByText("unnamed_workspace"));
+  expect(tooltip()!.textContent).toContain("Owner 01");
 });
 
 it("shows the project progress accordion with risk-sorted rows", async () => {

@@ -31,11 +31,11 @@ type VCSConnectionResponse struct {
 	RelayID        pgtype.UUID `json:"relay_id"`
 	ConnectionMode string      `json:"connection_mode"`
 	AuthMode       string      `json:"auth_mode"`
-	ID           string      `json:"id"`
-	WorkspaceID  string      `json:"workspace_id"`
-	Provider     string      `json:"provider"`
-	InstanceURL  string      `json:"instance_url"`
-	AccountLogin string      `json:"account_login"`
+	ID             string      `json:"id"`
+	WorkspaceID    string      `json:"workspace_id"`
+	Provider       string      `json:"provider"`
+	InstanceURL    string      `json:"instance_url"`
+	AccountLogin   string      `json:"account_login"`
 	// BoardTokenSet reports whether a board service token is stored, and
 	// BoardAccountLogin is the account it authenticates as. The token itself is
 	// never returned: the board reads use it, the client only shows its state.
@@ -189,9 +189,9 @@ type connectVCSRequest struct {
 	RelayID        json.RawMessage `json:"relay_id"`
 	ConnectionMode string          `json:"connection_mode"`
 	AuthMode       string          `json:"auth_mode"`
-	Provider    string          `json:"provider"`
-	InstanceURL string          `json:"instance_url"`
-	AccessToken string          `json:"access_token"`
+	Provider       string          `json:"provider"`
+	InstanceURL    string          `json:"instance_url"`
+	AccessToken    string          `json:"access_token"`
 }
 
 // ConnectVCS (POST /workspaces/{id}/vcs/connections) validates the supplied
@@ -234,15 +234,10 @@ func (h *Handler) ConnectVCS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid connection_mode")
 		return
 	}
-	// Relay stations reach code hosts only over HTTPS. An http instance can
-	// only be reached directly, so an adaptive connection resolves to direct
-	// while an explicit relay binding is refused.
+	// Relay stations reach code hosts only over HTTPS.
 	if usesRelay(mode) && !vcsRelayHTTPS(req.InstanceURL) {
-		if mode == connectionModeRelay || relayID.Valid {
-			writeError(w, http.StatusBadRequest, "relay requires an HTTPS instance URL")
-			return
-		}
-		mode = connectionModeDirect
+		writeError(w, http.StatusBadRequest, "relay requires an HTTPS instance URL")
+		return
 	}
 	if usesRelay(mode) {
 		if !relayID.Valid {

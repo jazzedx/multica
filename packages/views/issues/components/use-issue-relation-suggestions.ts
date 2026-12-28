@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import type { IssueRelationSuggestion } from "@multica/core/types";
@@ -67,15 +67,21 @@ export function useIssueRelationSuggestions({
     retry: false,
     staleTime: 0,
     gcTime: 0,
+    // Keep the current suggestions on screen while the next lookup runs, so
+    // typing does not collapse and re-expand the create box (VTX-491). Never
+    // resurrect the set the user dismissed.
+    placeholderData: (previousData, previousQuery) =>
+      dismissedKey !== null && previousQuery?.queryKey[2] === dismissedKey
+        ? undefined
+        : previousData,
   });
 
-  // A new draft input re-enables suggestions after a dismissal.
-  useEffect(() => {
-    if (dismissedKey !== null && dismissedKey !== key) setDismissedKey(null);
-  }, [dismissedKey, key]);
-
+  // Dismissal applies to the exact draft input; editing the draft looks up
+  // again. Old data from the dismissed key is never shown in the meantime.
+  const hiddenByDismissal = dismissedKey !== null && (key === dismissedKey || debouncedKey === dismissedKey);
+  const visible = enabled && hasEnoughInput && !hiddenByDismissal;
   const items: IssueRelationSuggestion[] =
-    active && !query.isFetching && !query.isError && query.data ? query.data.items : [];
+    visible && !query.isError && query.data ? query.data.items : [];
   const showLoading = active && query.isFetching;
   return {
     items,

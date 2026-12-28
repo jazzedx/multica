@@ -387,9 +387,8 @@ func TestConnectVCSUnresolvedInstanceHostIsUnreachable(t *testing.T) {
 }
 
 // An http instance address cannot use a relay station, which reaches code
-// hosts only over HTTPS. Connecting one with the adaptive mode the settings
-// page sends must therefore store a direct connection instead of failing with
-// "relay is unavailable in this workspace".
+// hosts only over HTTPS. A direct connection is stored, a relay connection is
+// refused, and the adaptive mode is no longer accepted.
 func TestConnectVCSHTTPInstanceConnectsDirect(t *testing.T) {
 	withVCSBox(t)
 	t.Cleanup(func() { cleanupVCS(context.Background(), "") })
@@ -404,7 +403,7 @@ func TestConnectVCSHTTPInstanceConnectsDirect(t *testing.T) {
 		"provider":        "gitea",
 		"instance_url":    instance,
 		"auth_mode":       "personal",
-		"connection_mode": "adaptive",
+		"connection_mode": "direct",
 	}).Want(http.StatusOK).JSON(&created)
 	if created.ConnectionMode != "direct" {
 		t.Fatalf("connection_mode = %q, want direct", created.ConnectionMode)
@@ -427,6 +426,7 @@ func TestConnectVCSHTTPInstanceConnectsDirect(t *testing.T) {
 		"auth_mode":       "personal",
 		"connection_mode": "relay",
 	}).Want(http.StatusBadRequest)
+	// The adaptive connection mode was removed.
 	connect(map[string]any{
 		"provider":        "gitea",
 		"instance_url":    "http://gitea-http-relay-id.test:3300",
@@ -446,9 +446,9 @@ func TestConnectVCSHTTPInstanceConnectsDirect(t *testing.T) {
 	}
 }
 
-// A fixed-token connect to an http instance with the adaptive mode validates
-// the token directly against the instance and stores a direct connection.
-func TestConnectVCSHTTPInstanceAdaptiveFixedToken(t *testing.T) {
+// A fixed-token connect to an http instance validates the token directly
+// against the instance and stores a direct connection.
+func TestConnectVCSHTTPInstanceDirectFixedToken(t *testing.T) {
 	t.Cleanup(allowLoopbackVCSInstances(t))
 	var validationCalls atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -468,7 +468,7 @@ func TestConnectVCSHTTPInstanceAdaptiveFixedToken(t *testing.T) {
 		"provider":        "gitea",
 		"instance_url":    provider.URL,
 		"access_token":    "test-token",
-		"connection_mode": "adaptive",
+		"connection_mode": "direct",
 	}, "")
 	var created VCSConnectResponse
 	testutil.Call(t, testHandler.ConnectVCS, req).Want(http.StatusOK).JSON(&created)
@@ -490,7 +490,8 @@ func TestConnectVCSHTTPInstanceAdaptiveFixedToken(t *testing.T) {
 }
 
 // Updating the access settings of an http connection cannot bind a relay:
-// adaptive resolves to direct and relay is refused with a clear message.
+// relay is refused with a clear message and an adaptive connection mode is
+// rejected; the stored connection stays direct.
 func TestUpdateVCSHTTPConnectionStaysDirect(t *testing.T) {
 	ctx := context.Background()
 	box := withVCSBox(t)
@@ -503,7 +504,7 @@ func TestUpdateVCSHTTPConnectionStaysDirect(t *testing.T) {
 		return testutil.Call(t, testHandler.UpdateVCSRelay, vcsHandlerRequest(http.MethodPatch, "/api/workspaces/"+testWorkspaceID+"/vcs/connections/"+connID, body, connID))
 	}
 	update(map[string]any{"connection_mode": "relay", "auth_mode": "personal"}).Want(http.StatusBadRequest)
-	update(map[string]any{"connection_mode": "adaptive", "auth_mode": "personal"}).Want(http.StatusNoContent)
+	update(map[string]any{"connection_mode": "adaptive", "auth_mode": "personal"}).Want(http.StatusBadRequest)
 
 	var mode string
 	var relay bool

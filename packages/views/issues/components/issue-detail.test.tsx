@@ -6737,6 +6737,35 @@ describe("IssueDetail (shared)", () => {
       expect(container.querySelector(".border-beam-ring")?.getAttribute("data-variant")).toBe("brand");
     });
 
+    it("lights the bottom reply composer on focus without a wakeup", async () => {
+      const { container } = renderIssueDetail();
+
+      await waitFor(() => expect(container.querySelector("[data-comment-composer] [data-mc='comment-composer']")).not.toBeNull());
+      expect(container.querySelector(".border-beam-ring")).toBeNull();
+      const composer = container.querySelector("[data-comment-composer] [data-mc='comment-composer']")!;
+      fireEvent.pointerDown(composer);
+
+      await waitFor(() => expect(container.querySelector(".border-beam-ring")).not.toBeNull());
+      expect(container.querySelector(".border-beam-ring")?.getAttribute("data-variant")).toBe("brand");
+      expect(screen.queryByRole("button", { name: "Dismiss wakeup highlight" })).toBeNull();
+    });
+
+    it("does not enable the focus beam on the sidebar comment composer", async () => {
+      const { task, agentReply } = dockedWakeupRun();
+      mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+      useWakeupBeamStore.setState({ acked: { "issue:issue-1": { fireId: wakeupTaskId, at: 1 } } });
+
+      const { container } = renderIssueDetail();
+
+      await screen.findByText(agentReply.content!);
+      await waitFor(() => expect(container.querySelector("[data-sidebar-comment-composer] [data-mc='comment-composer']")).not.toBeNull());
+      const sidebar = container.querySelector("[data-sidebar-comment-composer] [data-mc='comment-composer']")!;
+      fireEvent.pointerDown(sidebar);
+      expect(sidebar.querySelector(".border-beam-ring")).toBeNull();
+      expect(container.querySelector(".border-beam-ring")).toBeNull();
+    });
+
     it("ignores platform system-rule runs for the wakeup beam", async () => {
       const { task, agentReply } = dockedWakeupRun();
       mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);

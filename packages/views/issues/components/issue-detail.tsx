@@ -5533,6 +5533,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                     if (latest) scrollToTimelineBottom(latest.clientId);
                   }}
                   wakeupBeam={{ active: wakeupBeam.lit, onDismiss: wakeupBeam.dismiss }}
+                  focusBeam
                   onAccepted={(commentId) => {
                     wakeupBeam.acknowledge();
                     handleOptimisticCommentAccepted(commentId);
@@ -5549,6 +5550,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
                   if (latest) scrollToTimelineBottom(latest.clientId);
                 }}
+                focusBeam
                 annotationComposer={descriptionAnnotations.composer}
                 onAccepted={handleOptimisticCommentAccepted}
                 onEditAnnotation={(annotationId) => descriptionAnnotations.editAnnotation(annotationId, true)}

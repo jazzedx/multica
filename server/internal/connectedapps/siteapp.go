@@ -542,14 +542,13 @@ func siteAppErrorMessage(msg string) string {
 var errSiteAdapterUnsupported = errors.New("connectedapps: adapter operation unsupported")
 
 const (
-	connectionModeAdaptive = "adaptive"
-	connectionModeRelay    = "relay"
-	connectionModeDirect   = "direct"
+	connectionModeRelay  = "relay"
+	connectionModeDirect = "direct"
 )
 
 func connectionModeOrDirect(mode string) string {
 	switch mode {
-	case connectionModeAdaptive, connectionModeRelay, connectionModeDirect:
+	case connectionModeRelay, connectionModeDirect:
 		return mode
 	default:
 		return connectionModeDirect
@@ -557,22 +556,13 @@ func connectionModeOrDirect(mode string) string {
 }
 
 // siteAdapterCall runs one JSON-RPC request for conn through adapter. Direct
-// connections use the local bundle, relay connections use the workspace relay
-// pool (or the legacy bound station), and adaptive connections prefer direct
-// and fall back to the relay pool when the server cannot reach the app.
+// connections use the local bundle; relay connections use the workspace relay
+// pool (or the legacy bound station).
 func (s *Service) siteAdapterCall(ctx context.Context, conn siteAppConnection, adapter string, rpc json.RawMessage) (json.RawMessage, string, error) {
-	switch connectionModeOrDirect(conn.ConnectionMode) {
-	case connectionModeDirect:
+	if connectionModeOrDirect(conn.ConnectionMode) == connectionModeDirect {
 		return s.runSiteAdapterLocal(ctx, conn, adapter, rpc)
-	case connectionModeAdaptive:
-		reply, issued, err := s.runSiteAdapterLocal(ctx, conn, adapter, rpc)
-		if err == nil {
-			return reply, issued, nil
-		}
-		return s.dispatchSiteRelay(ctx, conn, adapter, rpc)
-	default:
-		return s.dispatchSiteRelay(ctx, conn, adapter, rpc)
 	}
+	return s.dispatchSiteRelay(ctx, conn, adapter, rpc)
 }
 
 func siteAdapterAuth(conn siteAppConnection, adapter string) relay.Auth {

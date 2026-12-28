@@ -6056,7 +6056,7 @@ const AppConnectionMetadataSchema = z.object({
   granted_scopes: z.array(z.string()).optional().catch(undefined),
   site_url: z.string().optional().catch(undefined),
   relay_id: z.string().optional().catch(undefined),
-  connection_mode: z.enum(["adaptive", "relay", "direct"]).optional().catch(undefined),
+  connection_mode: z.enum(["relay", "direct"]).optional().catch(undefined),
 }).loose();
 
 export const AppConnectionSchema = z.object({
