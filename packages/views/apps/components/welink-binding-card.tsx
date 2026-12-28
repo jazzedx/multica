@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCode } from "react-qr-code";
 import { toast } from "sonner";
-import { BellRing, RefreshCw } from "@multica/ui/icons";
+import { RefreshCw } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -16,7 +16,8 @@ import {
   DialogTitle,
 } from "@multica/ui/components/ui/dialog";
 import { Input } from "@multica/ui/components/ui/input";
-import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import { AppCard, AppCardSkeleton } from "./app-card";
+import { WELINK_LOGO_DATA_URI } from "./welink-logo";
 import { useWorkspaceId } from "@multica/core/hooks";
 import {
   beginWelinkBinding,
@@ -46,6 +47,9 @@ export function WelinkBindingCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
+  // Login-free entry page the QR encodes when the backend provides it; the
+  // authorize URL stays available as the browser-open fallback.
+  const [entryUrl, setEntryUrl] = useState<string | null>(null);
   const [employeeOpen, setEmployeeOpen] = useState(false);
   const [employeeNo, setEmployeeNo] = useState("");
   const announced = useRef(false);
@@ -70,9 +74,10 @@ export function WelinkBindingCard() {
     setBusy(true);
     setError(null);
     try {
-      const { authorize_url } = await beginWelinkBinding(workspaceId);
+      const { authorize_url, lightapp_entry_url } = await beginWelinkBinding(workspaceId);
       if (!authorize_url) throw new Error("missing authorize url");
       setAuthorizeUrl(authorize_url);
+      setEntryUrl(lightapp_entry_url || null);
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : t(($) => $.bind_card.bind_failed));
     } finally {
@@ -114,7 +119,7 @@ export function WelinkBindingCard() {
   };
 
   if (binding.isPending) {
-    return <Skeleton className="h-24 rounded-lg" data-testid="welink-bind-loading" />;
+    return <AppCardSkeleton />;
   }
 
   const data: WelinkBinding = binding.data ?? {
@@ -131,84 +136,87 @@ export function WelinkBindingCard() {
       : data.status === "needs_follow"
         ? t(($) => $.bind_card.status_needs_follow)
         : t(($) => $.binding.unbound);
+  const description = !data.available
+    ? t(($) => $.bind_card.unavailable)
+    : bound
+      ? t(($) => $.bind_card.bound_description, { id: data.welink_user_id })
+      : t(($) => $.bind_card.unbound_description);
 
+  // Rendered as a standard app card inside the in_use grid (VTX-410 UI
+  // unification): same shell, meta line and action slot as the Composio cards;
+  // only the binding logic behind the action stays custom.
   return (
-    <section
-      className="rounded-lg border border-border bg-card px-4 py-3"
-      data-testid="welink-bind-card"
-      data-status={data.status}
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <BellRing aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-body font-medium">{t(($) => $.bind_card.title)}</h3>
-            <Badge
-              variant={data.status === "bound" ? "outline" : "secondary"}
-              className={data.status !== "bound" ? "text-warning" : undefined}
-              data-testid="welink-bind-status"
-            >
-              {statusLabel}
-            </Badge>
-          </div>
-          <p className="text-caption text-muted-foreground">
-            {!data.available
-              ? t(($) => $.bind_card.unavailable)
-              : bound
-                ? t(($) => $.bind_card.bound_description, { id: data.welink_user_id })
-                : t(($) => $.bind_card.unbound_description)}
-          </p>
-        </div>
-        {data.available ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {bound ? (
-              <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void begin()}
-                  disabled={busy}
-                  data-testid="welink-bind-reconnect"
-                >
-                  <RefreshCw aria-hidden="true" className="size-3.5" />
-                  {t(($) => $.bind_card.reconnect)}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void unbind()}
-                  disabled={busy}
-                  data-testid="welink-bind-unbind"
-                >
-                  {t(($) => $.bind_card.unbind)}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button size="sm" onClick={() => void begin()} disabled={busy} data-testid="welink-bind-connect">
-                  {t(($) => $.bind_card.connect)}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setEmployeeOpen(true)}
-                  disabled={busy}
-                  data-testid="welink-bind-employee"
-                >
-                  {t(($) => $.bind_card.employee_fallback)}
-                </Button>
-              </>
-            )}
-          </div>
-        ) : null}
-      </div>
-      {error ? (
-        <p className="mt-2 text-label text-destructive" data-testid="welink-bind-error">
-          {error}
-        </p>
-      ) : null}
+    <>
+      <AppCard
+        slug="welink"
+        name={t(($) => $.bind_card.title)}
+        logo={WELINK_LOGO_DATA_URI}
+        meta={
+          error ? (
+            <span className="truncate text-destructive" data-testid="welink-bind-error">
+              {error}
+            </span>
+          ) : (
+            <>
+              <Badge
+                variant={data.status === "bound" ? "outline" : "secondary"}
+                className={data.status !== "bound" ? "text-warning" : undefined}
+                data-testid="welink-bind-status"
+              >
+                {statusLabel}
+              </Badge>
+              <span className="truncate">{description}</span>
+            </>
+          )
+        }
+        action={
+          data.available ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {bound ? (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void begin()}
+                    disabled={busy}
+                    data-testid="welink-bind-reconnect"
+                  >
+                    <RefreshCw aria-hidden="true" className="size-3.5" />
+                    {t(($) => $.bind_card.reconnect)}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void unbind()}
+                    disabled={busy}
+                    data-testid="welink-bind-unbind"
+                  >
+                    {t(($) => $.bind_card.unbind)}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button size="sm" onClick={() => void begin()} disabled={busy} data-testid="welink-bind-connect">
+                    {t(($) => $.bind_card.connect)}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setEmployeeOpen(true)}
+                    disabled={busy}
+                    data-testid="welink-bind-employee"
+                  >
+                    {t(($) => $.bind_card.employee_fallback)}
+                  </Button>
+                </>
+              )}
+            </div>
+          ) : undefined
+        }
+        liProps={{ "data-testid": "welink-bind-card", "data-status": data.status }}
+      />
 
-      <Dialog open={!!authorizeUrl} onOpenChange={(open) => { if (!open) setAuthorizeUrl(null); }}>
+      <Dialog open={!!authorizeUrl} onOpenChange={(open) => { if (!open) { setAuthorizeUrl(null); setEntryUrl(null); } }}>
         <DialogContent className="sm:max-w-sm" data-testid="welink-bind-qr-dialog">
           <DialogHeader>
             <DialogTitle>{t(($) => $.bind_card.qr_title)}</DialogTitle>
@@ -217,7 +225,7 @@ export function WelinkBindingCard() {
           {authorizeUrl ? (
             <div className="flex flex-col items-center gap-3 py-2">
               <div className="rounded-lg bg-white p-3">
-                <QRCode value={authorizeUrl} size={168} />
+                <QRCode value={entryUrl ?? authorizeUrl} size={168} />
               </div>
               <a
                 href={authorizeUrl}
@@ -264,6 +272,6 @@ export function WelinkBindingCard() {
           </form>
         </DialogContent>
       </Dialog>
-    </section>
+    </>
   );
 }

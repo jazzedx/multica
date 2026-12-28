@@ -24,26 +24,31 @@ export function AppCard({
   href,
   meta,
   action,
+  liProps,
 }: {
   slug: string;
   name: string;
   /** The display name is still loading; `name` is only the slug, so it is read out but not shown. */
   namePending?: boolean;
   logo?: string;
-  href: string;
+  /** Omit for cards with no detail page (e.g. WeLink): the name stays plain text. */
+  href?: string;
   /** One line under the name; it must truncate itself. */
   meta?: ReactNode;
   action?: ReactNode;
+  /** Extra li attributes (test ids, data-status) for callers that need them. */
+  liProps?: Record<string, string>;
 }) {
   return (
-    <li className={`${CARD_CLASS} transition-colors hover:bg-surface-hover`}>
+    <li {...liProps} className={`${CARD_CLASS} transition-colors hover:bg-surface-hover`}>
       <ComposioToolkitLogo slug={slug} name={name} fallbackLogo={logo} className="h-9 w-9 rounded-sm" />
       <div className="min-w-0 flex-1">
-        <AppLink
-          href={href}
-          newTabTitle={name}
-          className="block truncate text-body font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
-        >
+        {href ? (
+          <AppLink
+            href={href}
+            newTabTitle={name}
+            className="block truncate text-body font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          >
           {namePending ? (
             <>
               <span className="sr-only">{name}</span>
@@ -52,7 +57,19 @@ export function AppCard({
           ) : (
             name
           )}
-        </AppLink>
+          </AppLink>
+        ) : (
+          <span className="block truncate text-body font-medium">
+            {namePending ? (
+              <>
+                <span className="sr-only">{name}</span>
+                <Skeleton aria-hidden="true" className="my-1 h-3.5 w-24" />
+              </>
+            ) : (
+              name
+            )}
+          </span>
+        )}
         {meta ? <p className="flex min-w-0 text-caption text-muted-foreground">{meta}</p> : null}
       </div>
       {action ? (
