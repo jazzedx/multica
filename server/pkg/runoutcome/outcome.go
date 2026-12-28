@@ -77,6 +77,54 @@ type Outcome struct {
 	// LimitSource names where EffectiveMaxOutputTokens came from
 	// (runtime, adapter, provider, config, …).
 	LimitSource string `json:"limit_source,omitempty"`
+	// Model is the model selector the run launched with, when known.
+	Model string `json:"model,omitempty"`
+	// RuntimeID is the runtime that executed the run.
+	RuntimeID string `json:"runtime_id,omitempty"`
+	// ParentRunID is the run that dispatched this one (for example the leader
+	// run a delegated task came from), when known.
+	ParentRunID string `json:"parent_run_id,omitempty"`
+	// ResumeRequested is true when the task was claimed with a prior session
+	// the run was asked to continue.
+	ResumeRequested *bool `json:"resume_requested"`
+	// Resumed is true only when the run actually continued the requested
+	// session. Unknown/absent stays nil rather than defaulting to false.
+	Resumed *bool `json:"resumed"`
+	// ResumeRejected is true when the runtime refused the requested resume.
+	ResumeRejected *bool `json:"resume_rejected"`
+	// RequestedSessionID and ActualSessionID are the controlled session
+	// identifiers the run asked to continue and actually used.
+	RequestedSessionID string `json:"requested_session_id,omitempty"`
+	ActualSessionID    string `json:"actual_session_id,omitempty"`
+	// WorkDirMatches reports whether the requested session's directory equals
+	// the directory this run executed in. Nil when either side is unknown.
+	WorkDirMatches *bool `json:"work_dir_matches"`
+	// Diagnostics describes a startup/pre-flight failure in structured form.
+	Diagnostics *Diagnostics `json:"diagnostics,omitempty"`
+}
+
+// Diagnostics is the structured description of a run startup failure: which
+// step failed, what operation was attempted, the sanitized path, the process
+// identity and exit code observed, the underlying system error and when it
+// happened. Missing facts stay nil/empty — never zero-filled.
+type Diagnostics struct {
+	// Step is the startup phase that failed (preflight, environment, launch).
+	Step string `json:"step,omitempty"`
+	// Operation is the action attempted at that step.
+	Operation string `json:"operation,omitempty"`
+	// Path is the sanitized path involved (home directory prefix removed).
+	Path string `json:"path,omitempty"`
+	// ProcessState is one of running, exited, or unknown when an earlier
+	// process was being recovered.
+	ProcessState string `json:"process_state,omitempty"`
+	// ProcessIdentity names the process identity scope observed, when known.
+	ProcessIdentity string `json:"process_identity,omitempty"`
+	// ExitCode is the process exit code when one was observed.
+	ExitCode *int `json:"exit_code"`
+	// SystemError is the OS/runtime error text (redacted).
+	SystemError string `json:"system_error,omitempty"`
+	// At is the RFC3339 time the failure was observed.
+	At string `json:"at,omitempty"`
 }
 
 // Classify maps a raw provider stop reason plus the run's terminal status and

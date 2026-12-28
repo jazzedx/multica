@@ -1490,7 +1490,16 @@
     "detail_cache": "缓存命中",
     "cache_hit_value": "{{percent}} · 节省 {{amount}}",
     "detail_time": "时间",
-    "detail_branch": "分支"
+    "detail_branch": "分支",
+    "detail_stop_reason": "停止原因",
+    "detail_resume": "会话恢复",
+    "detail_diagnostics": "启动诊断",
+    "resume_not_requested": "未请求恢复",
+    "resume_resumed": "已恢复原会话",
+    "resume_rejected": "恢复被拒绝",
+    "resume_new_session": "转新会话",
+    "resume_unknown": "结果未知",
+    "diagnostic_value": "{{step}} · {{operation}}：{{error}}"
   },
   "terminate_dialog": {
     "title": "确定停止本次运行？",

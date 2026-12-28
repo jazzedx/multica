@@ -6023,6 +6023,18 @@ func sanitizeRunOutcome(outcome *runoutcome.Outcome) {
 	outcome.StopReason = util.SanitizeTextForPostgres(outcome.StopReason)
 	outcome.ResumeReason = util.SanitizeTextForPostgres(outcome.ResumeReason)
 	outcome.LimitSource = util.SanitizeTextForPostgres(outcome.LimitSource)
+	outcome.Model = util.SanitizeTextForPostgres(outcome.Model)
+	outcome.RequestedSessionID = util.SanitizeTextForPostgres(outcome.RequestedSessionID)
+	outcome.ActualSessionID = util.SanitizeTextForPostgres(outcome.ActualSessionID)
+	if d := outcome.Diagnostics; d != nil {
+		d.Step = util.SanitizeTextForPostgres(d.Step)
+		d.Operation = util.SanitizeTextForPostgres(d.Operation)
+		d.Path = util.SanitizeTextForPostgres(d.Path)
+		d.ProcessState = util.SanitizeTextForPostgres(d.ProcessState)
+		d.ProcessIdentity = util.SanitizeTextForPostgres(d.ProcessIdentity)
+		d.SystemError = util.SanitizeTextForPostgres(d.SystemError)
+		d.At = util.SanitizeTextForPostgres(d.At)
+	}
 }
 
 // sanitizeTaskCompleteRequest / sanitizeTaskFailRequest scrub every

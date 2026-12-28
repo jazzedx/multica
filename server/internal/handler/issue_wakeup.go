@@ -407,7 +407,17 @@ func (h *Handler) TriggerIssueWakeup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	svc := service.IssueWakeupService{Tasks: h.TaskService}
-	if err := svc.Trigger(r.Context(), issue.ID, id, member); err != nil {
+	idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if len(idempotencyKey) > 255 {
+		writeError(w, http.StatusBadRequest, "Idempotency-Key is too long")
+		return
+	}
+	if idempotencyKey != "" {
+		if err := svc.TriggerIdempotent(r.Context(), issue.ID, id, member, idempotencyKey); err != nil {
+			wakeupError(w, err)
+			return
+		}
+	} else if err := svc.Trigger(r.Context(), issue.ID, id, member); err != nil {
 		wakeupError(w, err)
 		return
 	}

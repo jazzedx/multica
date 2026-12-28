@@ -1633,7 +1633,16 @@
     "day_runs_many": "{{count}} запусков",
     "cumulative_aria_few": "Совокупная стоимость во времени: {{cost}} за {{count}} запуска",
     "cumulative_aria_many": "Совокупная стоимость во времени: {{cost}} за {{count}} запусков",
-    "credits_count": "Кредиты {{provider}}: {{credits}}"
+    "credits_count": "Кредиты {{provider}}: {{credits}}",
+    "detail_stop_reason": "Причина остановки",
+    "detail_resume": "Возобновление сеанса",
+    "detail_diagnostics": "Диагностика запуска",
+    "resume_not_requested": "Не запрашивалось",
+    "resume_resumed": "Сеанс возобновлён",
+    "resume_rejected": "Возобновление отклонено",
+    "resume_new_session": "Новый сеанс",
+    "resume_unknown": "Неизвестно",
+    "diagnostic_value": "{{step}} · {{operation}}: {{error}}"
   },
   "terminate_dialog": {
     "title": "Остановить этот запуск?",

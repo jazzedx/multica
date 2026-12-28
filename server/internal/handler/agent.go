@@ -1064,6 +1064,18 @@ func taskToResponse(t db.AgentTaskQueue, workspaceID string) AgentTaskResponse {
 			outcome = runoutcome.Normalize(&decoded, t.Status, textValue(t.Error))
 		}
 	}
+	if outcome != nil && outcome.ParentRunID == "" {
+		// The dispatching run is recorded on the task row; fall back to it
+		// when the daemon could not name it.
+		switch {
+		case t.DelegatedFromTaskID.Valid:
+			outcome.ParentRunID = uuidToString(t.DelegatedFromTaskID)
+		case t.ParentTaskID.Valid:
+			outcome.ParentRunID = uuidToString(t.ParentTaskID)
+		case t.RerunOfTaskID.Valid:
+			outcome.ParentRunID = uuidToString(t.RerunOfTaskID)
+		}
+	}
 	stopReason := ""
 	stopReasonClass := ""
 	if outcome != nil {

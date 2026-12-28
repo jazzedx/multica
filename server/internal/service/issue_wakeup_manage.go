@@ -56,6 +56,18 @@ func lockManagedWakeup(ctx context.Context, tx pgx.Tx, q *db.Queries, issueID, i
 // rule someone turned off, or one the platform stopped for a loop or burst,
 // must be turned on first.
 func (s *IssueWakeupService) Trigger(ctx context.Context, issueID, id, member pgtype.UUID) error {
+	return s.triggerWithKey(ctx, issueID, id, member, "")
+}
+
+// TriggerIdempotent is Trigger with a caller-supplied idempotency key. A
+// retransmitted request carrying the same key records the same wakeup receipt
+// (event_key = manual:<key>) instead of a second input, so concurrent or
+// retried dispatches produce at most one successor run for that request.
+func (s *IssueWakeupService) TriggerIdempotent(ctx context.Context, issueID, id, member pgtype.UUID, key string) error {
+	return s.triggerWithKey(ctx, issueID, id, member, key)
+}
+
+func (s *IssueWakeupService) triggerWithKey(ctx context.Context, issueID, id, member pgtype.UUID, idempotencyKey string) error {
 	tx, err := s.Tasks.TxStarter.Begin(ctx)
 	if err != nil {
 		return err
@@ -88,10 +100,18 @@ func (s *IssueWakeupService) Trigger(ctx context.Context, issueID, id, member pg
 		return err
 	}
 	key := "manual:" + util.UUIDToString(dbid.NewV7())
+	if idempotencyKey != "" {
+		key = "manual:" + idempotencyKey
+	}
 	payload, _ := json.Marshal(map[string]any{"event_id": key, "requested_at": now.UTC().Format(time.RFC3339),
 		"actor_type": "member", "actor_id": util.UUIDToString(member)})
-	if _, err = q.RecordWakeupReceipt(ctx, db.RecordWakeupReceiptParams{ID: dbid.NewV7(), WakeupID: w.ID, Revision: w.Revision, EventKey: key, EventType: wakeupManualEventType, Payload: payload}); err != nil {
+	receipt, err := q.RecordWakeupReceipt(ctx, db.RecordWakeupReceiptParams{ID: dbid.NewV7(), WakeupID: w.ID, Revision: w.Revision, EventKey: key, EventType: wakeupManualEventType, Payload: payload})
+	if err != nil {
 		return err
+	}
+	if idempotencyKey != "" && receipt.ProcessedAt.Valid {
+		// This key already produced (and settled) a run: do not dispatch again.
+		return tx.Commit(ctx)
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return err

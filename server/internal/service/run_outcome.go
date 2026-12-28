@@ -76,6 +76,21 @@ func taskOutcomeEventFields(task db.AgentTaskQueue) map[string]any {
 	if outcome.ResumeReason != "" {
 		fields["resume_reason"] = outcome.ResumeReason
 	}
+	if outcome.ResumeRequested != nil {
+		fields["resume_requested"] = *outcome.ResumeRequested
+	}
+	if outcome.Resumed != nil {
+		fields["resumed"] = *outcome.Resumed
+	}
+	if outcome.ResumeRejected != nil {
+		fields["resume_rejected"] = *outcome.ResumeRejected
+	}
+	if outcome.WorkDirMatches != nil {
+		fields["work_dir_matches"] = *outcome.WorkDirMatches
+	}
+	if outcome.Diagnostics != nil {
+		fields["diagnostics"] = outcome.Diagnostics
+	}
 	return fields
 }
 

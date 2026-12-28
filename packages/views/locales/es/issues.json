@@ -2138,7 +2138,16 @@
     "cache_hit_value": "{{percent}} · {{amount}} ahorrados",
     "detail_time": "Hora",
     "detail_branch": "Rama",
-    "credits_count": "{{credits}} créditos de {{provider}}"
+    "credits_count": "{{credits}} créditos de {{provider}}",
+    "detail_stop_reason": "Motivo de parada",
+    "detail_resume": "Reanudación de sesión",
+    "detail_diagnostics": "Diagnóstico de inicio",
+    "resume_not_requested": "No solicitada",
+    "resume_resumed": "Sesión anterior reanudada",
+    "resume_rejected": "Reanudación rechazada",
+    "resume_new_session": "Nueva sesión",
+    "resume_unknown": "Desconocido",
+    "diagnostic_value": "{{step}} · {{operation}}: {{error}}"
   },
   "deliverables": {
     "section_title": "Entregables",

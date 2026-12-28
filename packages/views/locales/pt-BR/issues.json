@@ -1538,7 +1538,16 @@
     "detail_cache": "Acerto de cache",
     "cache_hit_value": "{{percent}} · economizou {{amount}}",
     "detail_time": "Horário",
-    "detail_branch": "Branch"
+    "detail_branch": "Branch",
+    "detail_stop_reason": "Motivo de parada",
+    "detail_resume": "Retomada de sessão",
+    "detail_diagnostics": "Diagnóstico de inicialização",
+    "resume_not_requested": "Não solicitada",
+    "resume_resumed": "Sessão anterior retomada",
+    "resume_rejected": "Retomada recusada",
+    "resume_new_session": "Nova sessão",
+    "resume_unknown": "Desconhecido",
+    "diagnostic_value": "{{step}} · {{operation}}: {{error}}"
   },
   "terminate_dialog": {
     "title": "Parar esta execução?",

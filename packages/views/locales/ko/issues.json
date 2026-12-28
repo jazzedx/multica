@@ -1490,7 +1490,16 @@
     "detail_cache": "캐시 적중",
     "cache_hit_value": "{{percent}} · {{amount}} 절약",
     "detail_time": "시간",
-    "detail_branch": "브랜치"
+    "detail_branch": "브랜치",
+    "detail_stop_reason": "종료 사유",
+    "detail_resume": "세션 재개",
+    "detail_diagnostics": "시작 진단",
+    "resume_not_requested": "요청되지 않음",
+    "resume_resumed": "이전 세션 재개됨",
+    "resume_rejected": "재개 거부됨",
+    "resume_new_session": "새 세션",
+    "resume_unknown": "알 수 없음",
+    "diagnostic_value": "{{step}} · {{operation}}: {{error}}"
   },
   "terminate_dialog": {
     "title": "이 실행을 중지할까요?",

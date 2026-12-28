@@ -1490,7 +1490,16 @@
     "detail_cache": "キャッシュヒット",
     "cache_hit_value": "{{percent}} · {{amount}} 節約",
     "detail_time": "時刻",
-    "detail_branch": "ブランチ"
+    "detail_branch": "ブランチ",
+    "detail_stop_reason": "終了理由",
+    "detail_resume": "セッション再開",
+    "detail_diagnostics": "起動診断",
+    "resume_not_requested": "再開未要求",
+    "resume_resumed": "前のセッションを再開",
+    "resume_rejected": "再開が拒否されました",
+    "resume_new_session": "新しいセッション",
+    "resume_unknown": "不明",
+    "diagnostic_value": "{{step}} · {{operation}}：{{error}}"
   },
   "terminate_dialog": {
     "title": "この実行を停止しますか？",

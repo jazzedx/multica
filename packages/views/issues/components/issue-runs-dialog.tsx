@@ -1146,6 +1146,33 @@ function RunDetails({ id, run, reason }: { id: string; run: TimelineRun; reason:
             </TruncatedTooltip>
           </>
         )}
+        {run.task.stop_reason && (
+          <>
+            <dt className="text-muted-foreground">{t(($) => $.runs_timeline.detail_stop_reason)}</dt>
+            <dd className="min-w-0 break-words font-mono text-micro">{run.task.stop_reason}</dd>
+          </>
+        )}
+        {run.task.outcome?.resume_status && (
+          <>
+            <dt className="text-muted-foreground">{t(($) => $.runs_timeline.detail_resume)}</dt>
+            <dd className="min-w-0 break-words">
+              {t(($) => $.runs_timeline[`resume_${run.task.outcome?.resume_status}` as keyof typeof $.runs_timeline] ?? run.task.outcome?.resume_status)}
+              {run.task.outcome.resume_reason ? ` · ${run.task.outcome.resume_reason}` : ""}
+            </dd>
+          </>
+        )}
+        {run.task.outcome?.diagnostics?.system_error && (
+          <>
+            <dt className="text-muted-foreground">{t(($) => $.runs_timeline.detail_diagnostics)}</dt>
+            <dd className="min-w-0 break-words text-micro">
+              {t(($) => $.runs_timeline.diagnostic_value, {
+                step: run.task.outcome?.diagnostics?.step ?? "",
+                operation: run.task.outcome?.diagnostics?.operation ?? "",
+                error: run.task.outcome?.diagnostics?.system_error ?? "",
+              })}
+            </dd>
+          </>
+        )}
       </dl>
     </div>
   );

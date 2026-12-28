@@ -9083,11 +9083,20 @@ func qualifyTaskModel(
 }
 
 func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot int, taskLog *slog.Logger) (taskResult TaskResult, returnErr error) {
+	defer func() {
+		if returnErr != nil && taskResult.Outcome == nil {
+			if outcome := startupOutcomeFromError(returnErr); outcome != nil {
+				taskResult.Outcome = outcome
+			}
+		}
+	}()
 	// Captured before any fresh-session fallback clears task.PriorSessionID:
 	// the terminal outcome must report which session was requested and what
 	// happened to it.
 	priorSessionID := task.PriorSessionID
+	priorWorkDir := task.PriorWorkDir
 	freshRetryHappened := false
+	resumeDropReason := ""
 	phaseRecorder := taskPhaseRecorderFromContext(ctx)
 	phaseRecorder.Mark(taskPhasePrepareStarted)
 	phaseMeter := taskPhaseMeterFromContext(ctx)
@@ -9187,6 +9196,14 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	}
 	if !ok {
 		return TaskResult{}, fmt.Errorf("no agent configured for provider %q", provider)
+	}
+	if !usesCustomProfileCommand {
+		// VTX-461 pre-flight: verify the resolved executable is runnable before
+		// building the environment, and report a structured diagnostic when it
+		// is not (sanitized path, operation, OS error, time).
+		if err := preflightExecutable(entry.Path); err != nil {
+			return TaskResult{}, err
+		}
 	}
 
 	// Multica's own MCP servers (Connected Apps, plugin hooks) go only to a
@@ -9869,6 +9886,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 	}
 	phaseRecorder.Mark(taskPhaseEnvironmentReady)
+	if err := preflightWorkDir(env.WorkDir); err != nil {
+		return TaskResult{}, err
+	}
 	// Belt-and-suspenders: also mark whatever root we ended up with, in case
 	// future changes diverge from ResolveRootDir.
 	if env.RootDir != resolvedRoot && env.RootDir != "" {
@@ -10128,6 +10148,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		transcriptMigrated,
 		taskLog,
 	)
+	if priorSessionID != "" && task.PriorSessionID == "" {
+		resumeDropReason = "session_unavailable"
+		if priorWorkDir != "" && !sameExistingDir(env.WorkDir, priorWorkDir) {
+			resumeDropReason = "working_directory_changed"
+		}
+	}
 	// A reachable workdir or continued local worktree is not sufficient for a
 	// Codex resume: the prior thread's rollout must be in this task's CODEX_HOME
 	// sessions (MUL-4424 isolates them). Drop the resume before the brief is
@@ -10941,7 +10967,15 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// as session_rollout_missing on the terminal callback (MUL-5305).
 	defer func() {
 		taskResult.SessionRolloutMissing = sessionRolloutMissing
-		taskResult.Outcome = buildRunOutcome(result, priorSessionID, freshRetryHappened)
+		taskResult.Outcome = buildRunOutcome(result, runOutcomeInput{
+			PriorSessionID: priorSessionID,
+			PriorWorkDir:   priorWorkDir,
+			WorkDir:        env.WorkDir,
+			FreshRetry:     freshRetryHappened,
+			DropReason:     resumeDropReason,
+			RuntimeID:      task.RuntimeID,
+			Model:          model,
+		})
 	}()
 
 	switch result.Status {

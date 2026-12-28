@@ -416,6 +416,25 @@ export interface AgentTask {
     run_output_tokens?: number | null;
     effective_max_output_tokens?: number | null;
     limit_source?: string;
+    model?: string;
+    runtime_id?: string;
+    parent_run_id?: string;
+    resume_requested?: boolean | null;
+    resumed?: boolean | null;
+    resume_rejected?: boolean | null;
+    requested_session_id?: string;
+    actual_session_id?: string;
+    work_dir_matches?: boolean | null;
+    diagnostics?: {
+      step?: string;
+      operation?: string;
+      path?: string;
+      process_state?: string;
+      process_identity?: string;
+      exit_code?: number | null;
+      system_error?: string;
+      at?: string;
+    } | null;
   } | null;
   /** The input comment was edited or deleted, invalidating this run. */
   cancelled_by_comment_change?: boolean;
