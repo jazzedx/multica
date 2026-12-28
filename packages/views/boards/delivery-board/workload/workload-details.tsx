@@ -153,6 +153,23 @@ export function useCutoff(to: string | undefined, timeZone: string) {
   return `${t(($) => $.wl_cutoff)} ${label} · ${timeZone}`;
 }
 
+/**
+ * The server cache time of the code figures, formatted like the cutoff. The
+ * value is the snapshot's whole-hour refresh time, never the page-open time.
+ */
+export function useCodeRefreshed(refreshedAt: string | null | undefined, timeZone: string) {
+  const { t } = useT("overview");
+  const locale = useLocale();
+  if (!refreshedAt || !Number.isFinite(Date.parse(refreshedAt))) return "";
+  const label = new Intl.DateTimeFormat(locale, {
+    timeZone,
+    dateStyle: "medium",
+    timeStyle: "short",
+    hourCycle: "h23",
+  }).format(Date.parse(refreshedAt));
+  return t(($) => $.wl_code_refreshed, { time: label });
+}
+
 export function WorkloadCosts({
   details,
   onProject,

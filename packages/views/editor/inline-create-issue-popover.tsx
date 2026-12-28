@@ -27,8 +27,9 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { issueStatusCategory } from "@multica/core/issues";
 import { useCreateIssue } from "@multica/core/issues/mutations";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
+import { api } from "@multica/core/api";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
-import type { Issue, IssueAssigneeType, IssueStatus } from "@multica/core/types";
+import type { Issue, IssueAssigneeType, IssueRelationSuggestion, IssueStatus } from "@multica/core/types";
 import { isImeComposing } from "@multica/core/utils";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { ActorAvatar } from "../common/actor-avatar";
@@ -41,6 +42,11 @@ import {
 import { StatusPicker } from "../issues/components/pickers/status-picker";
 import { StatusIcon } from "../issues/components/status-icon";
 import { useStatusLabel } from "../issues/utils/status-label";
+import {
+  IssueRelationSuggestionPanel,
+  type PendingIssueRelation,
+} from "../issues/components/issue-relation-suggestion-panel";
+import { useIssueRelationSuggestions } from "../issues/components/use-issue-relation-suggestions";
 import { CreateRunHint } from "../issues/components/create-run-hint";
 import { useOptionalNavigation } from "../navigation";
 import {
@@ -107,6 +113,32 @@ export function InlineCreateIssuePopover({
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [positioned, setPositioned] = useState(false);
+  // Relation suggestions (VTX-447): the inline popover is one of the web
+  // create entries, so it matches the typed title against existing tasks
+  // through the same endpoint as the create-issue modal. A linked suggestion
+  // is written atomically with the create.
+  const [linkedRelation, setLinkedRelation] = useState<PendingIssueRelation | null>(null);
+  const relationSuggestions = useIssueRelationSuggestions({
+    workspaceId: wsId,
+    input: { title, description: "", attachmentIds: [], projectId: null, parentIssueId: null },
+  });
+  const linkSuggestion = (item: IssueRelationSuggestion) => {
+    if (item.relation_type === "weak") return;
+    setLinkedRelation({
+      issue_id: item.issue.id,
+      relation_type: item.relation_type as PendingIssueRelation["relation_type"],
+      reason: item.reason,
+      source: "suggestion",
+    });
+  };
+  const appendToExisting = async (item: IssueRelationSuggestion) => {
+    try {
+      await api.createComment(item.issue.id, title.trim());
+      onClose();
+    } catch {
+      setErrorMessage(tModals(($) => $.create_issue.relation_suggestions.append_failed));
+    }
+  };
 
   const floatingRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -202,6 +234,18 @@ export function InlineCreateIssuePopover({
         status,
         assignee_type: assigneeType,
         assignee_id: assigneeId,
+        ...(linkedRelation
+          ? {
+              relations: [
+                {
+                  issue_id: linkedRelation.issue_id,
+                  relation_type: linkedRelation.relation_type,
+                  reason: linkedRelation.reason,
+                  source: linkedRelation.source,
+                },
+              ],
+            }
+          : {}),
       });
 
       if (assigneeType && assigneeId) {
@@ -250,6 +294,7 @@ export function InlineCreateIssuePopover({
     }
   }, [
     title,
+    linkedRelation,
     sourceDoc.id,
     sourceDoc.title,
     status,
@@ -303,6 +348,28 @@ export function InlineCreateIssuePopover({
             e.preventDefault();
             void handleSubmit();
           }
+        }}
+      />
+
+      <IssueRelationSuggestionPanel
+        className="mx-0 mb-0"
+        items={relationSuggestions.items}
+        loading={relationSuggestions.loading}
+        failed={relationSuggestions.failed}
+        pending={linkedRelation ? [linkedRelation] : []}
+        onView={(item) => {
+          window.open(p.issueDetail(issueRouteRef(item.issue)), "_blank", "noopener,noreferrer");
+        }}
+        onAppend={(item) => {
+          void appendToExisting(item);
+        }}
+        onLink={linkSuggestion}
+        onUnlink={(issueId) => {
+          setLinkedRelation((prev) => (prev?.issue_id === issueId ? null : prev));
+        }}
+        onIgnore={() => {
+          relationSuggestions.dismiss();
+          setLinkedRelation(null);
         }}
       />
 

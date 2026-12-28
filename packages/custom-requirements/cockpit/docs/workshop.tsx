@@ -16,6 +16,11 @@ import { useAssistantAgent } from "../assistant-picker";
 import { askWorkshopAssistant } from "./api";
 import { ArchitectureBaselinePanel } from "./architecture-baseline";
 import { DOCS_COPY } from "./copy";
+import { CountCapsule, CountGlossary } from "./count-capsule";
+import {
+  buildWorkshopBasisCounts,
+  summarizeWorkshopMaterialSelection,
+} from "./count-model";
 import type { DocsCatalog } from "./model";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
 import { VariantPanel } from "./variant-panel";
@@ -220,7 +225,9 @@ function SourceGroup({
   if (sources.length === 0) return null;
   return (
     <div className="grid gap-1">
-      <h4 className="text-caption font-medium text-muted-foreground">{label}</h4>
+      <h4 className="text-caption font-medium text-muted-foreground" data-workshop-source-group>
+        {label}
+      </h4>
       <ul className="grid gap-1">
         {sources.map((source) => (
           <li
@@ -258,11 +265,14 @@ function SourceGroup({
 
 function ContextSources({
   context,
+  selectedMaterialCount = 0,
   onOpenStageDoc,
 }: {
   context: WorkshopContext;
+  selectedMaterialCount?: number;
   onOpenStageDoc?: (docId: string) => void;
 }) {
+  const basisCounts = useMemo(() => buildWorkshopBasisCounts(context), [context]);
   const total =
     context.knowledge.length +
     context.openQuestions.length +
@@ -281,11 +291,33 @@ function ContextSources({
         <p className="text-caption text-muted-foreground">{DOCS_COPY.workshop.sourcesEmpty}</p>
       ) : (
         <>
-          <SourceGroup label={sourceKindLabel("knowledge")} sources={context.knowledge} />
-          <SourceGroup label={sourceKindLabel("open_question")} sources={context.openQuestions} />
+          <SourceGroup
+            label={DOCS_COPY.workshop.sourceGroupKnowledge({
+              total: basisCounts.knowledge.total,
+              confirmed: basisCounts.knowledge.confirmed,
+              pending: basisCounts.knowledge.pending,
+            })}
+            sources={context.knowledge}
+          />
+          <SourceGroup
+            label={DOCS_COPY.workshop.sourceGroupOpenQuestions(basisCounts.openQuestions)}
+            sources={context.openQuestions}
+          />
           <SourceGroup label={sourceKindLabel("requirement")} sources={context.requirements} />
-          <SourceGroup label={sourceKindLabel("stage_doc")} sources={context.stageDocs} onOpenDoc={onOpenStageDoc} />
-          <SourceGroup label={sourceKindLabel("material")} sources={context.materials} />
+          <SourceGroup
+            label={DOCS_COPY.workshop.sourceGroupStageDocs(basisCounts.stageDocs)}
+            sources={context.stageDocs}
+            onOpenDoc={onOpenStageDoc}
+          />
+          <SourceGroup
+            label={DOCS_COPY.workshop.sourceGroupMaterials({
+              materials: basisCounts.materials,
+              confirmed: basisCounts.materialsConfirmed,
+              pending: basisCounts.materialsPending,
+              selected: selectedMaterialCount,
+            })}
+            sources={context.materials}
+          />
           <SourceGroup label={sourceKindLabel("archive_doc")} sources={context.archiveDocs} />
           {context.changeDiffs.length > 0 ? (
             <div className="grid gap-1">
@@ -473,12 +505,19 @@ export function WorkshopZone({
     [catalog, params.materialIds],
   );
   const assistantMaterialIds = materialSelection.explicit ? materialSelection.selectedIds : undefined;
+  const materialSelectionSummary = useMemo(
+    () => summarizeWorkshopMaterialSelection(materialSelection),
+    [materialSelection],
+  );
   const toggleMaterial = (id: string) => {
     const current = materialSelection.selectedIds;
     const exists = current.includes(id);
     if (exists && current.length <= 1) return;
     const next = exists ? current.filter((entry) => entry !== id) : [...current, id];
     setParams((prev) => ({ ...prev, materialIds: next }));
+  };
+  const restoreDefaultMaterials = () => {
+    setParams((prev) => ({ ...prev, materialIds: [] }));
   };
   const assemblyInput = useMemo(
     () => ({
@@ -495,6 +534,7 @@ export function WorkshopZone({
     () => assembleWorkshopContext({ ...assemblyInput, docSnapshots: snapshots }),
     [assemblyInput, snapshots],
   );
+  const basisCounts = useMemo(() => buildWorkshopBasisCounts(context), [context]);
   const loadContext = async (): Promise<WorkshopContext> => {
     const base = assembleWorkshopContext({ ...assemblyInput, docSnapshots: snapshots });
     const nextSnapshots = await loadWorkshopDocSnapshots(base);
@@ -1003,22 +1043,57 @@ export function WorkshopZone({
               {DOCS_COPY.workshop.capsuleRelated(workspaceSnapshot.capsules.relatedCount)}
             </Badge>
           </span>
-          <span data-workshop-capsule="basis-docs">
-            <Badge variant="outline">
-              {DOCS_COPY.workshop.capsuleBasisDocs(
-                workspaceSnapshot.capsules.stageDocCount,
-                workspaceSnapshot.capsules.archiveDocCount,
-              )}
-            </Badge>
-          </span>
-          <span data-workshop-capsule="materials">
-            <Badge variant="outline">
-              {DOCS_COPY.workshop.materialSelectSelected(
-                materialSelection.selectedIds.length,
-                materialSelection.options.length,
-              )}
-            </Badge>
-          </span>
+          <CountCapsule
+            capsuleAttr="workshop"
+            capsuleKey="basis-docs"
+            scope="workshop_basis"
+            label="依据阶段文档"
+            value={`${workspaceSnapshot.capsules.stageDocCount} 篇 · 依据归档 ${workspaceSnapshot.capsules.archiveDocCount} 篇`}
+            hint={DOCS_COPY.workshop.basisDocsHint(
+              workspaceSnapshot.capsules.stageDocCount,
+              workspaceSnapshot.capsules.archiveDocCount,
+            )}
+          />
+          <CountCapsule
+            capsuleAttr="workshop"
+            capsuleKey="materials"
+            scope="project"
+            label="已选素材"
+            value={`${materialSelectionSummary.selected}/${materialSelectionSummary.total}`}
+            modeBadge={
+              materialSelectionSummary.mode === "default_all"
+                ? DOCS_COPY.workshop.materialSelectModeDefault
+                : DOCS_COPY.workshop.materialSelectModeManual
+            }
+            materialMode={materialSelectionSummary.mode}
+            hint={
+              materialSelectionSummary.mode === "default_all"
+                ? DOCS_COPY.workshop.materialCapsuleDefaultHint(
+                    materialSelectionSummary.total,
+                    materialSelectionSummary.breakdown,
+                  )
+                : DOCS_COPY.workshop.materialCapsuleManualHint(
+                    materialSelectionSummary.selected,
+                    materialSelectionSummary.total,
+                    materialSelectionSummary.breakdown,
+                  )
+            }
+          />
+          <CountCapsule
+            capsuleAttr="workshop"
+            capsuleKey="basis-knowledge"
+            scope="workshop_basis"
+            label="依据知识"
+            value={`已确认 ${basisCounts.knowledge.confirmed} · 待确认 ${basisCounts.knowledge.pending} · 未决 OQ ${basisCounts.openQuestions}`}
+            hint={DOCS_COPY.workshop.basisKnowledgeHint({
+              knowledgeTotal: basisCounts.knowledge.total,
+              knowledgeConfirmed: basisCounts.knowledge.confirmed,
+              knowledgePending: basisCounts.knowledge.pending,
+              openQuestions: basisCounts.openQuestions,
+              templateLabel: template.label,
+            })}
+          />
+          <CountGlossary scope="workshop" />
         </div>
       </header>
 
@@ -1266,8 +1341,32 @@ export function WorkshopZone({
                   {DOCS_COPY.workshop.materialSelectTitle}
                 </legend>
                 <p className="text-caption text-muted-foreground">
-                  {DOCS_COPY.workshop.materialSelectHint}
+                  {DOCS_COPY.workshop.materialSelectHint()}
                 </p>
+                <div
+                  className="flex flex-wrap items-center gap-2"
+                  data-workshop-material-mode-note
+                >
+                  <p className="text-caption text-muted-foreground">
+                    {materialSelectionSummary.mode === "default_all"
+                      ? DOCS_COPY.workshop.materialSelectDefaultNote(materialSelectionSummary.total)
+                      : DOCS_COPY.workshop.materialSelectManualNote(
+                          materialSelectionSummary.selected,
+                          materialSelectionSummary.total,
+                        )}
+                  </p>
+                  {materialSelectionSummary.mode === "manual" ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      data-workshop-material-reset
+                      onClick={restoreDefaultMaterials}
+                    >
+                      {DOCS_COPY.workshop.materialSelectRestore}
+                    </Button>
+                  ) : null}
+                </div>
                 {materialSelection.options.length === 0 ? (
                   <p className="text-caption text-muted-foreground">
                     {DOCS_COPY.workshop.materialSelectEmpty}
@@ -1275,7 +1374,11 @@ export function WorkshopZone({
                 ) : (
                   <div className="grid max-h-36 gap-1 overflow-y-auto sm:grid-cols-2">
                     {materialSelection.options.map((option) => (
-                      <label key={option.id} className="flex min-w-0 items-center gap-2 text-label">
+                      <label
+                        key={option.id}
+                        title={DOCS_COPY.workshop.materialSelectRowHint}
+                        className="flex min-w-0 items-center gap-2 text-label"
+                      >
                         <input
                           type="checkbox"
                           data-workshop-material-option={option.id}
@@ -1291,6 +1394,7 @@ export function WorkshopZone({
                         <Badge
                           variant={option.confirmed ? "outline" : "secondary"}
                           data-workshop-material-status={option.id}
+                          title={DOCS_COPY.workshop.materialSelectRowHint}
                           className="shrink-0"
                         >
                           {option.confirmed
@@ -1301,13 +1405,26 @@ export function WorkshopZone({
                     ))}
                   </div>
                 )}
+                {materialSelection.options.length > 0 &&
+                materialSelection.selectedIds.length <= 1 ? (
+                  <p
+                    className="text-caption text-muted-foreground"
+                    data-workshop-material-min-note
+                  >
+                    {DOCS_COPY.workshop.materialSelectMinOne}
+                  </p>
+                ) : null}
                 {materialSelection.options.some((option) => !option.confirmed) ? (
                   <p className="text-caption text-muted-foreground">
                     {DOCS_COPY.workshop.materialSelectPendingNote}
                   </p>
                 ) : null}
               </fieldset>
-              <ContextSources context={context} onOpenStageDoc={onOpenStageDoc} />
+              <ContextSources
+                context={context}
+                selectedMaterialCount={materialSelectionSummary.selected}
+                onOpenStageDoc={onOpenStageDoc}
+              />
               {templateKey === "retro_summary" ? (
                 <p className="text-caption text-muted-foreground">
                   {DOCS_COPY.variants.summaryTemplateHint}

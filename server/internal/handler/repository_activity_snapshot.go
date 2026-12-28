@@ -21,12 +21,46 @@ import (
 // each snapshot's newest commit every hour and only re-reads the code
 // host when that commit changed; pages show the timestamp of the last refresh.
 const (
-	activitySnapshotObserveInterval = time.Hour
-	activitySnapshotObserveTimeout  = 90 * time.Second
-	activitySnapshotFanout          = 4
-	activitySnapshotSweepBatch      = 200
-	activityIdentityVersion         = 1
+	activitySnapshotObserveTimeout = 90 * time.Second
+	activitySnapshotFanout         = 4
+	activitySnapshotSweepBatch     = 200
+	activityIdentityVersion        = 1
 )
+
+// activityHourStart truncates an instant to its UTC hour. The hourly observer
+// runs on this boundary, and a snapshot's refresh time is shown on this
+// boundary, so the boards display a whole hour instead of the second a page
+// was opened.
+func activityHourStart(t time.Time) time.Time {
+	return t.UTC().Truncate(time.Hour)
+}
+
+// activityCacheWindow returns the window a snapshot is keyed on. A rolling
+// window ("last N days ending now") moves at the second, so keying a snapshot
+// on the exact request window created a new row — and a new sweep of every
+// repository from the code host — on each page open. A window that ends
+// mid-day is widened to the end of its local day, the same calendar-day range
+// the code activity page and the pipeline board already ask for. Every page
+// open through the day then shares one snapshot, which the hourly observer
+// refreshes in place.
+func activityCacheWindow(since, until time.Time, loc *time.Location) (time.Time, time.Time) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	local := until.In(loc)
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	if !until.Equal(midnight) {
+		until = midnight.AddDate(0, 0, 1)
+	}
+	return since, until.UTC()
+}
+
+// snapshotObserveDue reports a snapshot whose last observation happened in an
+// earlier hour, so the hourly observer (and a page open after a missed sweep)
+// refreshes it.
+func snapshotObserveDue(snap activitySnapshot, now time.Time) bool {
+	return activityHourStart(snap.observedAt).Before(activityHourStart(now))
+}
 
 type activitySnapshot struct {
 	workspace   pgtype.UUID
@@ -144,6 +178,17 @@ func (h *Handler) touchActivitySnapshotObserved(ctx context.Context, row activit
 	return err
 }
 
+// touchActivitySnapshotRefreshed marks an hourly observation that confirmed
+// the cached window. The refresh time is the whole hour the observer ran, so
+// the boards show the cache clock rather than the time a page was opened.
+func (h *Handler) touchActivitySnapshotRefreshed(ctx context.Context, row activitySnapshot, refreshedAt, observedAt time.Time) error {
+	_, err := h.DB.Exec(ctx, `UPDATE repository_activity_snapshots SET refreshed_at=$7, observed_at=$8
+		WHERE workspace_id=$1 AND repository_id=$2 AND cache_scope=$3 AND window_kind=$4
+		  AND since_at=$5 AND until_at=$6`,
+		row.workspace, row.repository, row.scope, row.kind, row.since, row.until, refreshedAt, observedAt)
+	return err
+}
+
 // cachedRepositoryActivity serves a window from the persistent snapshot cache
 // when one exists and loads it from the code host otherwise. The short
 // in-memory cache still coalesces concurrent readers of the same snapshot key.
@@ -161,14 +206,17 @@ func (h *Handler) cachedRepositoryActivity(
 	}
 	row := activitySnapshot{workspace: ws, repository: repoID, scope: scope, kind: kind, since: a.since, until: a.until}
 	run := func() (repoactivity.History, error) {
+		now := time.Now().UTC()
 		if snap, ok, err := h.loadActivitySnapshot(ctx, row); err == nil && ok {
-			if time.Since(snap.observedAt) >= activitySnapshotObserveInterval || snapshotNeedsIdentity(snap) {
+			if snapshotObserveDue(snap, now) || snapshotNeedsIdentity(snap) {
 				due := snap
 				due.history = repoactivity.History{}
 				h.triggerActivitySnapshotObserve(due)
 			}
 			hist := snap.history
-			hist.RefreshedAt = snap.refreshedAt
+			// Rows written before the hourly clock carry the second a page was
+			// opened; show their whole hour instead.
+			hist.RefreshedAt = activityHourStart(snap.refreshedAt)
 			hist.ObservedAt = snap.observedAt
 			return hist, nil
 		}
@@ -176,13 +224,13 @@ func (h *Handler) cachedRepositoryActivity(
 		if err != nil {
 			return hist, err
 		}
-		now := time.Now().UTC()
-		hist.RefreshedAt, hist.ObservedAt = now, now
+		stamp := activityHourStart(now)
+		hist.RefreshedAt, hist.ObservedAt = stamp, now
 		hist.IdentityVersion = activityIdentityVersion
 		saved := row
 		saved.history = hist
 		saved.headSHA = historyHeadSHA(hist)
-		saved.refreshedAt, saved.observedAt = now, now
+		saved.refreshedAt, saved.observedAt = stamp, now
 		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		_ = h.saveActivitySnapshot(saveCtx, saved)
 		cancel()
@@ -235,16 +283,23 @@ func (h *Handler) touchSnapshot(ctx context.Context, snap activitySnapshot, at t
 	_ = h.touchActivitySnapshotObserved(touchCtx, snap, at)
 }
 
+func (h *Handler) refreshSnapshotClock(ctx context.Context, snap activitySnapshot, refreshedAt, observedAt time.Time) {
+	touchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = h.touchActivitySnapshotRefreshed(touchCtx, snap, refreshedAt, observedAt)
+}
+
 // observeActivitySnapshot checks the newest commit in the window. An unchanged
-// head only advances observed_at; a changed head reloads the full window (the
-// commit archive reuses its verified tail) and stores it with a new
-// refreshed_at.
+// head advances observed_at and stamps the whole hour as refreshed_at; a
+// changed head reloads the full window (the commit archive reuses its verified
+// tail) and stores it with the same hourly refreshed_at.
 func (h *Handler) observeActivitySnapshot(ctx context.Context, snap activitySnapshot) bool {
 	current, ok, err := h.loadActivitySnapshot(ctx, snap)
 	if err != nil || !ok {
 		return false
 	}
 	now := time.Now().UTC()
+	stamp := activityHourStart(now)
 	source, member, ok := h.snapshotObserverSource(ctx, current)
 	if !ok {
 		h.touchSnapshot(ctx, current, now)
@@ -266,7 +321,7 @@ func (h *Handler) observeActivitySnapshot(ctx context.Context, snap activitySnap
 		headSHA = head.SHA
 	}
 	if headSHA == current.headSHA && !snapshotNeedsIdentity(current) {
-		h.touchSnapshot(ctx, current, now)
+		h.refreshSnapshotClock(ctx, current, stamp, now)
 		return true
 	}
 	hist, err := h.refreshActivitySnapshotHistory(ctx, current.workspace, member, current.repository, client, current.kind, current.since, current.until)
@@ -274,14 +329,14 @@ func (h *Handler) observeActivitySnapshot(ctx context.Context, snap activitySnap
 		h.touchSnapshot(ctx, current, now)
 		return false
 	}
-	hist.RefreshedAt, hist.ObservedAt = now, now
+	hist.RefreshedAt, hist.ObservedAt = stamp, now
 	hist.IdentityVersion = activityIdentityVersion
 	if stamped := historyHeadSHA(hist); stamped != "" {
 		headSHA = stamped
 	}
 	current.history = hist
 	current.headSHA = headSHA
-	current.refreshedAt, current.observedAt = now, now
+	current.refreshedAt, current.observedAt = stamp, now
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	return h.saveActivitySnapshot(saveCtx, current) == nil
@@ -406,7 +461,9 @@ func (h *Handler) RunActivitySnapshots(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Minute)
 	defer ticker.Stop()
 	// Catch up immediately after a restart (and after an identity-version
-	// bump) instead of waiting for the first tick.
+	// bump) instead of waiting for the first tick. The sweep only picks rows
+	// last observed in an earlier hour, so each snapshot refreshes once per
+	// hour, shortly after the hour turns, and stamps that whole hour.
 	h.sweepActivitySnapshots(ctx)
 	for {
 		select {
@@ -424,12 +481,13 @@ func (h *Handler) sweepActivitySnapshots(ctx context.Context) {
 	}
 	rows, err := h.DB.Query(ctx, `SELECT workspace_id, repository_id, cache_scope, window_kind, since_at, until_at
 		FROM repository_activity_snapshots
-		WHERE observed_at <= now() - $1::interval
+		WHERE (observed_at < date_trunc('hour', now())
+		       AND until_at >= now() - interval '2 days')
 		   OR (window_kind = 'history'
 		       AND COALESCE((history->>'IdentityVersion')::int, 0) < 1
 		       AND jsonb_array_length(COALESCE(history->'Commits', '[]'::jsonb)) > 0)
 		ORDER BY observed_at
-		LIMIT $2`, activitySnapshotObserveInterval, activitySnapshotSweepBatch)
+		LIMIT $1`, activitySnapshotSweepBatch)
 	if err != nil {
 		return
 	}

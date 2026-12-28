@@ -760,6 +760,9 @@ func init() {
 	issueCreateCmd.Flags().Bool("assignee-picker", false, "Assign to the agent or squad selected in Quick Create (requires quick-create task context; mutually exclusive with --assignee and --assignee-id)")
 	issueCreateCmd.Flags().String("parent", "", "Parent issue ID")
 	issueCreateCmd.Flags().StringArray("blocked-by", nil, "Issue to wait for before starting (repeatable; UUID or identifier)")
+	issueCreateCmd.Flags().String("link", "", "Related issue to link the new issue to (UUID or identifier); written atomically with the create")
+	issueCreateCmd.Flags().String("relation-type", "related", "Relation type for --link: duplicate, related, parent, or dependency")
+	issueCreateCmd.Flags().Bool("no-relation-suggestions", false, "Skip the pre-create search for possibly related issues")
 	issueCreateCmd.Flags().Int("stage", 0, "Stage ordinal (>=1) grouping this sub-issue into an ordered barrier group under its parent; omit for unstaged. Later stages wait for all earlier stages. Use todo for automatic start; for a parent checkpoint, use a parked status or leave the child unassigned in a status with no workflow handoff.")
 	issueCreateCmd.Flags().String("project", "", "Project ID")
 	issueCreateCmd.Flags().String("start-date", "", "Start date (calendar day, YYYY-MM-DD)")
@@ -2065,6 +2068,73 @@ func runIssueCreate(cmd *cobra.Command, _ []string) error {
 	}
 	if len(attachmentIDs) > 0 {
 		body["attachment_ids"] = attachmentIDs
+	}
+
+	linkRef, _ := cmd.Flags().GetString("link")
+	relationType, _ := cmd.Flags().GetString("relation-type")
+	relationSuggestionsDisabled, _ := cmd.Flags().GetBool("no-relation-suggestions")
+	if linkRef != "" {
+		if relationType == "" {
+			relationType = "related"
+		}
+		switch relationType {
+		case "duplicate", "related", "parent", "dependency":
+		default:
+			return fmt.Errorf("--relation-type must be duplicate, related, parent, or dependency")
+		}
+		target, err := resolveIssueRef(ctx, client, linkRef)
+		if err != nil {
+			return fmt.Errorf("resolve --link issue: %w", err)
+		}
+		body["relations"] = []map[string]any{{
+			"issue_id":      target.ID,
+			"relation_type": relationType,
+			"reason":        "linked from command line",
+			"source":        "manual",
+		}}
+	}
+
+	// Possibly related issues (VTX-447): print up to 3 suggestions to stderr
+	// before creating. A failure or timeout never blocks the create.
+	if !relationSuggestionsDisabled {
+		wsID := client.WorkspaceID
+		if wsID != "" {
+			suggestBody := map[string]any{"title": title}
+			if hasDesc && desc != "" {
+				suggestBody["description"] = desc
+			}
+			if len(attachmentIDs) > 0 {
+				suggestBody["attachment_ids"] = attachmentIDs
+			}
+			if pid, ok := body["project_id"]; ok {
+				suggestBody["project_id"] = pid
+			}
+			if parent, ok := body["parent_issue_id"]; ok {
+				suggestBody["parent_issue_id"] = parent
+			}
+			var suggestionResp struct {
+				Items []struct {
+					Issue struct {
+						Identifier string `json:"identifier"`
+						Title      string `json:"title"`
+						Status     string `json:"status"`
+					} `json:"issue"`
+					RelationType   string `json:"relation_type"`
+					Reason         string `json:"reason"`
+					HighSimilarity bool   `json:"high_similarity"`
+				} `json:"items"`
+			}
+			suggestCtx, suggestCancel := context.WithTimeout(ctx, 6*time.Second)
+			suggestErr := client.PostJSON(suggestCtx, "/api/workspaces/"+wsID+"/issue-relation-suggestions", suggestBody, &suggestionResp)
+			suggestCancel()
+			if suggestErr == nil && len(suggestionResp.Items) > 0 {
+				fmt.Fprintln(os.Stderr, "Possibly related issues:")
+				for _, item := range suggestionResp.Items {
+					fmt.Fprintf(os.Stderr, "  %s  %s  [%s]  %s\n", item.Issue.Identifier, item.Issue.Title, item.RelationType, item.Reason)
+				}
+				fmt.Fprintln(os.Stderr, "Link one with --link <identifier> --relation-type <type>; otherwise the new issue is created without a relation.")
+			}
+		}
 	}
 
 	var result map[string]any
@@ -3593,7 +3663,7 @@ func runIssueRuns(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	headers := []string{"ID", "AGENT", "STATUS", "STARTED", "COMPLETED", "ERROR"}
+	headers := []string{"ID", "AGENT", "STATUS", "STOP REASON", "STARTED", "COMPLETED", "ERROR"}
 	rows := make([][]string, 0, len(runs))
 	for _, r := range runs {
 		started := issueTableTime(strVal(r, "started_at"))
@@ -3607,6 +3677,7 @@ func runIssueRuns(cmd *cobra.Command, args []string) error {
 			displayID(strVal(r, "id"), fullID),
 			actors.agent(strVal(r, "agent_id")),
 			strVal(r, "status"),
+			runStopReasonLabel(strVal(r, "stop_reason"), strVal(r, "stop_reason_class")),
 			started,
 			completed,
 			errMsg,
@@ -3614,6 +3685,22 @@ func runIssueRuns(cmd *cobra.Command, args []string) error {
 	}
 	cli.PrintTable(os.Stdout, headers, rows)
 	return nil
+}
+
+// runStopReasonLabel renders the stop reason column: the unified class with
+// the raw provider value in parentheses when the two differ, so an operator
+// can tell "output limit" from "completed" without reading the JSON body.
+func runStopReasonLabel(raw, class string) string {
+	switch {
+	case class == "" && raw == "":
+		return "-"
+	case class == "":
+		return raw
+	case raw == "" || strings.EqualFold(raw, class):
+		return class
+	default:
+		return class + " (" + raw + ")"
+	}
 }
 
 func runIssueUsage(cmd *cobra.Command, args []string) error {

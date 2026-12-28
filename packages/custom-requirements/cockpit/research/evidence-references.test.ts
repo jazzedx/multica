@@ -23,6 +23,7 @@ describe("evidence references", () => {
         {
           materialId: "MAT-001",
           docId: "doc-1",
+          name: "客户访谈",
           source: "客户现场",
           collectedAt: "2026-12-20",
           searchableText: "张明：库存盘点每月一次。\n\n李华：差异复核。",
@@ -34,9 +35,49 @@ describe("evidence references", () => {
     expect(resolved?.quote).toBe("差异复核。");
     expect(resolved?.speaker).toBe("李华");
     expect(resolved?.source).toBe("客户现场");
+    expect(resolved?.materialName).toBe("客户访谈");
+    expect(resolved?.speakerLabel).toBe("李华");
+    expect(resolved?.position).toBe("第 2 段");
+    expect(resolved?.paragraphIndex).toBe(2);
+    expect(resolved?.collectedAt).toBe("2026-12-20");
     expect(resolveEvidenceRef(catalog, { materialId: "MAT-001", anchor: "p-99" })).toBeNull();
     expect(resolveEvidenceRef(catalog, { materialId: "MAT-009", anchor: "p-01" })).toBeNull();
     expect(resolveEvidenceRef(null, { materialId: "MAT-001", anchor: "p-01" })).toBeNull();
+  });
+
+  it("applies paragraph metadata overrides to resolved evidence", () => {
+    const catalog = {
+      materials: [
+        {
+          materialId: "MAT-001",
+          docId: "doc-1",
+          name: "客户访谈",
+          source: "客户现场",
+          collectedAt: "2026-12-20",
+          searchableText: "张明：库存盘点每月一次。\n\n李华：差异复核。",
+          speaker: "",
+          paragraphMeta: [
+            {
+              anchor: "p-02",
+              source: "客户现场访谈",
+              collectedAt: "2026-12-19 14:00",
+              speaker: "王磊",
+              role: "仓库主管",
+              position: "第 8 段 · §2.1",
+            },
+          ],
+        },
+      ],
+    } as unknown as ProjectKnowledgeBase;
+    const resolved = resolveEvidenceRef(catalog, { materialId: "MAT-001", anchor: "p-02" });
+    expect(resolved).toMatchObject({
+      materialName: "客户访谈",
+      source: "客户现场访谈",
+      collectedAt: "2026-12-19 14:00",
+      speaker: "王磊",
+      speakerLabel: "王磊（仓库主管）",
+      position: "第 8 段 · §2.1",
+    });
   });
 
   it("builds shareable deep links and filters invalid params", () => {

@@ -31,25 +31,36 @@ export function ResearchZoneRail({
       data-surface="rail"
       className="flex min-w-0 max-w-full flex-row gap-0.5 overflow-x-auto rounded-xl border border-sidebar-border bg-app-shell p-1.5 lg:min-h-0 lg:flex-col lg:overflow-x-visible lg:overflow-y-auto"
     >
-      {RESEARCH_ZONES.map((definition) => {
+      {RESEARCH_ZONES.map((definition, index) => {
         const active = definition.id === zone;
         const count = counts?.[definition.id];
+        const prev = RESEARCH_ZONES[index - 1];
+        const showGroupHeading = !prev || prev.group !== definition.group;
         return (
-          <button
-            key={definition.id}
-            type="button"
-            data-zone={definition.id}
-            aria-current={active ? "page" : undefined}
-            onClick={() => onSelect(definition.id)}
-            className={cn(railRowClass, active && railRowActive, focusRing)}
-          >
-            <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.zoneLabels[definition.id]}</span>
-            {typeof count === "number" ? (
-              <Badge variant="outline" className="shrink-0 tabular-nums">
-                {count}
-              </Badge>
+          <div key={definition.id} className="contents">
+            {showGroupHeading ? (
+              <span
+                data-zone-group={definition.group}
+                className="mt-1 shrink-0 px-2 text-caption font-medium text-muted-foreground first:mt-0"
+              >
+                {RESEARCH_COPY.zoneGroups[definition.group]}
+              </span>
             ) : null}
-          </button>
+            <button
+              type="button"
+              data-zone={definition.id}
+              aria-current={active ? "page" : undefined}
+              onClick={() => onSelect(definition.id)}
+              className={cn(railRowClass, active && railRowActive, focusRing)}
+            >
+              <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.zoneLabels[definition.id]}</span>
+              {typeof count === "number" ? (
+                <Badge variant="outline" className="shrink-0 tabular-nums">
+                  {count}
+                </Badge>
+              ) : null}
+            </button>
+          </div>
         );
       })}
     </nav>

@@ -1,7 +1,9 @@
 import { ANALYSIS_GATE_SEQUENCE, analysisArtifacts, type AnalysisGateId } from "../../lifecycle";
 import type { AnalysisPackage } from "./analysis-model";
+import { summarizeKnowledgeRefs } from "./count-model";
 import {
   ANALYSIS_ARTIFACT_CONFIGS,
+  isOpenQuestion,
   stageDocMatchesRequirement,
   type AnalysisArtifactKind,
   type DocsCatalog,
@@ -47,7 +49,13 @@ export function buildStudioSteps(input: {
 
 export interface StudioContextCapsuleCounts {
   materials: number;
+  materialFound: number;
+  materialMissing: number;
   knowledge: number;
+  knowledgeConfirmed: number;
+  knowledgePending: number;
+  knowledgeMissing: number;
+  knowledgeDeprecated: number;
   pendingKnowledge: number;
   openQuestions: number;
   stageDocs: number;
@@ -56,12 +64,20 @@ export interface StudioContextCapsuleCounts {
 export function buildStudioContextCapsules(
   pkg: Pick<AnalysisPackage, "materials" | "knowledge" | "openQuestions" | "stageDocs">,
 ): StudioContextCapsuleCounts {
+  const materialFound = pkg.materials.filter((material) => material.found).length;
+  const knowledge = summarizeKnowledgeRefs(
+    pkg.knowledge.filter((ref) => !isOpenQuestion({ id: ref.id })),
+  );
   return {
     materials: pkg.materials.length,
-    knowledge: pkg.knowledge.length,
-    pendingKnowledge: pkg.knowledge.filter(
-      (ref) => ref.found && ref.status !== "已确认" && ref.status !== "已废弃",
-    ).length,
+    materialFound,
+    materialMissing: pkg.materials.length - materialFound,
+    knowledge: knowledge.total,
+    knowledgeConfirmed: knowledge.confirmed,
+    knowledgePending: knowledge.pending,
+    knowledgeMissing: knowledge.missing,
+    knowledgeDeprecated: knowledge.deprecated,
+    pendingKnowledge: knowledge.pending,
     openQuestions: pkg.openQuestions.length,
     stageDocs: pkg.stageDocs.length,
   };

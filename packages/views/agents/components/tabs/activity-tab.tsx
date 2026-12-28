@@ -44,7 +44,7 @@ import {
   ObjectSectionCard,
 } from "../../../layout/object-page";
 import { taskStatusConfig } from "../../config";
-import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel } from "./task-failure";
+import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel, stopReasonOverrideLabel } from "./task-failure";
 import { useTaskFailureTarget } from "./task-failure-target";
 import { Sparkline } from "../sparkline";
 import { useT, useTimeAgo } from "../../../i18n";
@@ -560,7 +560,7 @@ function useTaskRowModel(task: AgentTask) {
   const failureTarget = useTaskFailureTarget(task);
   const failureLabel =
     task.status === "failed"
-      ? failureReasonLabel(task.failure_reason, t, failureTarget)
+      ? stopReasonOverrideLabel(task, t) ?? failureReasonLabel(task.failure_reason, t, failureTarget)
       : cancelReasonLabel(task, t);
   const statusLabel = cancellationActorLabel(task, t) ?? taskStatusLabel(task.status, t);
   const issuePath = paths.issueDetail(issueRouteRef({ id: task.issue_id, identifier: issue?.identifier || task.issue_identifier }));

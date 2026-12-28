@@ -1938,6 +1938,8 @@ export interface InlineArtifactStreamProps {
   onChanged: () => void;
   onGateApproved?: (gateId: AnalysisGateId) => void;
   onFocusReview?: (ref: InlineArtifactRef) => void;
+  /** Opens focus review for the requirement shown in the inline requirement gate card. */
+  onEnterFocusReview?: (requirementId: string) => void;
 }
 
 export function InlineArtifactStream({
@@ -1955,6 +1957,7 @@ export function InlineArtifactStream({
   onChanged,
   onGateApproved,
   onFocusReview,
+  onEnterFocusReview,
 }: InlineArtifactStreamProps) {
   const updateIssue = useUpdateIssue();
   const [localApprovals, setLocalApprovals] = useState<{
@@ -2251,9 +2254,25 @@ export function InlineArtifactStream({
             </p>
           </div>
         </div>
-        <Badge variant="outline" className="shrink-0">
-          {effectiveRequirement.status}
-        </Badge>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Badge variant="outline" className="shrink-0">
+            {effectiveRequirement.status}
+          </Badge>
+          {onEnterFocusReview ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-inline-focus-review-enter
+              aria-label={DOCS_COPY.focusReview.enterAria(
+                `${effectiveRequirement.id} ${effectiveRequirement.title}`,
+              )}
+              onClick={() => onEnterFocusReview(effectiveRequirement.id)}
+            >
+              {DOCS_COPY.focusReview.enter}
+            </Button>
+          ) : null}
+        </div>
       </div>
       <p className="text-caption text-muted-foreground">
         {DOCS_COPY.inlineArtifact.sessionGateHint}
@@ -2292,6 +2311,12 @@ export function InlineArtifactStream({
           );
         })}
       </ol>
+
+      {onEnterFocusReview ? (
+        <p data-inline-focus-review-hint className="break-words text-caption text-muted-foreground">
+          {DOCS_COPY.inlineArtifact.gateProgressFocusHint}
+        </p>
+      ) : null}
 
       {timelineStatus === "loading" ? (
         <p

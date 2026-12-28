@@ -295,6 +295,7 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 		sawResult := turn.sawResult
 		resultIsError := turn.resultIsError
 		terminalReasonError := turn.terminalReasonError
+		finalStopReason := turn.finalStopReason
 		sawAsyncLaunch := turn.sawAsyncLaunch
 		backgroundPending := turn.background.pending()
 		sessionID := turn.sessionID
@@ -306,6 +307,9 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 			backgroundPending = final.backgroundPending
 			sessionID = final.sessionID
 			lastAssistantText = final.lastAssistantText
+			if final.stopReason != "" {
+				finalStopReason = final.stopReason
+			}
 		}
 		finalResultText := turn.finalResultText
 		lastUsageResult := turn.lastUsageResult
@@ -488,6 +492,7 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 			SessionID:      reportedSessionID,
 			Usage:          usage,
 			ResumeRejected: resumeRejected,
+			StopReason:     finalStopReason,
 		}
 	}()
 
@@ -538,15 +543,18 @@ type claudeTurn struct {
 	// turn's answer when the CLI reports that command's lifecycle, or another
 	// command started first. Once the own command starts, every result
 	// counts, whatever other commands do meanwhile (folded in, cancelled).
-	otherCommandStarted      bool
-	ownLifecycleReported     bool
-	ownCommandStarted        bool
-	lastAssistantText        string
-	finalResultText          string
-	sawResult                bool
-	resultIsError            bool
-	terminalReasonError      string
-	sawRefusalNoFallback     bool
+	otherCommandStarted  bool
+	ownLifecycleReported bool
+	ownCommandStarted    bool
+	lastAssistantText    string
+	finalResultText      string
+	sawResult            bool
+	resultIsError        bool
+	terminalReasonError  string
+	sawRefusalNoFallback bool
+	// finalStopReason is the last result frame's raw API stop_reason, carried
+	// to Result.StopReason so the end reason survives past this adapter.
+	finalStopReason          string
 	sessionID                string
 	lastUsageResult          *claudeSDKMessage
 	lastRawModelUsage        map[string]TokenUsage
@@ -595,6 +603,7 @@ type claudeTurnFinal struct {
 	backgroundPending string
 	sessionID         string
 	sawAsyncLaunch    bool
+	stopReason        string
 }
 
 func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
@@ -720,6 +729,7 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 		t.sawResult = true
 		t.finalResultText = msg.ResultText
 		t.resultIsError = msg.IsError
+		t.finalStopReason = msg.StopReason
 		t.terminalReasonError = claudeTerminalReasonFailure(msg.TerminalReason, msg.ResultText)
 		if t.terminalReasonError == "" {
 			t.terminalReasonError = claudeRefusalFailure(msg.StopReason, t.sawRefusalNoFallback, msg.IsError, msg.ResultText)
@@ -840,6 +850,7 @@ func (t *claudeTurn) endIfDoneLocked() (end, failed bool) {
 		backgroundPending: t.background.pending(),
 		sessionID:         t.sessionID,
 		sawAsyncLaunch:    t.sawAsyncLaunch,
+		stopReason:        t.finalStopReason,
 	}
 	return true, failed
 }

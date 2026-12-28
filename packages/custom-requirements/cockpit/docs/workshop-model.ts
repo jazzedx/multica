@@ -334,22 +334,37 @@ export function buildWorkshopMaterialOptions(catalog: DocsCatalog | null): Works
   return options;
 }
 
+export type WorkshopMaterialSelectionMode = "default_all" | "manual";
+
+export interface WorkshopMaterialSelection {
+  options: WorkshopMaterialOption[];
+  selectedIds: string[];
+  /** Compatibility flag: mode === "manual". */
+  explicit: boolean;
+  mode: WorkshopMaterialSelectionMode;
+}
+
 /** Effective selected material ids + option list for the workshop checkbox UI. */
 export function resolveWorkshopMaterialSelection(
   catalog: DocsCatalog | null,
   materialIds?: readonly string[],
-): { options: WorkshopMaterialOption[]; selectedIds: string[]; explicit: boolean } {
+): WorkshopMaterialSelection {
   const options = buildWorkshopMaterialOptions(catalog);
   const wanted = new Set(
     (materialIds ?? []).map((id) => id.trim().toUpperCase()).filter(Boolean),
   );
   if (wanted.size === 0) {
-    return { options, selectedIds: options.map((option) => option.id), explicit: false };
+    return {
+      options,
+      selectedIds: options.map((option) => option.id),
+      explicit: false,
+      mode: "default_all",
+    };
   }
   const selectedIds = options
     .filter((option) => wanted.has(option.id.toUpperCase()))
     .map((option) => option.id);
-  return { options, selectedIds, explicit: true };
+  return { options, selectedIds, explicit: true, mode: "manual" };
 }
 
 export function defaultWorkshopParams(

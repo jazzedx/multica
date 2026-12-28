@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { IssueView } from "@multica/core/api/schemas";
@@ -73,10 +74,16 @@ const controller = {
   hasActiveFilters: false,
   isRefreshing: false,
   surfaceIssues: [],
+  visibleStatuses: [],
   workingAgents: [],
   allowGantt: false,
   facetCountsExact: false,
   openCreateIssue: vi.fn(),
+  tableQuerySpec: {
+    scope: { kind: "workspace" },
+    filters: {},
+    sort: { field: "position", direction: "asc" },
+  },
 } as unknown as IssueSurfaceController;
 
 function savedView(definition: Partial<Pick<IssueView, "query" | "display">> = {}): IssueView {
@@ -97,12 +104,15 @@ function savedView(definition: Partial<Pick<IssueView, "query" | "display">> = {
 }
 
 function renderHeader(kind: "workspace" | "my", store: string, adapter = adapterFor("/acme/issues")) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderWithI18n(
-    <NavigationProvider value={adapter}>
-      <ViewStoreProvider store={getIssueSurfaceViewStore(store)}>
-        <IssueViewHeader controller={controller} base={{ kind }} />
-      </ViewStoreProvider>
-    </NavigationProvider>,
+    <QueryClientProvider client={queryClient}>
+      <NavigationProvider value={adapter}>
+        <ViewStoreProvider store={getIssueSurfaceViewStore(store)}>
+          <IssueViewHeader controller={controller} base={{ kind }} />
+        </ViewStoreProvider>
+      </NavigationProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -160,11 +170,13 @@ describe("IssueViewHeader copy link", () => {
 
 describe("IssueViewHeader My Work scope note", () => {
   it("explains what My Work shows and links to all issues", () => {
-    active.view = { ...savedView({ query: { relationFilters: ["assigned", "my_agents"] } }), id: "my_work" } as IssueView;
+    active.view = { ...savedView({ query: { relationFilters: ["assigned", "my_agents", "created"] } }), id: "my_work" } as IssueView;
     renderHeader("workspace", "header-my-work", adapterFor("/acme/issues", "view=my_work"));
 
     const note = screen.getByTestId("my-work-scope-note");
-    expect(note).toHaveTextContent("Shows only issues assigned to you or to agents you own.");
+    expect(note).toHaveTextContent(
+      'Shows issues assigned to you, assigned to agents you own, or created by you; "Running", "Subscribed", and the inbox\'s "Needs my attention" remain separate entry points.',
+    );
     expect(within(note).getByRole("link", { name: "View all issues" })).toHaveAttribute(
       "href",
       "/acme/issues",

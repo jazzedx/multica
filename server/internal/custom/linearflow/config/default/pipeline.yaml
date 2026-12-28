@@ -6,13 +6,13 @@ workflow:
   restore_archived_statuses: true
   refresh_status_descriptions: true
   human_owner: "负责人"
-  circuit_breaker_rule: "熔断规则：同一问题被反复打回超过 3 次时，停止继续打回或重试，改为手动或通过指令将 issue 状态移至「阻塞/需介入」（flow_blocked）并在评论说明阻塞原因，由负责人介入处理。"
+  circuit_breaker_rule: "熔断规则：同一问题在同一环节被反复打回或连续失败达到 3 次时，停止继续打回或重试，改为手动或通过指令将 issue 状态移至「阻塞/需介入」（blocked）并在评论说明阻塞原因，由负责人介入处理。"
   collaboration_contract_file: instructions/collaboration-contract.md
 statuses:
   - key: "backlog"
     name: "需求池"
     category: "unstarted"
-    color: "#6b7280"
+    color: "#64748b"
     description: "需求池：尚未排期的需求在此停放，不自动执行；确认排期后移入待办。"
     executor: none
     confirm_before_advance: false
@@ -32,6 +32,7 @@ statuses:
     skippable: false
     member_exit: false
     own_breaker: false
+    strict: true
     next_status_key: "flow_design_review"
   - key: "flow_design"
     name: "方案设计"
@@ -42,15 +43,17 @@ statuses:
     executor: agent
     agent: "FlowDesigner"
     confirm_before_advance: false
-    skippable: true
+    skippable: false
     member_exit: false
     own_breaker: false
+    strict: true
+    max_returns: 3
     next_status_key: "flow_design_review"
     back_status_key: "todo"
   - key: "flow_design_review"
     name: "方案确认"
     category: "started"
-    color: "#6b7280"
+    color: "#7c3aed"
     description: "第一道人工门禁：确认技术边界与需求理解无误（跳过繁琐细节，只看核心方案）。"
     executor: member
     confirm_before_advance: false
@@ -63,7 +66,7 @@ statuses:
     name: "开发中"
     category: "started"
     color: "#0ea5e9"
-    description: "仅在独立 Feature 分支上编码、运行本地单测，暂不提 PR（避免无效 PR 刷屏）。"
+    description: "按仓库规范在独立 Feature 分支上编码、提交并运行本地单测，暂不提 PR（避免无效 PR 刷屏）。"
     instructions_file: "instructions/dev.md"
     executor: agent
     agent: "FlowDeveloper"
@@ -71,12 +74,14 @@ statuses:
     skippable: false
     member_exit: false
     own_breaker: false
+    strict: true
+    max_returns: 3
     next_status_key: "flow_self_review"
     back_status_key: "flow_design"
   - key: "flow_self_review"
     name: "AI 代码自审"
     category: "started"
-    color: "#6b7280"
+    color: "#0d9488"
     description: "自动化技术门禁：检查代码规范、Diff 覆盖率、安全漏洞；不通过直接打回开发中。"
     instructions_file: "instructions/review.md"
     executor: agent
@@ -85,9 +90,11 @@ statuses:
     skippable: true
     member_exit: false
     own_breaker: true
-    next_status_key: "stage_4"
+    strict: true
+    max_returns: 3
+    next_status_key: "flow_test"
     back_status_key: "flow_dev"
-  - key: "stage_4"
+  - key: "flow_test"
     name: "业务验证"
     category: "started"
     color: "#f59e0b"
@@ -99,16 +106,18 @@ statuses:
     skippable: true
     member_exit: false
     own_breaker: true
+    strict: true
+    max_returns: 3
     next_status_key: "flow_review"
     back_status_key: "flow_dev"
   - key: "flow_review"
     name: "人工验收"
     category: "started"
-    color: "#6b7280"
+    color: "#db2777"
     description: "第二道人工门禁：基于《验收证据包》做业务效果拍板，不再逐行看底层代码。"
     executor: member
     confirm_before_advance: false
-    skippable: true
+    skippable: false
     member_exit: false
     own_breaker: false
     next_status_key: "flow_merge"
@@ -117,7 +126,7 @@ statuses:
     name: "待合并/批量发版"
     category: "started"
     color: "#16a34a"
-    description: "验收通过后自动创建 PR 并合入 release 集成分支，凑齐批次后统一合并至 main 并清理分支。"
+    description: "验收通过后按仓库规则创建 PR 并合入默认集成分支，合并后清理任务分支。"
     instructions_file: "instructions/merge.md"
     executor: agent
     agent: "FlowMerger"
@@ -125,24 +134,26 @@ statuses:
     skippable: false
     member_exit: false
     own_breaker: false
+    strict: true
+    max_returns: 3
     next_status_key: "done"
     back_status_key: "flow_dev"
-  - key: "flow_blocked"
+  - key: "blocked"
     name: "阻塞/需介入"
     category: "started"
-    color: "#6b7280"
-    description: "异常处理出口：同一问题被反复打回超过 3 次，或连续失败、需要人工介入时，不再死循环退回，手动或通过指令把 issue 移到本列，排查后继续开发或退回方案设计。"
+    color: "#dc2626"
+    description: "异常处理出口：同一问题在同一环节被反复打回或连续失败达到 3 次，或需要人工介入时，不再死循环退回，手动或通过指令把 issue 移到本列，排查后继续开发或退回方案设计。"
     executor: member
     confirm_before_advance: false
     skippable: false
     member_exit: true
-    own_breaker: true
+    own_breaker: false
     next_status_key: "flow_dev"
     back_status_key: "flow_design"
   - key: "done"
     name: "已完成"
     category: "done"
-    color: "#16a34a"
+    color: "#059669"
     description: "终态归档。"
     executor: none
     confirm_before_advance: false
@@ -152,7 +163,7 @@ statuses:
   - key: "cancelled"
     name: "已取消"
     category: "closed"
-    color: "#64748b"
+    color: "#475569"
     description: "终态归档。"
     executor: none
     confirm_before_advance: false
@@ -177,12 +188,12 @@ agents:
     role: "qa"
     prompt_file: "agents/FlowTester.md"
   - name: "FlowMerger"
-    brief: "创建 PR 合入 release 集成分支并准备批量发版"
+    brief: "按仓库规则创建 PR 合入默认集成分支并清理任务分支"
     role: "merger"
     prompt_file: "agents/FlowMerger.md"
 squad:
   name: "线性研发小队"
-  description: "线性研发流水线的固定小队：方案设计、开发、AI 代码自审、业务验证与合并发版"
+  description: "线性研发流水线的小队花名册：登记方案设计、开发、AI 代码自审、业务验证与合并发版智能体；仅由 seed 创建，不参与工作流派发或调度"
   leader: "FlowDesigner"
   members:
     - "FlowDesigner"
@@ -193,12 +204,12 @@ squad:
 legacy_stage_instructions:
   "cancelled": "终态归档。"
   "done": "终态归档。"
-  "flow_blocked": "异常处理出口：连续失败或需要人工介入时由人工把 issue 移到本列，排查后继续开发或退回方案设计。"
+  "blocked": "异常处理出口：连续失败或需要人工介入时由人工把 issue 移到本列，排查后继续开发或退回方案设计。"
   "flow_design": "拆解任务、生成技术方案与接口契约（Spec）。"
   "flow_design_review": "第一道人工门禁：确认技术边界与需求理解无误（跳过繁琐细节，只看核心方案）。"
   "flow_dev": "仅在独立 Feature 分支上编码、运行本地单测，暂不提 PR（避免无效 PR 刷屏）。"
-  "flow_merge": "验收通过后自动创建 PR 并合入 release 集成分支，凑齐批次后统一合并至 main 并清理分支。"
+  "flow_merge": "验收通过后按仓库规则创建 PR 并合入默认集成分支，合并后清理任务分支。"
   "flow_review": "第二道人工门禁：基于《验收证据包》做业务效果拍板，不再逐行看底层代码。"
   "flow_self_review": "自动化技术门禁：检查代码规范、Diff 覆盖率、安全漏洞；不通过直接打回开发中。"
-  "stage_4": "启动预览环境或执行 E2E 测试，生成带截图/录屏的《验收证据包》。"
+  "flow_test": "启动预览环境或执行 E2E 测试，生成带截图/录屏的《验收证据包》。"
   "todo": "需求池，等待排期或拆解；由负责人确认后进入方案设计。"

@@ -2,12 +2,14 @@
 
 import { useRef, useState, useEffect, useMemo } from "react";
 import { cn } from "@multica/ui/lib/utils";
-import { Info } from "@multica/ui/icons";
+import { Info, X } from "@multica/ui/icons";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
 import { StorageLimitNotice } from "../../billing/storage-limit-notice";
 import { ContentEditor, type ContentEditorRef, useFileDropZone, FileDropOverlay, useLazyEditor, useUploadGate, useComposerSubmit } from "../../editor";
 import { SubmitButton } from "@multica/ui/components/common/submit-button";
+import { IconButton } from "@multica/ui/components/common/icon-button";
+import { BorderBeam } from "@multica/ui/components/common/border-beam";
 import { Button } from "@multica/ui/components/ui/button";
 import { contentReferencesAttachment, type AgentTask, type Attachment } from "@multica/core/types";
 import { useShortcut } from "@multica/core/shortcuts";
@@ -75,6 +77,8 @@ interface CommentInputProps {
   prominent?: boolean;
   /** Which running turns take a reply by default; defaults to top-level rules. */
   steerByDefault?: (task: AgentTask) => boolean;
+  /** Wakeup beam appearance: omitted renders neither the beam nor the dismiss button. */
+  wakeupBeam?: { active: boolean; onDismiss: () => void };
 }
 
 // A top-level comment belongs to no thread, so it takes a running turn by
@@ -96,6 +100,7 @@ function CommentInput({
   autoFocus = false,
   prominent = false,
   steerByDefault: steerByDefaultOverride,
+  wakeupBeam,
 }: CommentInputProps) {
   const { t } = useT("issues");
   const { t: tEditor } = useT("editor");
@@ -356,6 +361,7 @@ function CommentInput({
       ref={voice.rootRef}
       onFocusCapture={voice.onFocusCapture}
     >
+      {wakeupBeam?.active && <BorderBeam variant="brand" />}
       {annotations.length > 0 && <div className="px-3 pt-2">
         <ReplyAnnotations draftKey={draftKey} annotations={annotations} disabled={submitting}
           onEditAnnotation={onEditAnnotation} />
@@ -454,40 +460,52 @@ function CommentInput({
           onActionChange={setAction}
         />}
         tools={guest ? null : <ComposerTools voice={voice} onAttach={(file) => lazy.uploadOrQueue([file])} />}
-        send={routing.restartTaskIds.length > 0 ? (
-          <Button
-            size="sm"
-            variant="destructive"
-            // eslint-disable-next-line no-restricted-syntax -- composer send button, the one round button
-            className="rounded-full px-3"
+        send={<div className="flex items-center gap-1">
+          {wakeupBeam?.active && (
+            <IconButton
+              type="button"
+              label={t(($) => $.comment.wakeup_beam_dismiss)}
+              onClick={wakeupBeam.onDismiss}
+              className="text-muted-foreground"
+            >
+              <X />
+            </IconButton>
+          )}
+          {routing.restartTaskIds.length > 0 ? (
+            <Button
+              size="sm"
+              variant="destructive"
+              // eslint-disable-next-line no-restricted-syntax -- composer send button, the one round button
+              className="rounded-full px-3"
+              onClick={submit}
+              disabled={!canSend || submitting || gate.uploading}
+            >
+              {t(($) => $.comment.restart_send)}
+            </Button>
+          ) : <SubmitButton
+            className={QUIET_SEND_CLASS}
             onClick={submit}
-            disabled={!canSend || submitting || gate.uploading}
-          >
-            {t(($) => $.comment.restart_send)}
-          </Button>
-        ) : <SubmitButton
-          className={QUIET_SEND_CLASS}
-          onClick={submit}
-          disabled={!canSend}
-          loading={submitting}
-          busy={gate.uploading}
-          disabledReason={gate.uploading
-            ? tEditor(($) => $.upload.in_progress)
-            : !canSend && annotations.length > 0
-              ? t(($) => $.reply.annotations.intent_hint)
-              : undefined}
-          tooltip={sendShortcut
-            ? (
-              <>
-                {t(($) => $.comment.send_tooltip)}
-                <ShortcutKeycaps shortcut={sendShortcut} decorative />
-              </>
-            )
-            : t(($) => $.comment.send_tooltip)}
-          ariaLabel={gate.uploading
-            ? tEditor(($) => $.upload.in_progress)
-            : t(($) => $.comment.send_tooltip)}
-        />}
+            disabled={!canSend}
+            loading={submitting}
+            busy={gate.uploading}
+            disabledReason={gate.uploading
+              ? tEditor(($) => $.upload.in_progress)
+              : !canSend && annotations.length > 0
+                ? t(($) => $.reply.annotations.intent_hint)
+                : undefined}
+            tooltip={sendShortcut
+              ? (
+                <>
+                  {t(($) => $.comment.send_tooltip)}
+                  <ShortcutKeycaps shortcut={sendShortcut} decorative />
+                </>
+              )
+              : t(($) => $.comment.send_tooltip)}
+            ariaLabel={gate.uploading
+              ? tEditor(($) => $.upload.in_progress)
+              : t(($) => $.comment.send_tooltip)}
+          />}
+        </div>}
       />
       {isDragOver && <FileDropOverlay />}
     </div>

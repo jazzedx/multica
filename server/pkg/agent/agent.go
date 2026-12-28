@@ -344,6 +344,17 @@ type Result struct {
 	DurationMs int64
 	SessionID  string
 	Usage      map[string]TokenUsage // keyed by model name
+	// StopReason is the provider's raw end-of-turn reason for the last model
+	// turn (for example "end_turn", "max_tokens", "refusal"), verbatim. Empty
+	// when the backend or runtime did not report one — never defaulted to a
+	// completed value.
+	StopReason string
+	// LastTurnOutputTokens is the output token count of the last model turn
+	// when the runtime reports per-turn usage; nil when not reported.
+	LastTurnOutputTokens *int64
+	// RunOutputTokens is the accumulated output tokens of the whole run when
+	// the runtime reports it; nil when not reported.
+	RunOutputTokens *int64
 	// NoToolCallsStarted is set only for a failed prompt whose complete native
 	// turn history was observed without a tool call. Missing evidence is false.
 	NoToolCallsStarted bool

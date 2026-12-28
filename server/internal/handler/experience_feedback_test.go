@@ -69,6 +69,50 @@ func TestCreateAndListExperienceFeedback(t *testing.T) {
 	}
 }
 
+func TestExperienceFeedbackListReportsCommentCount(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Comment count column")
+	other := createExperienceFeedbackForTest(t, "Comment count zero")
+
+	comment := func(ref, content string) {
+		t.Helper()
+		testutil.Call(t, testHandler.CreateExperienceFeedbackComment, withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+ref+"/comments", map[string]any{
+				"content": content,
+			}), testUserID),
+			"id", testWorkspaceID, "ref", ref,
+		)).Want(http.StatusCreated)
+	}
+	comment(created.DisplayID, "first")
+	comment(created.DisplayID, "second")
+
+	listReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?page_size=50", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	var list struct {
+		Items []ExperienceFeedbackListItem `json:"items"`
+	}
+	testutil.Call(t, testHandler.ListExperienceFeedback, listReq).Want(http.StatusOK).JSON(&list)
+	counts := map[string]int{}
+	for _, item := range list.Items {
+		counts[item.DisplayID] = item.CommentCount
+	}
+	if counts[created.DisplayID] != 2 || counts[other.DisplayID] != 0 {
+		t.Fatalf("comment counts = %v, want %s=2 and %s=0", counts, created.DisplayID, other.DisplayID)
+	}
+
+	detailReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	var detail ExperienceFeedbackDetailResponse
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, detailReq).Want(http.StatusOK).JSON(&detail)
+	if detail.CommentCount != 2 {
+		t.Fatalf("detail comment_count = %d, want 2", detail.CommentCount)
+	}
+}
+
 func TestExperienceFeedbackDetailAndTransition(t *testing.T) {
 	withExperienceFeedbackV1(t)
 
@@ -915,6 +959,27 @@ func TestExperienceFeedbackMultipleLinks(t *testing.T) {
 	if _, err := testPool.Exec(t.Context(), "UPDATE issue SET status='in_progress' WHERE id=$1 OR id=$2", b, c); err != nil {
 		t.Fatal(err)
 	}
+	assigneeID := seedExperienceFeedbackMember(t, "member")
+	squadLeaderID := createHandlerTestAgent(t, "linked-task-squad-leader", nil)
+	var squadID string
+	if err := testPool.QueryRow(t.Context(), `
+		INSERT INTO squad (workspace_id, name, description, leader_id, creator_id)
+		VALUES ($1, 'linked-task-squad', '', $2, $3)
+		RETURNING id::text
+	`, testWorkspaceID, squadLeaderID, testUserID).Scan(&squadID); err != nil {
+		t.Fatalf("seed squad: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = testPool.Exec(context.Background(), `DELETE FROM squad WHERE id = $1`, squadID)
+	})
+	if _, err := testPool.Exec(t.Context(),
+		"UPDATE issue SET assignee_type='member', assignee_id=$1 WHERE id=$2", assigneeID, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(t.Context(),
+		"UPDATE issue SET assignee_type='squad', assignee_id=$1 WHERE id=$2", squadID, c); err != nil {
+		t.Fatal(err)
+	}
 	detail := func(user string) ExperienceFeedbackListItem {
 		req := withURLParams(asUser(newRequest(http.MethodGet, path, nil), user), "id", testWorkspaceID, "ref", created.DisplayID)
 		var item ExperienceFeedbackListItem
@@ -923,6 +988,10 @@ func TestExperienceFeedbackMultipleLinks(t *testing.T) {
 	}
 	if v := detail(testUserID); len(v.LinkedIssues) != 2 || v.LinkedIssue.Status != "in_progress" || v.LinkedIssues[1].StatusCategory != "in_progress" {
 		t.Fatalf("status: %+v", v.LinkedIssues)
+	}
+	if v := detail(testUserID); v.LinkedIssues[0].AssigneeType != "squad" || v.LinkedIssues[0].AssigneeName != "linked-task-squad" ||
+		v.LinkedIssues[1].AssigneeType != "member" || v.LinkedIssues[1].AssigneeID != assigneeID || v.LinkedIssues[1].AssigneeName != "VTX122 member" {
+		t.Fatalf("assignee: %+v", v.LinkedIssues)
 	}
 	var project struct{ ID string }
 	createPrivateProjectAs(t, testUserID, "private-"+created.ID).Want(http.StatusCreated).JSON(&project)

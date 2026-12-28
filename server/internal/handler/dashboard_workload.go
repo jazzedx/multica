@@ -245,6 +245,9 @@ type DashboardWorkloadResponse struct {
 	// complete when a code host was never readable.
 	CodeReposConnected int `json:"code_repos_connected"`
 	CodeReposRead      int `json:"code_repos_read"`
+	// CodeRefreshedAt is the server-side cache time of the code figures
+	// (whole hour), not the time this page was opened.
+	CodeRefreshedAt string `json:"code_refreshed_at,omitempty"`
 	// Daily is the workspace's day-by-day series across the window, oldest
 	// first. A failed read leaves it empty rather than failing the board.
 	// With granularity=hour the buckets are hours of the single-day window.
@@ -924,10 +927,11 @@ const maxWorkloadHourBuckets = 2*24 + 2
 // workloadCodeResult is the code sweep's answer, held until it is folded
 // into the response.
 type workloadCodeResult struct {
-	totals    map[string]*workloadCodeTotals
-	status    string
-	connected int
-	read      int
+	totals      map[string]*workloadCodeTotals
+	status      string
+	connected   int
+	read        int
+	refreshedAt time.Time
 }
 
 // loadWorkloadCode sweeps the workspace's connected repositories for the
@@ -938,8 +942,8 @@ func (h *Handler) loadWorkloadCode(
 	member db.Member,
 	since, until time.Time,
 ) workloadCodeResult {
-	totals, status, connected, read := h.listWorkloadCode(r.Context(), r, member.WorkspaceID, member, since, until)
-	return workloadCodeResult{totals: totals, status: status, connected: connected, read: read}
+	totals, status, connected, read, refreshed := h.listWorkloadCode(r.Context(), r, member.WorkspaceID, member, since, until)
+	return workloadCodeResult{totals: totals, status: status, connected: connected, read: read, refreshedAt: refreshed}
 }
 
 // apply folds the sweep onto the roster rows and totals.
@@ -947,6 +951,9 @@ func (c workloadCodeResult) apply(resp *DashboardWorkloadResponse) {
 	resp.CodeStatus = c.status
 	resp.CodeReposConnected = c.connected
 	resp.CodeReposRead = c.read
+	if !c.refreshedAt.IsZero() {
+		resp.CodeRefreshedAt = c.refreshedAt.UTC().Format(time.RFC3339)
+	}
 	if len(c.totals) == 0 {
 		return
 	}

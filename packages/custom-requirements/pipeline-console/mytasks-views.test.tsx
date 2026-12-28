@@ -117,6 +117,6 @@ describe("pipeline console research-view additions", () => {
     expect(panel.textContent).toContain("ps-harness-platform");
     expect(panel.textContent).toContain("pipeline/run-m1-196");
     expect(panel.textContent).toContain("packages/**");
-    expect(panel.textContent).toContain("stdout_hash");
+    expect(panel.textContent).toContain("该工位无需提交证据");
   });
 });

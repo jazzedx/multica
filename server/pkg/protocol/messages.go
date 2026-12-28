@@ -1,6 +1,10 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/multica-ai/multica/server/pkg/runoutcome"
+)
 
 const (
 	DaemonCapabilitySkillBundlesV1      = "skill-bundles-v1"
@@ -314,6 +318,10 @@ type TaskFailRequest struct {
 	// daemon keeps checking whether the run's leftover processes exit and will
 	// confirm the exit. Later work of the agent waits for it instead of failing.
 	ProcessCleanupCheck bool `json:"process_cleanup_check,omitempty"`
+	// Outcome is the structured end-of-run description: the raw stop reason,
+	// its unified classification and the session-resume outcome. Absent on
+	// older daemons, which leaves the columns NULL rather than guessing.
+	Outcome *runoutcome.Outcome `json:"outcome,omitempty"`
 }
 
 // TaskCompletedPayload is sent from daemon to server when a task finishes.

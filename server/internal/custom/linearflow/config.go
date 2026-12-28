@@ -80,6 +80,8 @@ type yamlStatus struct {
 	Skippable            bool   `yaml:"skippable"`
 	MemberExit           bool   `yaml:"member_exit"`
 	OwnBreaker           bool   `yaml:"own_breaker"`
+	Strict               bool   `yaml:"strict"`
+	MaxReturns           int    `yaml:"max_returns"`
 	NextStatusKey        string `yaml:"next_status_key"`
 	BackStatusKey        string `yaml:"back_status_key"`
 }
@@ -254,7 +256,7 @@ func (l configLoader) build(raw *yamlConfig) (Config, error) {
 			instructions = content
 		}
 		instructions = replace(instructions)
-		if item.BackStatusKey != "" && !item.OwnBreaker {
+		if item.MaxReturns > 0 && !item.OwnBreaker {
 			instructions += "\n\n" + replace(workflow.CircuitBreakerRule)
 		}
 
@@ -280,6 +282,8 @@ func (l configLoader) build(raw *yamlConfig) (Config, error) {
 			MemberExit:           item.MemberExit,
 			NextStatusKey:        item.NextStatusKey,
 			BackStatusKey:        item.BackStatusKey,
+			Strict:               item.Strict,
+			MaxReturns:           item.MaxReturns,
 		})
 	}
 

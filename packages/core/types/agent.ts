@@ -358,6 +358,8 @@ export interface AgentTask {
   issue_identifier?: string;
   issue_title?: string;
   wakeup_id?: string;
+  /** Set when a platform rule (e.g. child_done) started the run. */
+  wakeup_system_rule?: string;
   id: string;
   /** The workspace the run belongs to; absent from servers that predate it. */
   workspace_id?: string;
@@ -402,6 +404,21 @@ export interface AgentTask {
   // coarse values; `string & {}` admits the rest without collapsing the
   // hints.
   failure_reason?: TaskFailureReason | (string & {}) | "";
+  /** Raw stop reason the model runtime reported for the last turn. */
+  stop_reason?: string;
+  /** Unified classification of the stop reason (completed, output_limit, …). */
+  stop_reason_class?: string;
+  /** Structured end-of-run description (stop reason, class, resume outcome). */
+  outcome?: {
+    stop_reason?: string;
+    stop_reason_class?: string;
+    resume_status?: string;
+    resume_reason?: string;
+    last_turn_output_tokens?: number | null;
+    run_output_tokens?: number | null;
+    effective_max_output_tokens?: number | null;
+    limit_source?: string;
+  } | null;
   /** The input comment was edited or deleted, invalidating this run. */
   cancelled_by_comment_change?: boolean;
   /** Non-empty when this queued run was cancelled because it was switched to another agent. */
@@ -1632,6 +1649,8 @@ export interface DashboardWorkload {
   /** Connected repositories, and how many of them the board could read. */
   code_repos_connected?: number;
   code_repos_read?: number;
+  /** Server-side cache refresh time of the code figures (whole hour). */
+  code_refreshed_at?: string | null;
   /** Workspace series across the window, oldest first; hourly when granularity is "hour". */
   daily?: DashboardWorkloadDailyPoint[];
   /** Remaining open tasks per project per bucket, matching daily's dates. */

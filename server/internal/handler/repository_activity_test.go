@@ -390,7 +390,7 @@ func TestSSHActivityAccessAndContributions(t *testing.T) {
 			t.Fatal(summary)
 		}
 		member := db.Member{WorkspaceID: parseUUID(ws), UserID: parseUUID(owner), Role: "member"}
-		totals, status, connected, answered := h.listWorkloadCode(t.Context(), newRequest("GET", "/", nil), member.WorkspaceID, member, since, until)
+		totals, status, connected, answered, _ := h.listWorkloadCode(t.Context(), newRequest("GET", "/", nil), member.WorkspaceID, member, since, until)
 		if status != WorkloadCodeOK || connected != 1 || answered != 1 || totals[owner] == nil || totals[owner].commits != 1 || totals[owner].additions != int64(added) {
 			t.Fatalf("workload: %s %d/%d %+v", status, answered, connected, totals[owner])
 		}

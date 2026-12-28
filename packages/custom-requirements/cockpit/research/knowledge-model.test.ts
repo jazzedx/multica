@@ -12,6 +12,10 @@ import {
   buildPageCatalog,
   computeKnowledgeLint,
   filterKnowledgePages,
+  knowledgeChangeCounts,
+  knowledgeStatus,
+  knowledgeStatusCounts,
+  matchesKnowledgeFilter,
   lintDaysSince,
   pageState,
   parseEntryEvidence,
@@ -288,7 +292,7 @@ describe("filterKnowledgePages", () => {
     expect(filterKnowledgePages(pages, { categoryKey: "business_rule" }).map((page) => page.id)).toEqual(["BR-001"]);
     expect(filterKnowledgePages(pages, { secondaryType: "数据对象" }).map((page) => page.id)).toEqual(["BP-002"]);
     expect(filterKnowledgePages(pages, { flowStage: "as-is" }).map((page) => page.id)).toEqual(["BP-001"]);
-    expect(filterKnowledgePages(pages, { state: "已确认" }).map((page) => page.id)).toEqual(["BR-001"]);
+    expect(filterKnowledgePages(pages, { status: "confirmed" }).map((page) => page.id)).toEqual(["BR-001"]);
     expect(
       filterKnowledgePages(pages, { categoryKey: "business_process", secondaryType: "系统", flowStage: "AS-IS" }).map(
         (page) => page.id,
@@ -299,7 +303,7 @@ describe("filterKnowledgePages", () => {
 
   it("uses the change signal for the state filter", () => {
     expect(
-      filterKnowledgePages(pages, { state: "有冲突" }, { "BP-001": change({ change: "conflict" }) }).map(
+      filterKnowledgePages(pages, { status: "conflict" }, { "BP-001": change({ change: "conflict" }) }).map(
         (page) => page.id,
       ),
     ).toEqual(["BP-001"]);
@@ -510,5 +514,56 @@ describe("parseKnowledgeBase round trip of the new entry fields", () => {
       updatedAt: "",
       changeLog: [],
     });
+  });
+});
+
+
+describe("knowledge status and AI change filter model", () => {
+  const catalogFixture = catalog([
+    category("business_rule", "业务规则", [
+      entry({ id: "BR-001", status: "待确认", source: "MAT-001" }),
+      entry({ id: "BR-002", status: "已确认", source: "MAT-001" }),
+      entry({ id: "BR-003", status: "待确认", source: "MAT-001" }),
+      entry({ id: "BR-004", status: "已废弃", source: "MAT-001" }),
+    ]),
+  ]);
+  const pages = buildPageCatalog(catalogFixture);
+  const changes = {
+    "BR-001": change({ change: "added" }),
+    "BR-002": change({ change: "revised" }),
+    "BR-003": change({ change: "conflict" }),
+    "BR-004": change({ change: "added" }),
+  };
+
+  it("maps pageState() to one status vocabulary", () => {
+    expect(knowledgeStatus(pages[0]!.entry, changes["BR-001"])).toBe("pending");
+    expect(knowledgeStatus(pages[1]!.entry, changes["BR-002"])).toBe("confirmed");
+    expect(knowledgeStatus(pages[2]!.entry, changes["BR-003"])).toBe("conflict");
+    expect(knowledgeStatus(pages[3]!.entry, changes["BR-004"])).toBe("deprecated");
+  });
+
+  it("treats status and change as orthogonal dimensions", () => {
+    expect(matchesKnowledgeFilter(pages[0]!.entry, changes["BR-001"], { status: "pending", change: "added" })).toBe(true);
+    expect(matchesKnowledgeFilter(pages[0]!.entry, changes["BR-001"], { status: "pending", change: "revised" })).toBe(false);
+    expect(matchesKnowledgeFilter(pages[1]!.entry, changes["BR-002"], { status: "confirmed", change: "revised" })).toBe(true);
+    // Deprecated pages are excluded from the change facet.
+    expect(matchesKnowledgeFilter(pages[3]!.entry, changes["BR-004"], { status: "all", change: "added" })).toBe(false);
+  });
+
+  it("counts statuses exclusively so they sum to all", () => {
+    const counts = knowledgeStatusCounts(pages, changes);
+    expect(counts).toEqual({ all: 4, pending: 1, confirmed: 1, conflict: 1, deprecated: 1 });
+    expect(counts.pending + counts.confirmed + counts.conflict + counts.deprecated).toBe(counts.all);
+  });
+
+  it("counts AI changes over live pages only", () => {
+    expect(knowledgeChangeCounts(pages, changes)).toEqual({ all: 3, added: 1, revised: 1 });
+  });
+
+  it("filters pages through the same predicate as the counts", () => {
+    const visible = filterKnowledgePages(pages, { status: "pending", change: "added" }, changes);
+    expect(visible.map((page) => page.id)).toEqual(["BR-001"]);
+    const renamed = filterKnowledgePages(pages, { search: "BR-002", status: "confirmed" }, changes);
+    expect(renamed.map((page) => page.id)).toEqual(["BR-002"]);
   });
 });

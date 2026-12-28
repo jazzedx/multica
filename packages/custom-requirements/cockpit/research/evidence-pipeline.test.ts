@@ -140,12 +140,23 @@ describe("evidence pipeline", () => {
     expect(doc.content).toContain("## 可检索文本\n\n张明：盘点每月一次。");
     expect(doc.content).toContain("- 解析方式：补录");
     expect(doc.content).toContain("- 原文来源：补录");
+    expect(doc.content).toContain("- 原文只读：是");
     const meta = parseMaterialMeta({
       parseStatus: "解析失败",
       parseMethod: "补录",
     });
     expect(meta.method).toBe("补录");
     expect(await retryMaterialParse(io, { ...failed, parseMethod: "补录" }, "ws-1")).toBeNull();
+    const second = await supplementMaterialBody(io, { ...failed, parseMethod: "补录" }, "二次补录");
+    expect(second.ok).toBe(false);
+    const notFailed = await supplementMaterialBody(
+      io,
+      { ...failed, parseStatus: "已解析" },
+      "正文",
+    );
+    expect(notFailed).toEqual({ ok: false, error: "只有解析失败的材料可以补录正文" });
+    const missing = await supplementMaterialBody(io, { ...failed, docId: null }, "正文");
+    expect(missing).toEqual({ ok: false, error: "材料文档不存在" });
   });
 
   it("classifies extraction errors", () => {

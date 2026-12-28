@@ -342,7 +342,28 @@
     "submit_parked": "保留で作成",
     "toast_created_parked": "タスクを作成しました（{{status}}で保留中）",
     "toast_move_todo_and_start": "Todoに移動して開始",
-    "toast_created_suppressed": "タスクを作成しました（未開始）"
+    "toast_created_suppressed": "タスクを作成しました（未開始）",
+    "relation_suggestions": {
+      "title": "関連する可能性のあるタスク",
+      "ignore": "提案を無視",
+      "failed": "関連タスクを取得できません。作成はそのまま行えます。",
+      "high_similarity_title": "重複の可能性：{{identifier}} {{title}}",
+      "view_existing": "既存タスクを表示",
+      "append_existing": "既存タスクに追記",
+      "link_existing": "既存タスクに関連付け",
+      "create_anyway": "このまま新規作成",
+      "reason_prefix": "理由：",
+      "link": "このタスクを関連付け",
+      "unlink": "関連付けを解除",
+      "append_failed": "既存タスクへの追記に失敗しました。下書きは保持されています。",
+      "types": {
+        "duplicate": "重複の可能性",
+        "related": "関連タスク",
+        "parent": "親子タスク",
+        "dependency": "前提条件",
+        "weak": "弱い関連（参考）"
+      }
+    }
   },
   "mark_duplicate": {
     "title": "重複としてマーク",

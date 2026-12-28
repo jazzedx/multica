@@ -224,6 +224,7 @@ function CreateIssueDialogBody({
     ...(panelData ?? {}),
     ...sourceContextData,
     ...(typeof data?.on_created === "function" ? { on_created: data.on_created } : {}),
+    ...(typeof data?.feedback_ref === "string" ? { feedback_ref: data.feedback_ref } : {}),
   };
 
   const switchTo = (next: CreateMode) => (carry?: Record<string, unknown> | null) => {

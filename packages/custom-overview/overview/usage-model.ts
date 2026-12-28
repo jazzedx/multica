@@ -354,6 +354,7 @@ export function buildProjectDetailRows(
       cacheRead: facts.cacheRead,
       cacheWrite: facts.cacheWrite,
       tokens: facts.tokens,
+      totalSeconds: runs > 0 ? seconds : null,
       avgSeconds: runs > 0 ? seconds / runs : null,
       costUsd: facts.costUsd,
       costCoverage: facts.costCoverage,
@@ -379,6 +380,9 @@ export interface UsageTableRow {
   cacheRead: number;
   cacheWrite: number;
   tokens: number;
+  /** Sum of the durations of the counted runs; null when none are counted. */
+  totalSeconds: number | null;
+  /** Per-run average: totalSeconds / runs; null when there are no runs. */
   avgSeconds: number | null;
   costUsd: number;
   costCoverage: CostCoverage;
@@ -416,6 +420,7 @@ export function buildAgentDetailRows(
       cacheRead: row.cacheRead,
       cacheWrite: row.cacheWrite,
       tokens: row.tokens,
+      totalSeconds: time && time.task_count > 0 ? time.total_seconds : null,
       avgSeconds: time && time.task_count > 0 ? time.total_seconds / time.task_count : null,
       costUsd: row.costUsd,
       costCoverage: row.costCoverage,

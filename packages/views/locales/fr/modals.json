@@ -343,7 +343,28 @@
     "submit_parked": "Créer en attente",
     "toast_created_parked": "Tâche créée (en pause dans {{status}})",
     "toast_move_todo_and_start": "Passer à Faire et démarrer",
-    "toast_created_suppressed": "Tâche créée (non démarrée)"
+    "toast_created_suppressed": "Tâche créée (non démarrée)",
+    "relation_suggestions": {
+      "title": "Tâches éventuellement liées",
+      "ignore": "Ignorer les suggestions",
+      "failed": "Suggestions indisponibles. Vous pouvez quand même créer la tâche.",
+      "high_similarity_title": "Doublon possible : {{identifier}} {{title}}",
+      "view_existing": "Voir la tâche existante",
+      "append_existing": "Ajouter à la tâche existante",
+      "link_existing": "Lier à la tâche existante",
+      "create_anyway": "Créer une nouvelle tâche quand même",
+      "reason_prefix": "Raison :",
+      "link": "Lier cette tâche",
+      "unlink": "Retirer le lien",
+      "append_failed": "Impossible d'ajouter à la tâche existante. Le brouillon est conservé.",
+      "types": {
+        "duplicate": "Doublon possible",
+        "related": "Tâche liée",
+        "parent": "Tâche parente/enfant",
+        "dependency": "Prérequis",
+        "weak": "Lien faible, à titre indicatif"
+      }
+    }
   },
   "mark_duplicate": {
     "title": "Marquer comme doublon",

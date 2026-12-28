@@ -30,14 +30,14 @@ const row: ExperienceFeedbackListItem = {
   type_key: "problem", scene_key: "feedback.hub", status: "accepted",
   created_at: "2026-01-01T09:00:00Z", updated_at: "2026-01-01T10:00:00Z",
   reporter: { type: "member", id: "u1", name: "Ash" },
-  handler: null, linked_issue: null, transitions: [],
+  handler: null, linked_issue: null, transitions: [], comment_count: 3,
   permissions: {
     can_accept: false, can_assign: false, can_handover: false,
     can_verify: false, can_edit: false, can_delete: false, can_link: false,
   },
 };
 
-function renderList() {
+function renderList(overrides: Partial<Parameters<typeof ExperienceFeedbackList>[0]> = {}) {
   const open = vi.fn();
   renderWithI18n(
     <ExperienceFeedbackList
@@ -48,6 +48,7 @@ function renderList() {
       onClearFilters={vi.fn()}
       onCreate={vi.fn()}
       onOpenRow={open}
+      {...overrides}
     />,
     { locale: "zh-Hans" },
   );
@@ -106,6 +107,13 @@ describe("Feedback references", () => {
     }
   });
 
+  it("shows the linked task column and no current handler column", () => {
+    setViewportWidth(1024);
+    renderList();
+    expect(screen.queryByText("当前处理人")).toBeNull();
+    expect(screen.getAllByText("关联任务号").length).toBeGreaterThan(0);
+  });
+
   it("reports blocked clipboard access without opening the row", async () => {
     vi.mocked(copyText).mockResolvedValue(false);
     const open = renderList();
@@ -128,5 +136,35 @@ describe("Feedback references", () => {
       expect(open).toHaveBeenCalledWith(row);
       open.mockClear();
     }
+  });
+});
+
+describe("Feedback comment count", () => {
+  it.each([1024, 375])("shows the count at width %ipx and opens comments without opening the row", (width) => {
+    setViewportWidth(width);
+    const onOpenComments = vi.fn();
+    const open = renderList({ onOpenComments });
+    const button = screen.getByRole("button", { name: "查看 3 条评论" });
+    expect(button).toHaveTextContent("3");
+    fireEvent.click(button);
+    expect(onOpenComments).toHaveBeenCalledWith(row);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("passes the row to onOpenComments and keeps zero clickable", () => {
+    setViewportWidth(1024);
+    const onOpenComments = vi.fn();
+    renderList({ rows: [{ ...row, comment_count: 0 }], onOpenComments });
+    const button = screen.getByRole("button", { name: "查看 0 条评论" });
+    expect(button).toHaveTextContent("0");
+    fireEvent.click(button);
+    expect(onOpenComments).toHaveBeenCalledWith({ ...row, comment_count: 0 });
+  });
+
+  it("treats a missing count as zero", () => {
+    setViewportWidth(1024);
+    const { comment_count: _count, ...withoutCount } = row;
+    renderList({ rows: [withoutCount as typeof row] });
+    expect(screen.getAllByText("0").length).toBeGreaterThan(0);
   });
 });

@@ -95,7 +95,8 @@
     "change_project_context": "Alterar contexto do projeto",
     "remove_project_context": "Remover contexto do projeto",
     "no_projects": "Nenhum projeto ainda",
-    "project_context_unsupported": "A descrição do projeto não será aplicada — o daemon deste agente precisa de atualização"
+    "project_context_unsupported": "A descrição do projeto não será aplicada — o daemon deste agente precisa de atualização",
+    "wakeup_beam_dismiss": "Fechar o destaque de ativação"
   },
   "queue": {
     "title_one": "{{count}} mensagem na fila",

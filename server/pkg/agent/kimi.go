@@ -553,6 +553,7 @@ func (b *kimiBackend) Execute(ctx context.Context, prompt string, opts ExecOptio
 		finalStatus, finalError = failACPRunOnStopReason("kimi", finalStatus, finalError, promptStopReason)
 
 		resCh <- Result{
+			StopReason:     promptStopReason,
 			Status:         finalStatus,
 			Output:         finalOutput,
 			Error:          finalError,

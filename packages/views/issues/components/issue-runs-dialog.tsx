@@ -23,7 +23,7 @@ import { useCustomPricingStore } from "@multica/core/runtimes/custom-pricing-sto
 import { ActorAvatar } from "../../common/actor-avatar";
 import { DeferredTooltip } from "../../common/deferred-tooltip";
 import { TranscriptButton } from "../../common/task-transcript";
-import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel } from "../../agents/components/tabs/task-failure";
+import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel, stopReasonOverrideLabel } from "../../agents/components/tabs/task-failure";
 import { useTaskFailureTarget } from "../../agents/components/tabs/task-failure-target";
 import { Segmented } from "../../dashboard/components/dashboard-shared";
 import { formatDuration } from "../../dashboard/utils";
@@ -877,7 +877,7 @@ function useStatusReason(task: AgentTask): string | null {
   // which is operator-facing English (#7411).
   const reason =
     task.status === "failed"
-      ? failureReasonLabel(task.failure_reason, tAgents, failureTarget)
+      ? stopReasonOverrideLabel(task, tAgents) ?? failureReasonLabel(task.failure_reason, tAgents, failureTarget)
       : cancelReasonLabel(task, tAgents);
   const cancelledBy = cancellationActorLabel(task, tAgents);
   return [cancelledBy, reason].filter(Boolean).join(" · ") || null;

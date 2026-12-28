@@ -29,6 +29,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
 import type {
   Issue,
+  IssueRelationSuggestion,
   IssueStatus,
   IssuePriority,
   IssueAssigneeType,
@@ -99,8 +100,11 @@ import {
   ApiError,
   DuplicateIssueErrorBodySchema,
   type DuplicateIssueErrorBody,
+  api,
   parseWithFallback,
 } from "@multica/core/api";
+import type { PendingIssueRelation } from "../issues/components/issue-relation-suggestion-panel";
+import { CreateIssueRelationSuggestions } from "../issues/components/create-issue-relation-suggestions";
 import { EMPTY_LIST_LABELS_RESPONSE } from "@multica/core/api/schemas";
 import { FileUploadButton } from "@multica/ui/components/common/file-upload-button";
 import { BorderBeam } from "@multica/ui/components/common/border-beam";
@@ -460,6 +464,38 @@ export function ManualCreatePanel({
     start_date: manualFields.includes("start_date") || startDate !== null || startDatePickerOpen,
   };
 
+  const [pendingRelations, setPendingRelations] = useState<PendingIssueRelation[]>([]);
+  const linkSuggestion = (item: IssueRelationSuggestion) => {
+    if (item.relation_type === "weak") return;
+    setPendingRelations((prev) => {
+      if (prev.some((p) => p.issue_id === item.issue.id)) return prev;
+      if (prev.length >= 3) return prev;
+      return [
+        ...prev,
+        {
+          issue_id: item.issue.id,
+          relation_type: item.relation_type as PendingIssueRelation["relation_type"],
+          reason: item.reason,
+          source: "suggestion",
+        },
+      ];
+    });
+  };
+  const appendToExisting = async (item: IssueRelationSuggestion) => {
+    const description = descEditorRef.current?.getMarkdown()?.trim() || "";
+    const attachmentIds = draftAttachments
+      .filter((a) => contentReferencesAttachment(description, a))
+      .map((a) => a.id);
+    const content = `**来自新建任务草稿：${titleRef.current.trim()}**\n\n${description}`.trim();
+    try {
+      await api.createComment(item.issue.id, content, undefined, undefined, attachmentIds.length > 0 ? attachmentIds : undefined);
+      useIssueDraftStore.getState().clearDraft();
+      onClose();
+      router.push(p.issueDetail(issueRouteRef(item.issue)));
+    } catch {
+      toast.error(t(($) => $.create_issue.relation_suggestions.append_failed));
+    }
+  };
   const createIssueMutation = useCreateIssue();
   const createCommentSubIssueMutation = useCreateCommentSubIssue();
   const updateIssueMutation = useUpdateIssue();
@@ -479,6 +515,7 @@ export function ManualCreatePanel({
     setRemovedField(null);
     setProjectId(undefined);
     setChildIssues([]);
+    setPendingRelations([]);
     // Keep status and assignee in this batch. Parent and stage stay in local
     // state, while other manual and shared fields reset for the next issue.
     setManual({
@@ -639,6 +676,7 @@ export function ManualCreatePanel({
           // so a concurrent admin toggle turning auto-start on never triggers an
           // unexpected run behind a stale client status catalog.
           ...(isParkedWithAgent ? { suppress_run: true } : {}),
+          ...(pendingRelations.length > 0 ? { relations: pendingRelations } : {}),
         });
       }
 
@@ -1231,6 +1269,21 @@ export function ManualCreatePanel({
               />
               {descDragOver && <FileDropOverlay />}
             </div>
+
+            <CreateIssueRelationSuggestions
+              workspaceId={wsId}
+              projectId={projectId ?? null}
+              parentIssueId={parentIssueId ?? null}
+              attachmentIds={draftAttachments.map((a) => a.id)}
+              pending={pendingRelations}
+              onView={(item) => {
+                window.open(p.issueDetail(issueRouteRef(item.issue)), "_blank", "noopener,noreferrer");
+              }}
+              onAppend={(item) => { void appendToExisting(item); }}
+              onLink={linkSuggestion}
+              onUnlink={(issueId) => setPendingRelations((prev) => prev.filter((p) => p.issue_id !== issueId))}
+              onClear={() => setPendingRelations([])}
+            />
 
             {storageRefusal && (
               <StorageLimitNotice

@@ -513,7 +513,7 @@ func (c *Cache) SyncContext(ctx context.Context, workspaceID string, repos []Rep
 			// Already cached — fetch latest.
 			c.logger.Info("repo cache: fetching", "url", repo.URL, "path", barePath)
 			c.configureRepoCABundleLogged(repoCtx, barePath)
-			if err := gitFetchContext(withRemoteAuthForCache(repoCtx, barePath), barePath); err != nil {
+			if err := gitFetchContextWithLogger(withRemoteAuthForCache(repoCtx, barePath), barePath, c.logger); err != nil {
 				c.logger.Warn("repo cache: fetch failed", "url", repo.URL, "error", err)
 				if firstErr == nil {
 					firstErr = err
@@ -719,7 +719,7 @@ func (c *Cache) WithRepoMaintenance(ctx context.Context, barePath string, fn fun
 // Fetch runs `git fetch origin` on a cached bare clone to get latest refs.
 func (c *Cache) Fetch(barePath string) error {
 	return c.WithRepoLock(barePath, func() error {
-		return gitFetch(barePath)
+		return gitFetchContextWithLogger(context.Background(), barePath, c.logger)
 	})
 }
 
@@ -848,7 +848,7 @@ func gitCloneBareWithOptionsContext(ctx context.Context, url, dest string, parti
 	if err := cloneBareSource(ctx, url, dest, partialClone, logger); err != nil {
 		return err
 	}
-	return finishBareCloneContext(ctx, dest)
+	return finishBareCloneContextWithLogger(ctx, dest, logger)
 }
 
 func cloneBareSource(ctx context.Context, url, dest string, partialClone bool, logger *slog.Logger) error {
@@ -891,6 +891,10 @@ func gitCloneBareFullContext(ctx context.Context, url, dest string) error {
 }
 
 func finishBareCloneContext(ctx context.Context, dest string) error {
+	return finishBareCloneContextWithLogger(ctx, dest, nil)
+}
+
+func finishBareCloneContextWithLogger(ctx context.Context, dest string, logger *slog.Logger) error {
 	// Record the CA bundle before the refspec migration below fetches again.
 	if err := configureRepoCABundleContext(ctx, dest); err != nil {
 		os.RemoveAll(dest)
@@ -900,7 +904,7 @@ func finishBareCloneContext(ctx context.Context, dest string) error {
 	// a mirror-style fetch refspec. Convert the bare repo to the standard
 	// remote-tracking layout immediately so subsequent fetches write to
 	// refs/remotes/origin/* and can't conflict with worktree-locked heads.
-	if err := ensureRemoteTrackingLayoutContext(ctx, dest); err != nil {
+	if err := ensureRemoteTrackingLayoutContextWithLogger(ctx, dest, logger); err != nil {
 		os.RemoveAll(dest)
 		return fmt.Errorf("configure fetch refspec: %w", err)
 	}
@@ -945,10 +949,14 @@ func gitFetch(barePath string) error {
 }
 
 func gitFetchContext(ctx context.Context, barePath string) error {
-	if err := ensureRemoteTrackingLayoutContext(ctx, barePath); err != nil {
+	return gitFetchContextWithLogger(ctx, barePath, nil)
+}
+
+func gitFetchContextWithLogger(ctx context.Context, barePath string, logger *slog.Logger) error {
+	if err := ensureRemoteTrackingLayoutContextWithLogger(ctx, barePath, logger); err != nil {
 		return fmt.Errorf("ensure refspec: %w", err)
 	}
-	if err := runGitFetchContext(ctx, barePath); err != nil {
+	if err := runGitFetchContextWithLogger(ctx, barePath, logger); err != nil {
 		return err
 	}
 	// Refresh refs/remotes/origin/HEAD after every successful fetch.
@@ -957,7 +965,7 @@ func gitFetchContext(ctx context.Context, barePath string) error {
 	// getRemoteDefaultBranch, but the modern-cache default-branch-change
 	// path (the only path that can't be recovered any other way) relies
 	// on this call.
-	_ = runGitContext(ctx, "-C", barePath, "remote", "set-head", "origin", "--auto")
+	refreshOriginHeadContext(ctx, barePath)
 	return nil
 }
 
@@ -968,7 +976,33 @@ func runGitFetch(barePath string) error {
 }
 
 func runGitFetchContext(ctx context.Context, barePath string) error {
-	if out, err := runGitCombinedOutputContext(ctx, "-C", barePath, "fetch", "--prune", "origin"); err != nil {
+	return runGitFetchContextWithLogger(ctx, barePath, nil)
+}
+
+func runGitFetchContextWithLogger(ctx context.Context, barePath string, logger *slog.Logger) error {
+	out, err := runGitCombinedOutputContext(ctx, "-C", barePath, "fetch", "--prune", "origin")
+	if err != nil && ctx.Err() == nil && isCaseCollisionOutput(string(out)) {
+		skipped, _, detectErr := detectCaseCollisionSkips(ctx, barePath)
+		if detectErr != nil {
+			if logger != nil {
+				logger.Warn("repo cache: inspect case-colliding refs failed", "path", barePath, "error", detectErr)
+			}
+		} else if len(skipped) > 0 {
+			if addErr := addCaseCollisionFetchExclusions(ctx, barePath, skipped); addErr != nil {
+				if logger != nil {
+					logger.Warn("repo cache: could not exclude case-colliding refs", "path", barePath, "error", addErr)
+				}
+			} else {
+				logCaseCollisionSkips(logger, barePath, skipped)
+				if retryOut, retryErr := runGitCombinedOutputContext(ctx, "-C", barePath, "fetch", "--prune", "origin"); retryErr == nil {
+					return nil
+				} else {
+					out, err = retryOut, retryErr
+				}
+			}
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("git fetch: %s: %w", scrubGitSecrets(strings.TrimSpace(string(out))), err)
 	}
 	return nil
@@ -986,12 +1020,16 @@ func ensureRemoteTrackingLayout(barePath string) error {
 }
 
 func ensureRemoteTrackingLayoutContext(ctx context.Context, barePath string) error {
-	cur, err := readFetchRefspecContext(ctx, barePath)
+	return ensureRemoteTrackingLayoutContextWithLogger(ctx, barePath, nil)
+}
+
+func ensureRemoteTrackingLayoutContextWithLogger(ctx context.Context, barePath string, logger *slog.Logger) error {
+	refspecs, err := readFetchRefspecsContext(ctx, barePath)
 	if err != nil {
 		return err
 	}
-	if cur == modernFetchRefspec || cur == strings.TrimPrefix(modernFetchRefspec, "+") {
-		return nil // already modern
+	if hasModernFetchRefspec(refspecs) {
+		return nil // already modern (possibly with case-collision exclusions)
 	}
 	if err := setFetchRefspecContext(ctx, barePath, modernFetchRefspec); err != nil {
 		return err
@@ -999,16 +1037,25 @@ func ensureRemoteTrackingLayoutContext(ctx context.Context, barePath string) err
 	// Backfill refs/remotes/origin/* by fetching with the new refspec. This
 	// writes to the origin/* namespace, so even worktree-locked refs/heads/*
 	// branches can't collide.
-	if err := runGitFetchContext(ctx, barePath); err != nil {
+	if err := runGitFetchContextWithLogger(ctx, barePath, logger); err != nil {
 		return fmt.Errorf("backfill fetch after refspec migration: %w", err)
 	}
 	// Set refs/remotes/origin/HEAD so getRemoteDefaultBranch can read it.
 	// Non-fatal: if this fails we fall back to origin/main, origin/master.
-	_ = runGitContext(ctx, "-C", barePath, "remote", "set-head", "origin", "--auto")
+	refreshOriginHeadContext(ctx, barePath)
 	return nil
 }
 
-// readFetchRefspec returns the current remote.origin.fetch config value, or
+func hasModernFetchRefspec(refspecs []string) bool {
+	for _, refspec := range refspecs {
+		if refspec == modernFetchRefspec || refspec == strings.TrimPrefix(modernFetchRefspec, "+") {
+			return true
+		}
+	}
+	return false
+}
+
+// readFetchRefspec returns the first remote.origin.fetch config value, or
 // the empty string if it's not set. Distinguishes "missing" (exit 1) from
 // real git errors.
 func readFetchRefspec(barePath string) (string, error) {
@@ -1016,14 +1063,31 @@ func readFetchRefspec(barePath string) (string, error) {
 }
 
 func readFetchRefspecContext(ctx context.Context, barePath string) (string, error) {
-	out, err := runGitOutputContext(ctx, "-C", barePath, "config", "--get", "remote.origin.fetch")
+	refspecs, err := readFetchRefspecsContext(ctx, barePath)
+	if err != nil || len(refspecs) == 0 {
+		return "", err
+	}
+	return refspecs[0], nil
+}
+
+// readFetchRefspecsContext returns every remote.origin.fetch value. Case
+// collision handling appends negative refspecs alongside the modern one, so
+// reading only the last value would hide the modern layout.
+func readFetchRefspecsContext(ctx context.Context, barePath string) ([]string, error) {
+	out, err := runGitOutputContext(ctx, "-C", barePath, "config", "--get-all", "remote.origin.fetch")
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 1 {
-			return "", nil // key missing, not an error
+			return nil, nil // key missing, not an error
 		}
-		return "", fmt.Errorf("read remote.origin.fetch: %w", err)
+		return nil, fmt.Errorf("read remote.origin.fetch: %w", err)
 	}
-	return strings.TrimSpace(string(out)), nil
+	var refspecs []string
+	for line := range strings.Lines(string(out)) {
+		if value := strings.TrimSpace(line); value != "" {
+			refspecs = append(refspecs, value)
+		}
+	}
+	return refspecs, nil
 }
 
 func setFetchRefspec(barePath, refspec string) error {
@@ -1031,9 +1095,17 @@ func setFetchRefspec(barePath, refspec string) error {
 }
 
 func setFetchRefspecContext(ctx context.Context, barePath, refspec string) error {
-	out, err := runGitCombinedOutputContext(ctx, "-C", barePath, "config", "remote.origin.fetch", refspec)
+	out, err := runGitCombinedOutputContext(ctx, "-C", barePath, "config", "--replace-all", "remote.origin.fetch", refspec)
 	if err != nil {
 		return fmt.Errorf("set remote.origin.fetch: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	return nil
+}
+
+func addFetchRefspecContext(ctx context.Context, barePath, refspec string) error {
+	out, err := runGitCombinedOutputContext(ctx, "-C", barePath, "config", "--add", "remote.origin.fetch", refspec)
+	if err != nil {
+		return fmt.Errorf("add remote.origin.fetch: %s: %w", strings.TrimSpace(string(out)), err)
 	}
 	return nil
 }
@@ -1197,7 +1269,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 	// never collide with the refs/heads/agent/* branches that worktree creation
 	// locks in this same bare repo.
 	var fetchErr string
-	if err := gitFetchContext(ctx, barePath); err != nil {
+	if err := gitFetchContextWithLogger(ctx, barePath, c.logger); err != nil {
 		if ctx.Err() != nil {
 			return nil, context.Cause(ctx)
 		}

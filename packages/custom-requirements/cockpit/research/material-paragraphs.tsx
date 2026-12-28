@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
-import { UNKNOWN_SPEAKER, type MaterialParagraph } from "./evidence-model";
+import type { ResolvedMaterialParagraph } from "./evidence-model";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -17,7 +17,7 @@ export function MaterialParagraphs({
   highlightAnchor,
 }: {
   materialId: string;
-  paragraphs: readonly MaterialParagraph[];
+  paragraphs: readonly ResolvedMaterialParagraph[];
   highlightAnchor?: string | null;
 }) {
   const [copied, setCopied] = useState<string | null>(null);
@@ -54,7 +54,7 @@ export function MaterialParagraphs({
     <ol aria-label={RESEARCH_COPY.evidence.anchorLabel} data-material-paragraphs className="grid min-w-0 grid-cols-1 gap-1.5">
       {paragraphs.map((paragraph) => {
         const highlighted = highlightAnchor === paragraph.anchor;
-        const hasSpeaker = paragraph.speaker && paragraph.speaker !== UNKNOWN_SPEAKER;
+        const hasSpeaker = Boolean(paragraph.speakerLabel);
         return (
           <li
             key={paragraph.anchor}
@@ -68,7 +68,7 @@ export function MaterialParagraphs({
           >
             <div className="flex shrink-0 flex-col items-start gap-0.5">
               <span className="font-mono text-caption text-muted-foreground" title={paragraph.label}>
-                {paragraph.label}
+                {paragraph.anchor}
               </span>
               <button
                 type="button"
@@ -85,13 +85,21 @@ export function MaterialParagraphs({
                 {copied === paragraph.anchor ? RESEARCH_COPY.evidence.anchorCopied : null}
               </button>
             </div>
-            <div className="min-w-0">
+            <div className="grid min-w-0 gap-0.5">
               {hasSpeaker ? (
-                <p data-paragraph-speaker className="text-caption font-medium text-muted-foreground">
-                  {paragraph.role ? `${paragraph.speaker}（${paragraph.role}）` : paragraph.speaker}
+                <p data-paragraph-speaker className="min-w-0 break-words text-caption font-medium text-muted-foreground">
+                  {`${paragraph.speakerLabel}：`}
                 </p>
               ) : null}
               <p className="min-w-0 break-words whitespace-pre-wrap text-label">{paragraph.text}</p>
+              <p
+                data-paragraph-meta
+                className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-caption text-muted-foreground"
+              >
+                <span data-paragraph-source>{`${RESEARCH_COPY.evidence.sourceLabel}${paragraph.source || "—"}`}</span>
+                <span data-paragraph-time>{`时间：${paragraph.collectedAt || "—"}`}</span>
+                <span data-paragraph-position>{`${RESEARCH_COPY.evidence.positionLabel}：${paragraph.position}`}</span>
+              </p>
             </div>
           </li>
         );
