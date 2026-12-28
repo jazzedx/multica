@@ -214,18 +214,9 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 			connectionMode = connectionModeRelay
 		}
 	}
-	if usesRelay(connectionMode) {
-		// Relay stations reach code hosts only over HTTPS. An http instance
-		// resolves an adaptive connection to direct and refuses an explicit
-		// relay binding.
-		if !vcsRelayHTTPS(conn.InstanceUrl) {
-			if connectionMode == connectionModeRelay || len(req.RelayID) > 0 && string(req.RelayID) != "null" {
-				writeError(w, 400, "relay requires an HTTPS instance URL")
-				return
-			}
-			connectionMode = connectionModeDirect
-			relayID = pgtype.UUID{}
-		}
+	if usesRelay(connectionMode) && !vcsRelayHTTPS(conn.InstanceUrl) {
+		writeError(w, 400, "relay requires an HTTPS instance URL")
+		return
 	}
 	if usesRelay(connectionMode) {
 		if !relayID.Valid {

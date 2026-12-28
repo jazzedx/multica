@@ -88,11 +88,11 @@ describe("ConnectSiteAppDialog", () => {
     mockApi.connectSiteApp.mockResolvedValue({ connection: info().existing });
   });
 
-  it("opens a new connection in adaptive mode and submits the relay pool binding", async () => {
+  it("opens a new connection in relay mode when a relay is available", async () => {
     setup({ relays: [relay("a")] });
     renderDialog();
-    expect(await modeSelect()).toHaveTextContent(modes.mode_adaptive);
-    expect(await submit(copy.connect)).toMatchObject({ connection_mode: "adaptive", relay_id: "a" });
+    expect(await modeSelect()).toHaveTextContent(modes.mode_relay);
+    expect(await submit(copy.connect)).toMatchObject({ connection_mode: "relay", relay_id: "a" });
   });
 
   it.each([
@@ -112,7 +112,7 @@ describe("ConnectSiteAppDialog", () => {
     expect(await submit(copy.reauthorize)).toMatchObject({ connection_mode: "direct" });
   });
 
-  it("lets the member switch between adaptive, relay and direct", async () => {
+  it("lets the member switch between relay and direct", async () => {
     setup({ saved: info("a", "relay"), relays: [relay("a"), relay("b")] });
     renderDialog();
     expect(await modeSelect()).toHaveTextContent(modes.mode_relay);
@@ -130,9 +130,9 @@ describe("ConnectSiteAppDialog", () => {
   });
 
   it("reads the saved account again on every opening", async () => {
-    setup({ saved: info("a", "adaptive"), relays: [relay("a")] });
+    setup({ saved: info("a", "relay"), relays: [relay("a")] });
     const { reopen } = renderDialog();
-    expect(await modeSelect()).toHaveTextContent(modes.mode_adaptive);
+    expect(await modeSelect()).toHaveTextContent(modes.mode_relay);
     mockApi.getSiteAppInfo.mockResolvedValue(info());
     reopen();
     await waitFor(async () => expect(await modeSelect()).toHaveTextContent(modes.mode_direct));
@@ -181,7 +181,7 @@ describe("ConnectSiteAppDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: copy.connect }));
     await waitFor(() => expect(mockApi.connectSiteApp).toHaveBeenCalledWith("ones", {
       site_url: info().default_site, username: "", password: "", ones_mcp_token: "fixture-grant",
-      connection_mode: "adaptive", relay_id: "a",
+      connection_mode: "relay", relay_id: "a",
     }));
   });
 

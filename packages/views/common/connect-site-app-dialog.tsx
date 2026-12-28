@@ -50,9 +50,9 @@ export function initialRelayChoice(
   existing: SiteAppInfoResponse["existing"],
   usable: readonly WorkspaceRelayChoice[],
   relaysLoaded: boolean,
-): { useRelay: boolean; relayId: string; gone: boolean; mode: "adaptive" | "relay" | "direct" } {
+): { useRelay: boolean; relayId: string; gone: boolean; mode: "relay" | "direct" } {
   const online = usable.find((relay) => relay.status === "online" && !relay.paused)?.id ?? "";
-  if (!existing) return { useRelay: online !== "", relayId: online, gone: false, mode: online ? "adaptive" : "direct" };
+  if (!existing) return { useRelay: online !== "", relayId: online, gone: false, mode: online ? "relay" : "direct" };
   const bound = existing.metadata?.relay_id;
   const mode = existing.metadata?.connection_mode ?? (bound ? "relay" : "direct");
   if (!bound) return { useRelay: mode !== "direct", relayId: online, gone: false, mode };
@@ -176,14 +176,13 @@ function SiteAppForm({
   const [password, setPassword] = useState("");
   const [tokenMode, setTokenMode] = useState(slug === "ones" && existing?.metadata?.auth_mode === "ones_mcp_token");
   const [onesToken, setOnesToken] = useState("");
-  const [connectionMode, setConnectionMode] = useState<"adaptive" | "relay" | "direct">(initial.mode);
+  const [connectionMode, setConnectionMode] = useState<"relay" | "direct">(initial.mode);
   const [relayId] = useState(initial.relayId);
   const useRelay = connectionMode !== "direct";
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const hasRelay = usableRelays.some((relay) => relay.status === "online" && !relay.paused);
   const modeItems = [
-    { value: "adaptive", label: t(($) => $.relays.mode_adaptive), disabled: !hasRelay },
     { value: "relay", label: t(($) => $.relays.mode_relay), disabled: !hasRelay },
     { value: "direct", label: t(($) => $.relays.mode_direct) },
   ];
@@ -355,7 +354,7 @@ function SiteAppForm({
             items={modeItems}
             value={tokenMode && connectionMode === "direct" ? "relay" : connectionMode}
             disabled={tokenMode}
-            onValueChange={(value) => value && setConnectionMode(value as "adaptive" | "relay" | "direct")}
+            onValueChange={(value) => value && setConnectionMode(value as "relay" | "direct")}
           >
             <SelectTrigger
               className="w-full text-foreground"
@@ -372,11 +371,9 @@ function SiteAppForm({
             </SelectContent>
           </Select>
           <p className="text-caption text-pretty">
-            {connectionMode === "adaptive"
-              ? t(($) => $.relays.mode_adaptive_hint)
-              : connectionMode === "relay"
-                ? (tokenMode ? tf(($) => $.site.ones_relay_hint) : tf(($) => $.site.relay_hint))
-                : t(($) => $.relays.mode_direct_hint)}
+            {connectionMode === "relay"
+              ? (tokenMode ? tf(($) => $.site.ones_relay_hint) : tf(($) => $.site.relay_hint))
+              : t(($) => $.relays.mode_direct_hint)}
           </p>
         </div>
         {useRelay && !hasRelay && (

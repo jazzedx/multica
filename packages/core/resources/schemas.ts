@@ -26,6 +26,7 @@ export type ConnectionInput = {
   username: string;
   auth_type: AuthType;
   relay_id?: string | null;
+  connection_mode?: "relay" | "direct";
   secret?: string;
   host_fingerprint?: string;
   root_path?: string;
@@ -43,6 +44,7 @@ export const serverSchema = z.object({
   username: z.string().default(""),
   auth_type: z.enum(["password", "private_key", "unknown"]).catch("unknown"),
   relay_id: z.string().min(1).nullable().default(null),
+  connection_mode: z.enum(["relay", "direct"]).optional().catch(undefined),
   host_fingerprint: optionalText,
   root_path: optionalText,
   has_secret: z.boolean().default(false),

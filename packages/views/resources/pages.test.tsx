@@ -204,7 +204,7 @@ describe("workspace resource details", () => {
       </Page>,
     );
     if (role === "admin") {
-      expect(await screen.findByText(/Workshop · Offline/)).toBeVisible();
+      expect(await screen.findByText(/· Relay/)).toBeVisible();
     } else {
       expect(await screen.findByText(/host · SSH/)).toBeVisible();
       expect(screen.queryByText(/Workshop|r1/)).toBeNull();

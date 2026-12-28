@@ -311,7 +311,7 @@ func (h *Handler) authorizeServerRoute(w http.ResponseWriter, r *http.Request, w
 	var s savedServer
 	s.ID = id.String()
 	s.Workspace = ws.String()
-	err := h.DB.QueryRow(r.Context(), `SELECT target,credential,relay_id,relay_fallback_ids FROM workspace_server WHERE workspace_id=$1 AND id=$2 AND updated_at=$3`, ws, id, updated).Scan(&s.Target, &s.cipher, &s.RelayID, &s.fallbacks)
+	err := h.DB.QueryRow(r.Context(), `SELECT target,credential,relay_id,relay_fallback_ids,connection_mode FROM workspace_server WHERE workspace_id=$1 AND id=$2 AND updated_at=$3`, ws, id, updated).Scan(&s.Target, &s.cipher, &s.RelayID, &s.fallbacks, &s.ConnectionMode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, 409, "reload changed resource")
 		return nil, false
@@ -332,6 +332,7 @@ func (h *Handler) authorizeServerRoute(w http.ResponseWriter, r *http.Request, w
 		test := s
 		test.fallbacks = nil
 		test.RelayID = station
+		test.ConnectionMode = connectionModeRelay
 		if _, err := h.runServer(r.Context(), test, credential, serverconn.Operation{Operation: "test"}); err != nil {
 			writeError(w, 422, "server verification failed")
 			return nil, false
