@@ -56,6 +56,28 @@ export function WelinkBindingCard() {
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["welink-notify", "binding"] });
 
+  // While the dialog is open, poll the binding status so a successful scan
+  // closes the dialog and toasts instead of leaving the QR up until the member
+  // notices and closes it by hand.
+  useEffect(() => {
+    if (!authorizeUrl) return;
+    const id = setInterval(() => {
+      queryClient
+        .fetchQuery({ ...welinkBindingOptions(), staleTime: 0 })
+        .then((d) => {
+          if (d && d.status === "bound") {
+            setAuthorizeUrl(null);
+            setEntryUrl(null);
+            toast.success(t(($) => $.bind_card.bound_toast));
+            void refresh();
+          }
+        })
+        .catch(() => {});
+    }, 4000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authorizeUrl]);
+
   // The OAuth callback redirects back to the Apps page with ?welink=bound or
   // ?welink=error; announce the result once and refresh the card.
   useEffect(() => {
