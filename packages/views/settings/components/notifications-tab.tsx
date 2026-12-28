@@ -221,8 +221,6 @@ export function NotificationsTab() {
                     {key === "status_changes" && (
                       <SettingsRow
                         anchor="blocked_alerts"
-                        size="select"
-                        className="pl-8"
                         label={t(($) => $.notifications.blocked_alerts.label)}
                         description={
                           <span id={blockedHintId}>{t(($) => $.notifications.blocked_alerts.description)}</span>
@@ -232,7 +230,7 @@ export function NotificationsTab() {
                           role="group"
                           aria-label={t(($) => $.notifications.blocked_alerts.label)}
                           aria-describedby={blockedHintId}
-                          className="flex flex-col gap-3"
+                          className="flex flex-col items-end gap-3"
                         >
                           {BLOCKED_CHANNELS.map((channel) => (
                             <label
@@ -256,7 +254,6 @@ export function NotificationsTab() {
                     {key === "comments" && enabled && (
                       <SettingsRow
                         anchor="squad_handoffs"
-                        className="pl-8"
                         label={t(($) => $.notifications.groups.squad_handoffs.label)}
                         description={t(($) => $.notifications.groups.squad_handoffs.description)}
                       >
@@ -391,7 +388,6 @@ export function NotificationsTab() {
           {systemEnabled && (
             <SettingsRow
               anchor="chat_replies"
-              className="pl-8"
               label={t(($) => $.notifications.groups.chat_replies.label)}
             >
               <Switch
