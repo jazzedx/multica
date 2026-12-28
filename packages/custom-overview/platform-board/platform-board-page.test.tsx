@@ -133,6 +133,8 @@ function workspace(index: number, overrides: Record<string, unknown> = {}) {
       ? [
           { user_id: "u-1", user_name: "Alice", issues_created: 3, issues_done: 2, issues_completed: 2, priority_score: 1, priority_score_completed: 1, comments: 1, runs: 12, runs_succeeded: 11, runs_failed: 1 },
           { user_id: "u-2", user_name: "Bob", issues_created: 1, issues_done: 1, issues_completed: 1, priority_score: 1, priority_score_completed: 1, comments: 0, runs: 5, runs_succeeded: 5, runs_failed: 0 },
+          { user_id: "u-zed", user_name: "Zed", issues_created: 0, issues_done: 0, issues_completed: 0, priority_score: 0, priority_score_completed: 0, comments: 0, runs: 0, runs_succeeded: 0, runs_failed: 0 },
+          { user_id: "u-svc", user_name: "test-bot", kind: "service", issues_created: 0, issues_done: 0, issues_completed: 0, priority_score: 0, priority_score_completed: 0, comments: 0, runs: 5, runs_succeeded: 5, runs_failed: 0 },
         ]
       : [],
     member_code: index === 1
@@ -758,6 +760,85 @@ it("shows the member detail accordion for the selected workspace", async () => {
   fireEvent.click(screen.getByTestId("member-ws-ws-2"));
   await waitFor(() => expect(screen.getByTestId("member-ws-ws-2").getAttribute("data-selected")).toBe("true"));
   expect(within(section).getByText("members.empty")).toBeTruthy();
+});
+
+async function openMembers() {
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-toggle-members")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-members"));
+  await waitFor(() => expect(screen.getByTestId("section-members").getAttribute("data-open")).toBe("true"));
+  return screen.getByTestId("section-members");
+}
+
+it("shows only active members by default with an 8-column main table", async () => {
+  answer();
+  const section = await openMembers();
+  expect(screen.getByTestId("members-scope-label").textContent).toContain("members.only_active");
+  expect(screen.getByTestId("members-scope-label").textContent).toContain("members.active_summary");
+  expect(within(section).getAllByTestId(/^member-row-/)).toHaveLength(3);
+  expect(within(section).queryByText("Zed")).toBeNull();
+  expect(within(section).queryByText("test-bot")).toBeNull();
+  expect(within(screen.getByTestId("member-detail-table")).getAllByRole("columnheader")).toHaveLength(8);
+});
+
+it("expands a member row into the secondary metrics strip", async () => {
+  answer();
+  await openMembers();
+  const button = screen.getByTestId("member-expand-u-1");
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.getByTestId("member-detail-u-1")).toBeTruthy());
+  const detail = screen.getByTestId("member-detail-u-1");
+  expect(detail.textContent).toContain("members.table.priority_score");
+  expect(detail.textContent).toContain("members.table.priority_score_completed");
+  expect(detail.textContent).toContain("members.table.comments");
+  expect(detail.textContent).toContain("members.table.repositories");
+  expect(detail.textContent).toContain("members.line_delta");
+  expect(detail.textContent).toContain("members.line_delta_note");
+  expect(detail.textContent).toContain("members.table.models");
+  expect(detail.textContent).toContain("claude-opus-5-5");
+  expect(detail.textContent).toContain("glm-5.3-flash");
+  expect(detail.textContent).toContain("+300");
+  expect(detail.textContent).toContain("−40");
+  fireEvent.click(screen.getByTestId("member-expand-u-1"));
+  await waitFor(() => expect(screen.queryByTestId("member-detail-u-1")).toBeNull());
+});
+
+it("truncates the model list in the expanded strip with a full title", async () => {
+  const data = report();
+  const first = data.workspaces[0]!;
+  data.workspaces[0] = {
+    ...first,
+    member_models: [
+      ...(first.member_models ?? []),
+      { ...model("model-d", 10), user_id: "u-1", user_name: "Alice" },
+      { ...model("model-e", 10), user_id: "u-1", user_name: "Alice" },
+    ],
+  };
+  answer(data);
+  await openMembers();
+  fireEvent.click(screen.getByTestId("member-expand-u-1"));
+  await waitFor(() => expect(screen.getByTestId("member-detail-u-1")).toBeTruthy());
+  const detail = screen.getByTestId("member-detail-u-1");
+  expect(detail.textContent).toContain("members.models_more");
+  const models = detail.querySelector('[title*="model-e"]');
+  expect(models).not.toBeNull();
+  expect(models!.getAttribute("title")).toContain("model-d");
+});
+
+it("folds zero-activity and service accounts into an expandable rest row", async () => {
+  answer();
+  await openMembers();
+  const toggle = screen.getByTestId("member-rest-toggle");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByTestId("member-rest-row").textContent).toContain("members.folded_rest");
+  fireEvent.click(toggle);
+  await waitFor(() => expect(screen.getByTestId("member-rest-toggle").getAttribute("aria-expanded")).toBe("true"));
+  expect(screen.getByTestId("member-row-u-zed")).toBeTruthy();
+  expect(screen.getByTestId("member-row-u-svc")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("member-rest-toggle"));
+  await waitFor(() => expect(screen.queryByTestId("member-row-u-zed")).toBeNull());
+  expect(screen.queryByTestId("member-row-u-svc")).toBeNull();
 });
 
 it("shows the code accordion with the repository count", async () => {

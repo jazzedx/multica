@@ -302,13 +302,27 @@
       "additions": "新增行数",
       "deletions": "删除行数",
       "repositories": "参与仓库",
-      "models": "使用模型"
+      "models": "使用模型",
+      "created_done": "新建 / 完成",
+      "completion_short": "完成率",
+      "runs_short": "运行（成功）",
+      "expand": "展开"
     },
     "success_short": "成功 {{pct}}%",
     "unattributed": "未归属",
     "nameless": "未命名成员",
     "empty": "本周期内没有成员活动。",
     "note": "成员数据合并同一周期内的任务、贡献分、评论、运行、用量与代码数据；读取失败的项显示「无法获取」。",
-    "other": "其他 {{n}} 个工作区"
+    "other": "其他 {{n}} 个工作区",
+    "only_active": "仅显示有活动成员",
+    "active_summary": "{{workspace}} · {{active}} 名有活动 / {{total}} 名成员",
+    "folded_rest": "其余 {{n}} 名成员本周期零活动（含 test 等服务账号，默认折叠）",
+    "expand_all": "展开全部 {{n}} 个",
+    "collapse": "收起",
+    "expand_row": "展开次级指标",
+    "collapse_row": "收起次级指标",
+    "line_delta": "±行",
+    "line_delta_note": "未过滤生成文件",
+    "models_more": "+{{n}}"
   }
 }
