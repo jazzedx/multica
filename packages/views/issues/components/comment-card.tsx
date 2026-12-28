@@ -41,6 +41,7 @@ import { useCommentUploads } from "./use-comment-uploads";
 import { FileUploadButton } from "@multica/ui/components/common/file-upload-button";
 import { api, dispatchReasonCode, errorCode } from "@multica/core/api";
 import { ReplyInput, type ReplyInputHandle } from "./reply-input";
+import { replyComposerFocusFor } from "./composer-focus";
 import { VirtualThreadRow, shouldVirtualizeThreadRows } from "./virtual-thread-row";
 import { CommentTriggerChips } from "./comment-trigger-chips";
 import { AppCallChips } from "./app-call-chips";
@@ -1540,7 +1541,16 @@ function CommentCardImpl({
   };
   const focusReply = () => {
     revealReplyBox();
-    requestAnimationFrame(() => replyBoxRef.current?.focus());
+    requestAnimationFrame(() => {
+      // A docked agent thread hides the inline ReplyInput and renders its
+      // composer at the bottom of the issue page instead; that composer
+      // registers under the same thread draft key.
+      if (hideReplyComposer) {
+        replyComposerFocusFor(threadDraftKey)?.();
+        return;
+      }
+      replyBoxRef.current?.focus();
+    });
   };
   const menuGroups = useCommentMenuGroups({
     entry,

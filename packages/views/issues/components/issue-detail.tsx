@@ -3711,6 +3711,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     }
     return latest;
   }, [commentRuns, isMobile, isPeek, normalizedTimeline]);
+  const dockedThreadDraftKey = dockedAgentThread ? `reply:${id}:${dockedAgentThread.rootId}` as const : undefined;
 
   if (issueReadState.loadFailed) {
     return (
@@ -5520,10 +5521,15 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 <CommentInput
                   key={`agent-reply:${id}:${dockedAgentThread.rootId}`}
                   issueId={id}
-                  draftKey={`reply:${id}:${dockedAgentThread.rootId}`}
+                  draftKey={dockedThreadDraftKey}
                   placeholder={t(($) => $.reply.agent_placeholder)}
-                  onSubmit={(content, attachmentIds, suppressAgentIds, steerTaskIds, attachments) =>
-                    submitReply(dockedAgentThread.rootId, content, attachmentIds, suppressAgentIds, steerTaskIds, attachments)}
+                  onSubmit={(content, attachmentIds, suppressAgentIds, steerTaskIds, attachments) => {
+                    // A quoted-comment annotation targets that comment instead of the thread root.
+                    const targetId = (dockedThreadDraftKey
+                      ? useCommentDraftStore.getState().drafts[dockedThreadDraftKey]?.replyTarget?.commentId
+                      : undefined) ?? dockedAgentThread.rootId;
+                    return submitReply(targetId, content, attachmentIds, suppressAgentIds, steerTaskIds, attachments);
+                  }}
                   optimistic
                   autoFocus={!highlightCommentId}
                   prominent
