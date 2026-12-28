@@ -3,9 +3,15 @@ package handler
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func getLinkedIssueAs(t *testing.T, wsID, actorID, ref, issueID string) *testutil.Response {
@@ -199,4 +205,109 @@ func TestExperienceFeedbackHubMemberOutsideHubScopedAndReadOnly(t *testing.T) {
 	if link := linkedIssueOf(t, hubID, hubMember, fromSource.ID); link == nil || link.ReadOnly {
 		t.Fatalf("linked issue in the hub = %+v, want editable link", link)
 	}
+}
+
+// VTX-452 follow-up: files attached to the linked task's description and
+// comments stay readable from the source workspace, so the read-only dialog
+// shows the design images the timeline names. Unrelated hub files stay
+// private, and a guest of the source workspace gets nothing.
+func TestExperienceFeedbackLinkedIssueAttachmentsReadable(t *testing.T) {
+	ctx := context.Background()
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	sourceMember := seedMemberInWorkspace(t, testWorkspaceID, "member")
+	sourceGuest := seedMemberInWorkspace(t, testWorkspaceID, "guest")
+
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Linked task images")
+	issueID := seedAssignedIssue(t, hubID, hubMember, "member", hubMember)
+	otherIssueID := seedAssignedIssue(t, hubID, hubMember, "member", hubMember)
+	postFeedbackTransition(t, hubID, hubMember, created.DisplayID, map[string]any{
+		"action": "link_issue", "issue_id": issueID,
+	}).Want(http.StatusOK)
+
+	var commentID string
+	if err := testPool.QueryRow(ctx,
+		`INSERT INTO comment (workspace_id, issue_id, author_type, author_id, content, type) VALUES ($1, $2, 'agent', $3, 'Design delivery', 'comment') RETURNING id`,
+		hubID, issueID, hubMember,
+	).Scan(&commentID); err != nil {
+		t.Fatal(err)
+	}
+	mkAttachment := func(ws, issue, comment string) string {
+		t.Helper()
+		id := uuid.NewString()
+		_, err := testHandler.Queries.CreateAttachment(ctx, db.CreateAttachmentParams{
+			ID: parseUUID(id), WorkspaceID: parseUUID(ws), UploaderType: "agent", UploaderID: parseUUID(hubMember),
+			Filename: "design.png", Url: util.AttachmentDownloadPath(id), ContentType: "image/png", SizeBytes: 6,
+			IssueID: parseUUID(issue), CommentID: optionalUUID(comment),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = testPool.Exec(context.Background(), "DELETE FROM attachment WHERE id=$1", id) })
+		return id
+	}
+	issueAttachment := mkAttachment(hubID, issueID, "")
+	commentAttachment := mkAttachment(hubID, issueID, commentID)
+	otherAttachment := mkAttachment(hubID, otherIssueID, "")
+
+	var detail ExperienceFeedbackLinkedIssueDetail
+	getLinkedIssueAs(t, testWorkspaceID, sourceMember, created.DisplayID, issueID).Want(http.StatusOK).JSON(&detail)
+	sawIssue, sawComment := false, false
+	for _, a := range detail.Attachments {
+		if a.ID == issueAttachment {
+			sawIssue = true
+		}
+	}
+	for _, entry := range detail.Activity {
+		if entry.Type != "comment" {
+			continue
+		}
+		for _, a := range entry.Attachments {
+			if a.ID == commentAttachment {
+				sawComment = true
+			}
+		}
+	}
+	if !sawIssue || !sawComment {
+		t.Fatalf("detail attachments issue=%v comment=%v, want both", sawIssue, sawComment)
+	}
+
+	store := &mockStorage{}
+	origStorage, origCfg, origSigner := testHandler.Storage, testHandler.cfg, testHandler.CFSigner
+	testHandler.Storage = store
+	testHandler.cfg.AttachmentDownloadMode = "proxy"
+	testHandler.CFSigner = nil
+	t.Cleanup(func() {
+		testHandler.Storage = origStorage
+		testHandler.cfg = origCfg
+		testHandler.CFSigner = origSigner
+	})
+	store.put(util.AttachmentDownloadPath(commentAttachment), []byte("design"))
+	download := func(actor, attachmentID string) int {
+		req := httptest.NewRequest(http.MethodGet, "/api/attachments/"+attachmentID+"/download", nil)
+		req.Header.Set("X-User-ID", actor)
+		rec := httptest.NewRecorder()
+		newDownloadRouter().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := download(sourceMember, commentAttachment); code != http.StatusOK {
+		t.Fatalf("source member comment image download = %d, want 200", code)
+	}
+	store.put(util.AttachmentDownloadPath(issueAttachment), []byte("design"))
+	if code := download(sourceMember, issueAttachment); code != http.StatusOK {
+		t.Fatalf("source member description image download = %d, want 200", code)
+	}
+	if code := download(sourceMember, otherAttachment); code != http.StatusNotFound {
+		t.Fatalf("unrelated hub attachment download = %d, want 404", code)
+	}
+	if code := download(sourceGuest, commentAttachment); code != http.StatusNotFound {
+		t.Fatalf("guest attachment download = %d, want 404", code)
+	}
+}
+
+func optionalUUID(id string) pgtype.UUID {
+	if id == "" {
+		return pgtype.UUID{}
+	}
+	return parseUUID(id)
 }

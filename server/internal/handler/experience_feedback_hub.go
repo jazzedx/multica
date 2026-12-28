@@ -229,6 +229,75 @@ func (h *Handler) canReadFeedbackAttachmentFromHub(r *http.Request, att db.Attac
 	return false
 }
 
+// canReadLinkedIssueAttachment grants a viewer outside the hub read access to
+// a file explicitly bound to a task linked from feedback in their own source
+// workspace (VTX-452). The read-only linked-task view shows the task's
+// description and timeline, including images in them; the file itself stays
+// in the hub workspace, so membership there cannot be required. Only files
+// attached to the linked task or its comments are covered — never arbitrary
+// hub files — and hidden-project tasks stay invisible.
+func (h *Handler) canReadLinkedIssueAttachment(r *http.Request, att db.Attachment, userID string) bool {
+	if !featureflags.ExperienceFeedbackV1Enabled(r.Context(), h.FeatureFlags) ||
+		userID == "" || isMachineCredentialActor(r) || att.SourceContextID.Valid ||
+		patBoundToOtherWorkspace(r, uuidToString(att.WorkspaceID)) {
+		return false
+	}
+	hub, ok, err := h.experienceFeedbackHubWorkspace(r.Context())
+	if err != nil || !ok || att.WorkspaceID != hub.ID {
+		return false
+	}
+	issueID, ok := h.attachmentLinkedIssueID(r.Context(), att)
+	if !ok {
+		return false
+	}
+	sources, err := h.Queries.ListFeedbackSourcesLinkedToIssue(r.Context(), db.ListFeedbackSourcesLinkedToIssueParams{
+		WorkspaceID: hub.ID,
+		IssueID:     issueID,
+	})
+	if err != nil {
+		return false
+	}
+	linked := false
+	for _, source := range sources {
+		if source.Valid && h.feedbackWorkspaceMember(r, source) {
+			linked = true
+			break
+		}
+	}
+	if !linked {
+		return false
+	}
+	hidden, err := h.hiddenProjects(r, uuidToString(hub.ID))
+	if err != nil {
+		return false
+	}
+	inHidden, err := h.attachmentInHiddenProject(r.Context(), hidden, att)
+	if err != nil || inHidden {
+		return false
+	}
+	return true
+}
+
+// attachmentLinkedIssueID resolves the task an attachment belongs to: its
+// own issue_id, or the issue of the comment it is bound to. A row whose
+// issue_id and comment disagree is rejected rather than trusted.
+func (h *Handler) attachmentLinkedIssueID(ctx context.Context, att db.Attachment) (pgtype.UUID, bool) {
+	if att.CommentID.Valid {
+		comment, err := h.Queries.GetComment(ctx, att.CommentID)
+		if err != nil || !comment.IssueID.Valid {
+			return pgtype.UUID{}, false
+		}
+		if att.IssueID.Valid && att.IssueID != comment.IssueID {
+			return pgtype.UUID{}, false
+		}
+		return comment.IssueID, true
+	}
+	if att.IssueID.Valid {
+		return att.IssueID, true
+	}
+	return pgtype.UUID{}, false
+}
+
 func feedbackAttachmentVisibleFromHubAccess(acc experienceFeedbackAccess, row db.ExperienceFeedback, att db.Attachment) bool {
 	return acc.hubEnabled && acc.isHubMember && acc.canSee(row) && feedbackAttachmentBelongsToRow(row, att)
 }

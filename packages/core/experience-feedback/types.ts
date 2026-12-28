@@ -44,6 +44,32 @@ const feedbackIssueSchema = z.object({
 
 export type ExperienceFeedbackLinkedIssue = z.infer<typeof feedbackIssueSchema>;
 
+/** A file on a linked task, shown read-only outside the hub (VTX-452). */
+const linkedIssueAttachmentSchema = z.object({
+  id: z.string(),
+  workspace_id: z.string().catch(""),
+  issue_id: z.string().nullable().catch(null),
+  comment_id: z.string().nullable().catch(null),
+  chat_session_id: z.string().nullable().catch(null),
+  chat_message_id: z.string().nullable().catch(null),
+  uploader_type: z.string().catch(""),
+  uploader_id: z.string().catch(""),
+  filename: z.string().catch(""),
+  url: z.string().catch(""),
+  download_url: z.string().catch(""),
+  markdown_url: z.string().catch(""),
+  content_type: z.string().catch(""),
+  size_bytes: z.number().catch(0),
+  created_at: z.string().catch(""),
+  width: z.number().optional().catch(undefined),
+  height: z.number().optional().catch(undefined),
+  thumbnail_url: z.string().optional().catch(undefined),
+});
+
+export type ExperienceFeedbackLinkedIssueAttachment = z.infer<
+  typeof linkedIssueAttachmentSchema
+>;
+
 const linkedIssueActivitySchema = z.object({
   type: z.string().catch("activity"),
   id: z.string().catch(""),
@@ -54,6 +80,7 @@ const linkedIssueActivitySchema = z.object({
   action: z.string().optional().catch(undefined),
   details: z.record(z.string(), z.unknown()).optional().catch(undefined),
   content: z.string().optional().catch(undefined),
+  attachments: z.array(linkedIssueAttachmentSchema).catch([]),
   comment_type: z.string().optional().catch(undefined),
   coalesced_count: z.number().optional().catch(undefined),
 });
@@ -91,6 +118,8 @@ export const ExperienceFeedbackLinkedIssueDetailSchema = z.object({
       }),
     )
     .catch([]),
+  /** Files on the task description, so inline images and cards render. */
+  attachments: z.array(linkedIssueAttachmentSchema).catch([]),
   /** The task's read-only timeline: comments and system events, oldest first. */
   activity: z.array(linkedIssueActivitySchema).catch([]),
   /** Display names for actors referenced by activity text, keyed "type:id". */
