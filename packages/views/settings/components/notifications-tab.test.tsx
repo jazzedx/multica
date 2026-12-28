@@ -337,3 +337,28 @@ describe("notification setting hierarchy", () => {
     qc.clear();
   });
 });
+
+describe("notification setting alignment", () => {
+  it.each(["blocked_alerts", "squad_handoffs", "chat_replies"])(
+    "keeps the %s row label flush with the other rows in its card",
+    (anchor) => {
+      renderTab({ status_changes: "all", system_notifications: "all" });
+      const row = document.querySelector(`[data-settings-anchor="${anchor}"]`);
+      expect(row).not.toBeNull();
+      expect(row).not.toHaveClass("pl-8");
+      expect(row).toHaveClass("px-4");
+    },
+  );
+
+  it("hugs the blocked alert channels and aligns their right edge with the row switches", () => {
+    renderTab({ status_changes: "all" });
+    const row = document.querySelector('[data-settings-anchor="blocked_alerts"]') as HTMLElement;
+    const group = within(row).getByRole("group", {
+      name: "Notify me only when an issue changes to Blocked",
+    });
+    expect(group).toHaveClass("flex-col", "items-end");
+    const controlColumn = group.parentElement;
+    expect(controlColumn).not.toBeNull();
+    expect(controlColumn).not.toHaveClass("sm:w-48");
+  });
+});
