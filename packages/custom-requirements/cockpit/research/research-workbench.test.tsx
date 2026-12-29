@@ -1313,13 +1313,20 @@ describe("ResearchWorkbench material verification and intake", () => {
     expect(mocks.knowledgeWrites).toHaveLength(0);
     expect(extractRequestBodies()).toHaveLength(0);
 
-    const cards = Array.from(document.querySelectorAll("[data-review-card]"));
+    const cards = Array.from(document.querySelectorAll("[data-review-card]")) as HTMLElement[];
     expect(cards.map((card) => card.getAttribute("data-review-kind"))).toEqual(["new", "new"]);
     expect(cards[0]!.textContent).toContain(RESEARCH_COPY.review.targetNew("业务规则", "导出规则"));
-    expect(cards[0]!.textContent).toContain(RESEARCH_COPY.review.confidence.high);
+    expect(cards[0]!.querySelector("[data-review-confidence]")?.getAttribute("aria-label")).toBe(
+      RESEARCH_COPY.review.confidence.high,
+    );
+    fireEvent.click(cards[0]!.querySelector("[data-review-evidence-toggle]") as HTMLElement);
     expect(cards[0]!.textContent).toContain("MAT-001#p-01");
     expect(cards[1]!.textContent).toContain(RESEARCH_COPY.review.targetNew("待确认问题", "导出格式"));
-    expect(cards[1]!.textContent).toContain(RESEARCH_COPY.review.confidence.low);
+    expect(cards[1]!.querySelector("[data-review-confidence]")?.getAttribute("aria-label")).toBe(
+      RESEARCH_COPY.review.confidence.low,
+    );
+    fireEvent.click(cards[1]!.querySelector("[data-review-expand]") as HTMLElement);
+    fireEvent.click(cards[1]!.querySelector("[data-review-evidence-toggle]") as HTMLElement);
     expect(cards[1]!.querySelector("[data-review-unresolved]")).toBeTruthy();
     expect(await screen.findByText(RESEARCH_COPY.review.toastExtracted(2, 2))).toBeTruthy();
     expect(mocks.push).toHaveBeenLastCalledWith(expect.stringContaining("knowledgeView=review"));
@@ -7774,7 +7781,8 @@ describe("ResearchWorkbench review queue wiring (slice B/C)", () => {
       target: { value: "证据不足" },
     });
     const confirm = Array.from(card.querySelectorAll("button")).find(
-      (button) => button.textContent === RESEARCH_COPY.review.reject && !button.hasAttribute("data-review-action"),
+      (button) =>
+        button.textContent === RESEARCH_COPY.review.rejectConfirm && !button.hasAttribute("data-review-action"),
     ) as HTMLElement;
     fireEvent.click(confirm);
 

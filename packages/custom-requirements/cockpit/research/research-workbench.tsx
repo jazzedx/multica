@@ -227,7 +227,6 @@ import { KnowledgeLint } from "./knowledge-lint";
 import { KnowledgePage } from "./knowledge-page";
 import { KnowledgeNav, useIsWideKnowledge } from "./knowledge-nav";
 import { ReviewQueue } from "./review-queue";
-import { ReviewHistory } from "./review-history";
 import { ConflictArbitration } from "./conflict-arbitration";
 import {
   buildAcceptPayload,
@@ -983,7 +982,6 @@ export function ResearchWorkbench({
   const conflictReviewProposals = useMemo(() => conflictProposals(reviewStore), [reviewStore]);
   const conflictReviewCount = conflictReviewProposals.length;
   const reviewPendingProposals = useMemo(() => pendingProposals(reviewStore), [reviewStore]);
-  const [historyOpen, setHistoryOpen] = useState(false);
 
   const batchForMaterial = (materialId: string | null | undefined): ExtractionBatchSummary | null => {
     const key = materialId?.trim().toUpperCase() ?? "";
@@ -3921,19 +3919,13 @@ export function ResearchWorkbench({
                               }}
                               onBatchAccept={(proposalIds) => void acceptBatchProposals(proposalIds)}
                               onSaveContinue={() => switchKnowledgeView("pages")}
-                              historyOpen={historyOpen}
-                              onToggleHistory={() => setHistoryOpen((value) => !value)}
+                              onLocateEntry={(entryId) => selectKnowledgePage(entryId)}
+                              onGoMaterials={() => selectZone("materials")}
                               currentBatch={activeExtractionBatch}
                               onOpenExtractMaterial={(materialId) =>
                                 selectZone("materials", { material: materialId })
                               }
                             />
-                            {historyOpen ? (
-                              <ReviewHistory
-                                records={reviewStore.records}
-                                onLocate={(entryId) => selectKnowledgePage(entryId)}
-                              />
-                            ) : null}
                           </>
                         )}
                       </>
