@@ -2078,13 +2078,15 @@ describe("CreateIssueModal", () => {
       "relative",
       "flex",
       "flex-1",
-      "min-h-24",
+      "min-h-0",
       "overflow-y-auto",
       "px-4",
     );
     expect(sourceContext).toHaveClass("shrink-0");
-    expect(description?.parentElement).toBe(sourceContext?.parentElement);
-    expect(description?.nextElementSibling).toBe(sourceContext);
+    // The preview sits outside the editor's flex column, so it cannot scroll
+    // away with the description or share its height.
+    expect(description?.parentElement?.parentElement).toBe(sourceContext?.parentElement);
+    expect(description?.parentElement).not.toContainElement(sourceContext);
     expect(description).not.toContainElement(sourceContext);
   });
 
@@ -3014,6 +3016,19 @@ describe("Manual create relation suggestions (VTX-447)", () => {
         source: "suggestion",
       }],
     })));
+  });
+
+  it("shows suggestions in a column beside the editor instead of taking its height", async () => {
+    mockDraftStore.draft.title = "登录跳转白屏";
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+
+    const panel = await screen.findByTestId("issue-relation-suggestions");
+    const editor = document.querySelector<HTMLElement>('[data-section="description"]');
+    expect(editor).not.toBeNull();
+    expect(editor).toHaveClass("flex-1", "min-h-0");
+    expect(editor?.parentElement).toHaveClass("flex", "min-h-0", "flex-1");
+    expect(editor?.nextElementSibling).toBe(panel);
+    expect(panel).toHaveClass("w-64", "self-stretch");
   });
 
   it("appends the draft as a comment instead of creating when the user picks append", async () => {
