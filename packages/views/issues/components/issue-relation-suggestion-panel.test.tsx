@@ -67,7 +67,10 @@ describe("IssueRelationSuggestionPanel", () => {
 
   it("keeps an already-visible list mounted while the next lookup is running", () => {
     renderPanel({ items: [item()], loading: true });
-    expect(screen.getByTestId("issue-relation-suggestions")).toBeTruthy();
+    const panel = screen.getByTestId("issue-relation-suggestions");
+    expect(panel).toBeTruthy();
+    expect(panel).toHaveClass("min-h-0");
+    expect(panel).not.toHaveClass("shrink-0");
     expect(screen.getByText("VTX-1")).toBeTruthy();
   });
 

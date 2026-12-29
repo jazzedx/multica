@@ -1327,7 +1327,7 @@ export function CreateIssuePanel({
         onFocusCapture={voice.onFocusCapture}
         className={tab
           ? "relative flex min-h-24 max-h-[38vh] overflow-y-auto px-4 py-4"
-          : "relative flex flex-1 min-h-0 overflow-y-auto px-4 max-sm:mb-2 max-sm:pb-3 max-sm:min-h-16"}
+          : "relative flex flex-1 min-h-24 overflow-y-auto px-4 max-sm:mb-2 max-sm:pb-3 max-sm:min-h-16"}
       >
         <ContentEditor
           ref={descEditorRef}
