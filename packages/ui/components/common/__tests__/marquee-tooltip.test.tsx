@@ -49,9 +49,10 @@ function Row({ label }: { label: string }) {
 describe("MarqueeText", () => {
   it("stays still when the text fits", () => {
     renderWithTooltips(<MarqueeText text="Short title" />);
-    const track = screen.getByText("Short title");
+    const measure = document.querySelector<HTMLElement>("[data-marquee-measure]")!;
+    const track = document.querySelector<HTMLElement>("[data-marquee-track]")!;
     const viewport = track.parentElement!;
-    setBox(track, { scrollWidth: 80, clientWidth: 80 });
+    setBox(measure, { scrollWidth: 80, clientWidth: 80 });
     setBox(viewport, { scrollWidth: 80, clientWidth: 120 });
     act(() => triggerResizeObservers());
     expect(track).not.toHaveClass("marquee-track");
@@ -60,15 +61,39 @@ describe("MarqueeText", () => {
 
   it("scrolls a title wider than the bubble and back", () => {
     renderWithTooltips(<MarqueeText text="A title too long for the bubble" />);
-    const track = screen.getByText("A title too long for the bubble");
+    const measure = document.querySelector<HTMLElement>("[data-marquee-measure]")!;
+    const track = document.querySelector<HTMLElement>("[data-marquee-track]")!;
     const viewport = track.parentElement!;
-    setBox(track, { scrollWidth: 320, clientWidth: 320 });
+    setBox(measure, { scrollWidth: 320, clientWidth: 320 });
     setBox(viewport, { scrollWidth: 320, clientWidth: 120 });
     act(() => triggerResizeObservers());
     expect(track).toHaveClass("marquee-track");
     expect(track).toHaveAttribute("data-marquee-scroll");
     expect(track.style.getPropertyValue("--marquee-shift")).toBe("-200px");
     expect(parseFloat(track.style.getPropertyValue("--marquee-duration"))).toBeGreaterThan(0);
+  });
+
+  it("keeps the marquee class when reduced motion wraps the track (no jitter loop)", () => {
+    // With `prefers-reduced-motion: reduce`, `.marquee-track` wraps the title,
+    // so the track's scrollWidth falls back to the bubble's width. Measuring
+    // the track would then report no overflow and remove the class, which
+    // restores nowrap and overflow on the next observer report — an endless
+    // flicker between wrapped and clipped. The hidden measure node keeps the
+    // natural width, so the shift stays steady across observer reports.
+    renderWithTooltips(<MarqueeText text="A very long issue title that keeps moving" />);
+    const measure = document.querySelector<HTMLElement>("[data-marquee-measure]")!;
+    const track = document.querySelector<HTMLElement>("[data-marquee-track]")!;
+    const viewport = track.parentElement!;
+    setBox(measure, { scrollWidth: 320, clientWidth: 320 });
+    setBox(viewport, { scrollWidth: 320, clientWidth: 120 });
+    act(() => triggerResizeObservers());
+    expect(track).toHaveClass("marquee-track");
+    expect(track.style.getPropertyValue("--marquee-shift")).toBe("-200px");
+    // Wrapped track under reduced motion: its own width equals the bubble.
+    setBox(track, { scrollWidth: 120, clientWidth: 120 });
+    act(() => triggerResizeObservers());
+    expect(track).toHaveClass("marquee-track");
+    expect(track.style.getPropertyValue("--marquee-shift")).toBe("-200px");
   });
 });
 
