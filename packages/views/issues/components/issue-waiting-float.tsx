@@ -41,9 +41,9 @@ export function IssueWaitingFloat({
         role={failed ? "alert" : "status"}
         aria-live="polite"
         className={cn(
-          "flex max-w-[min(100%,28rem)] min-w-0 items-center gap-2.5 border shadow-surface backdrop-blur-sm",
+          "flex max-w-[min(100%,28rem)] min-w-0 items-center gap-2 border shadow-surface backdrop-blur-sm",
           failed
-            ? "pointer-events-auto rounded-xl border-destructive/30 bg-surface/95 px-3.5 py-2.5 text-left text-foreground"
+            ? "pointer-events-auto rounded-xl border-destructive/30 bg-surface/95 px-4 py-2 text-left text-foreground"
             : "rounded-full border-surface-border bg-surface/90 px-4 py-2 text-label text-muted-foreground",
         )}
       >

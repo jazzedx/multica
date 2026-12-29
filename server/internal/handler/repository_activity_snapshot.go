@@ -223,15 +223,16 @@ func (h *Handler) cachedRepositoryActivity(
 	ctx context.Context,
 	ws pgtype.UUID,
 	member db.Member,
-	repoID, scope string,
+	repoID string,
+	client repoactivity.Client,
 	a activityQuery,
 	kind string,
 	load func() (repoactivity.History, error),
 ) (repoactivity.History, error) {
-	if h.DB == nil || !snapshotKind(kind) || scope == "" {
-		return h.cachedActivity(ctx, ws, member, repoID, a, kind, load)
+	if h.DB == nil || !snapshotKind(kind) || client.CacheScope == "" {
+		return h.cachedActivity(ctx, ws, member, client.CacheID(repoID), a, kind, load)
 	}
-	row := activitySnapshot{workspace: ws, repository: repoID, scope: scope, kind: kind, since: a.since, until: a.until}
+	row := activitySnapshot{workspace: ws, repository: repoID, scope: client.CacheScope, kind: kind, since: a.since, until: a.until}
 	key := row.key()
 	run := func() (repoactivity.History, error) {
 		now := time.Now().UTC()

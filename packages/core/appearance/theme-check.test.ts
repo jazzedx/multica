@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { BUILT_IN_THEMES } from "./built-in-themes";
+import { LEGACY_BUILT_IN_THEMES } from "./legacy-built-in-themes";
 import { checkThemeFiles, checkThemePackage } from "./theme-check";
 import { basePaletteFromTokens, contrastRatio, paintOver, parseColor, resolveColor } from "./theme-contrast";
 import { exportTheme, themeCopyTarget } from "./theme-export";
@@ -17,7 +18,7 @@ const errors = (css: string, extra?: Record<string, unknown>) =>
     .map((issue) => issue.message);
 
 describe("theme check", () => {
-  it.each(BUILT_IN_THEMES.map((theme) => [theme.name, theme] as const))(
+  it.each([...BUILT_IN_THEMES, ...LEGACY_BUILT_IN_THEMES].map((theme) => [theme.name, theme] as const))(
     "passes %s, duplicated as a theme folder",
     (_name, theme) => {
       const report = checkThemeFiles(exportTheme(theme, themeCopyTarget(theme, [])), base);
@@ -366,7 +367,7 @@ describe("theme check", () => {
         /^Contrast, light mode \(display chip\): --foreground is below 4\.5:1 on --input \(1\.\d\d:1\)\. .*--display-chip-pressed-background/,
       ),
     ]);
-    expect(errors('.theme-dark [data-slot="popover-content"] { --input: oklch(0.985 0 0); }')).toEqual([
+    expect(errors('.theme-dark [data-slot="popover-content"] { --input: oklch(0.945 0.004 286); }')).toEqual([
       expect.stringMatching(/^Contrast, dark mode \(display chip\): --foreground is below 4\.5:1 on --input \(1\.00:1\)/),
     ]);
     const split = ".theme-light { --input: #111111; --display-chip-pressed-background: #e6e6e6; }";
@@ -410,7 +411,7 @@ describe("theme check", () => {
       expect.stringMatching(/^warning: Popover highlight, dark mode: --accent is 1\.00:1 against --popover\b/),
     ]);
     // A theme that colours the popover on its own slot is measured there.
-    expect(warnings('.theme-light [data-slot="popover-content"] { --popover: oklch(0.967 0.001 286.375); }')).toEqual([
+    expect(warnings('.theme-light [data-slot="popover-content"] { --popover: oklch(0.962 0.002 286.375); }')).toEqual([
       expect.stringMatching(/^warning: Popover highlight, light mode: --accent is 1\.00:1 against --popover\b/),
     ]);
     // A translucent --accent is measured over the popover.

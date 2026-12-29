@@ -1,36 +1,46 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Clock, FileText, Layers, Loader2, Lock, MessageSquare, Sparkles, SquarePen, UserPlus, Zap, type IconComponent } from "@multica/ui/icons";
+import { Bot, Clock, FileText, Layers, Loader2, Lock, MessageSquare, SquarePen, UserPlus, Zap, type IconComponent } from "@multica/ui/icons";
 import { Command as CommandPrimitive } from "cmdk";
 import { useQuery } from "@tanstack/react-query";
+import { useChatStore } from "@multica/core/chat";
 import { useCommandFrecencyStore } from "@multica/core/command-bar";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { inboxUnreadSummaryOptions, unreadWorkspaceIds } from "@multica/core/inbox/queries";
 import { useActiveIssueViewStore } from "@multica/core/issue-views/active-view-store";
 import { issueViewTarget } from "@multica/core/issue-views/view-target";
-import { paths, useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
+import { paths, useProjectWorkbenchEnabled, useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { InboxWorkspaceUnread } from "@multica/core/types";
 import { openCreateIssueWithPreference } from "@multica/core/issues/stores";
 import { useModalStore } from "@multica/core/modals";
 import { useIsGuest } from "@multica/core/permissions";
-import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "../common/actor-avatar";
 import { BUILTIN_VIEW_ICON, useBuiltinViewNavigation } from "../issue-views/builtin-views";
 import { routeIconForPath } from "../layout/route-icon-components";
 import { ProjectIcon } from "../projects/components/project-icon";
+import { SkillIcon } from "../skills/lib/skill-icon";
 import { WorkspaceAvatar } from "../workspace/workspace-avatar";
 import { useT } from "../i18n";
 import { HighlightText } from "./highlight-text";
 import { stripMentionMarkdown } from "../issues/utils/strip-mention-markdown";
+import { settingsHref } from "../settings/components/settings-navigation";
 import { useIssueTargetWriter } from "./issue-target";
 import { usePalette } from "./palette-context";
 import { CommandGroupView, CommandRow, PaletteGroup, ROW_CLASS, ROW_ICON_CLASS, RowHint } from "./rows";
 import { ActorRow, AgentPresenceText, IssueResultRow, ObjectRow, ProjectResultRow } from "./result-rows";
+import { ServerSearchStatus } from "./server-search-status";
 import type { IssueTarget } from "./types";
 import type { PaletteView } from "./use-object-search";
 import type { BestMatch, HandToAgentSeed, RootModel } from "./use-root-model";
+import { settingRowValue, settingsGroupScore } from "./use-settings-search";
+
+// Opening a chat from the palette is an in-app pick, so the Chat page puts the
+// cursor in its compose box once it shows that chat. Only for an in-place
+// navigation: a chat opened in a new tab is not where the person is typing.
+const requestComposerFocus = (sessionId: string) =>
+  useChatStore.getState?.().requestComposerFocus?.(sessionId, "page");
 
 const EMPTY_UNREAD_SUMMARY: InboxWorkspaceUnread[] = [];
 
@@ -53,6 +63,7 @@ const TYPE_ORDER = [
   "chats",
   "skills",
   "workspaces",
+  "settings",
 ] as const;
 
 interface RankedGroup {
@@ -135,7 +146,11 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
     groups.push({
       key: "goto",
       type: "goto",
-      score: model.goto[0]!.score,
+      // The settings index targets specific sections. Keep broad registry
+      // aliases below those links and ordinary page/command matches.
+      score: model.goto[0]!.item.id.startsWith("settings_")
+        ? Math.min(model.goto[0]!.score, model.settings.length > 0 ? 9 : 18)
+        : model.goto[0]!.score,
       node: (
         <PaletteGroup key="goto" heading={t(($) => $.groups.goto)}>
           {model.goto.map(({ item }) => {
@@ -355,7 +370,7 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
               icon={<MessageSquare className={ROW_ICON_CLASS} />}
               title={session.title}
               query={query}
-              onSelect={() => palette.navigate(p.chatSession(session.id))}
+              onSelect={() => palette.navigate(p.chatSession(session.id), () => requestComposerFocus(session.id))}
             />
           ))}
         </PaletteGroup>
@@ -373,7 +388,7 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
             <ObjectRow
               key={skill.id}
               value={`skill:${skill.id}`}
-              icon={<Sparkles className={ROW_ICON_CLASS} />}
+              icon={<SkillIcon className={ROW_ICON_CLASS} />}
               title={skill.name}
               query={query}
               detail={skill.description}
@@ -415,6 +430,49 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
                   )
                 }
                 onSelect={() => palette.navigate(p.docDetail(doc.id))}
+              />
+            );
+          })}
+        </PaletteGroup>
+      ),
+    });
+  }
+  if (model.settings.length > 0) {
+    const settingsLabel = t(($) => $.groups.settings);
+    groups.push({
+      key: "settings",
+      type: "settings",
+      score: settingsGroupScore(model.settings[0]!.score),
+      node: (
+        <PaletteGroup key="settings" heading={settingsLabel}>
+          {model.settings.map(({ item: hit }) => {
+            const TabIcon = hit.tab.icon;
+            const value = settingRowValue(hit.entry);
+            const pathLabel =
+              hit.entry.anchor || hit.entry.integration
+                ? `${settingsLabel} › ${hit.tab.label}`
+                : `${settingsLabel} › ${hit.tab.scopeNavLabel}`;
+            return (
+              <ObjectRow
+                key={value}
+                value={value}
+                icon={<TabIcon className={ROW_ICON_CLASS} />}
+                title={hit.entry.title}
+                query={query}
+                detail={
+                  hit.snippet ? (
+                    <HighlightText text={hit.snippet} query={query} />
+                  ) : undefined
+                }
+                typeLabel={pathLabel}
+                onSelect={() =>
+                  palette.navigate(
+                    settingsHref(p.settings(), new URLSearchParams(), hit.entry.tab, {
+                      section: hit.entry.anchor,
+                      integration: hit.entry.integration,
+                    }),
+                  )
+                }
               />
             );
           })}
@@ -464,6 +522,7 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
 
   return (
     <>
+      <ServerSearchStatus search={server} empty={nothing} />
       {best && (
         <BestMatchGroups
           best={best}
@@ -504,11 +563,6 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
         gone.
       */}
       {server.isLoading && nothing && <LoadingRow />}
-      {/* A plain div, not cmdk's Empty: the hand-to-agent row below is an
-          item, so cmdk never considers this list empty. */}
-      {!server.isLoading && nothing && (
-        <div className="py-10 text-center text-body text-muted-foreground">{t(($) => $.empty.no_results)}</div>
-      )}
       {model.handToAgent && !guest && <HandToAgentRow seed={model.handToAgent} disabled={server.stale} />}
     </>
   );
@@ -522,6 +576,7 @@ function ViewResultRow({ view, query }: { view: PaletteView; query: string }) {
   const { t } = useT("issues");
   const palette = usePalette();
   const wsId = useWorkspaceId();
+  const workbenchEnabled = useProjectWorkbenchEnabled();
   const p = useWorkspacePaths();
   const builtinNav = useBuiltinViewNavigation();
   const setActive = useActiveIssueViewStore((s) => s.setActive);
@@ -542,7 +597,7 @@ function ViewResultRow({ view, query }: { view: PaletteView; query: string }) {
   }
 
   const saved = view.view;
-  const target = issueViewTarget(wsId, saved, p);
+  const target = issueViewTarget(wsId, saved, p, workbenchEnabled);
   const location = projectId
     ? (projects?.find((project) => project.id === projectId)?.title ?? t(($) => $.views.directory.location_project))
     : saved.scope_type === "my"
@@ -581,11 +636,11 @@ function HandToAgentRow({ seed, disabled }: { seed: HandToAgentSeed; disabled: b
         disabled={disabled}
         onSelect={() => {
           palette.close();
-          useModalStore.getState().open("quick-create-issue", { ...seed });
+          useModalStore.getState().open("create-issue", { ...seed, isolated_draft: true });
         }}
         className={ROW_CLASS}
       >
-        <Sparkles className={cn(ROW_ICON_CLASS, "text-brand group-data-selected/row:text-brand")} />
+        <Bot className={ROW_ICON_CLASS} />
         <span className="min-w-0 flex-1 truncate">{t(($) => $.delegate.row, { prompt: seed.prompt })}</span>
         <RowHint>{t(($) => $.delegate.hint)}</RowHint>
       </CommandPrimitive.Item>
@@ -786,6 +841,7 @@ function EmptyState({ model }: { model: RootModel }) {
   const { t } = useT("search");
   const palette = usePalette();
   const wsId = useWorkspaceId();
+  const workbenchEnabled = useProjectWorkbenchEnabled();
   const p = useWorkspacePaths();
   const setActiveView = useActiveIssueViewStore((s) => s.setActive);
 
@@ -911,11 +967,11 @@ function EmptyState({ model }: { model: RootModel }) {
                     title={item.session.title}
                     query=""
                     typeLabel={t(($) => $.types.chat)}
-                    onSelect={() => palette.navigate(p.chatSession(item.id))}
+                    onSelect={() => palette.navigate(p.chatSession(item.id), () => requestComposerFocus(item.id))}
                   />
                 );
               case "view": {
-                const target = issueViewTarget(wsId, item.view, p);
+                const target = issueViewTarget(wsId, item.view, p, workbenchEnabled);
                 return (
                   <ObjectRow
                     key={`view:${item.id}`}

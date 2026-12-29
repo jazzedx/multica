@@ -6098,6 +6098,8 @@ describe("ResearchWorkbench material naming and rename (MULT-141)", () => {
     const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.title).toBe("MAT-002 门店补货规则");
     expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
+    await screen.findByText(RESEARCH_COPY.review.currentBatchEmpty);
+    await openZoneFromRail("materials");
     await waitFor(() =>
       expect(document.querySelector('[data-material="MAT-002"]')?.textContent).toContain("门店补货规则"),
     );
@@ -6461,11 +6463,17 @@ describe("ResearchWorkbench composer redesign (MULT-170)", () => {
     });
     releaseCreate();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText(RESEARCH_COPY.dropDone("MAT-002"))).toBeTruthy();
+    await screen.findByText(RESEARCH_COPY.review.currentBatchEmpty);
+    const currentComposer = document.querySelector("[data-agent-composer]") as HTMLElement;
+    const deliverButton = within(currentComposer).getByRole("button", {
+      name: RESEARCH_COPY.deliverOpen,
+    }) as HTMLButtonElement;
+    expect(deliverButton.disabled).toBe(false);
+    expect(deliverButton.getAttribute("aria-busy")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.review.currentBatchMaterial("MAT-002") }));
     await waitFor(() =>
-      expect((composer.querySelector("[data-agent-deliver]") as HTMLButtonElement).disabled).toBe(false),
-    );
-    await waitFor(() =>
-      expect(composer.querySelector('[data-context-material="MAT-002"]')).toBeTruthy(),
+      expect(document.querySelector('[data-material="MAT-002"]')?.getAttribute("aria-pressed")).toBe("true"),
     );
   });
 });
@@ -6933,9 +6941,9 @@ describe("ResearchWorkbench PDF and original-attachment extraction", () => {
     await waitFor(() => expect(extractButton.disabled).toBe(false));
     fireEvent.click(extractButton);
 
-    expect(
-      await screen.findByText(`${RESEARCH_COPY.materialExtractUnavailable}${reason}`),
-    ).toBeTruthy();
+    const notice = await within(detail).findByRole("alert");
+    expect(notice.textContent).toBe(`${RESEARCH_COPY.materialExtractUnavailable}${reason}`);
+    expect(knowledgeDraftRequestBodies()).toEqual([{ projectId: "p1", materialId: "MAT-001" }]);
     expect(mocks.knowledgeWrites).toHaveLength(0);
   });
 

@@ -39,7 +39,10 @@ export function useRestoredIssueSearch(entryKey: string | null) {
 export function useDebouncedIssueSearch(value: string, entryKey: string | null, delayMs = 250) {
   const next = value.trim();
   const [debounced, setDebounced] = useState({ entryKey, value: next });
-  const current = debounced.entryKey === entryKey ? debounced : { entryKey, value: next };
+  // Clearing search restores the cached unfiltered window immediately.
+  const current = debounced.entryKey !== entryKey || (!next && debounced.value)
+    ? { entryKey, value: next }
+    : debounced;
   if (current !== debounced) setDebounced(current);
 
   useEffect(() => {

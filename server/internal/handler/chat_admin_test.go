@@ -94,8 +94,13 @@ func TestListAdminChatSessions_OwnerSeesEveryMember(t *testing.T) {
 	}
 	f := newAdminChatFixture(t)
 
+	hidden := dbfx.ChatSession(t, f.agentID, testutil.Cols{"creator_id": f.memberID, "is_project_channel": true})
+	insertAdminChatMessage(t, hidden, "user", "invoice in a retired channel")
 	resp := f.list(t, url.Values{"q": {"invoice"}})
 	byID := f.sessionsByID(resp)
+	if _, listed := byID[hidden]; listed {
+		t.Fatal("a retired group discussion appeared in personal chat search")
+	}
 	session, ok := byID[f.memberSession]
 	if !ok {
 		t.Fatalf("admin list must include the plain member's session, got %d rows", len(resp.Sessions))

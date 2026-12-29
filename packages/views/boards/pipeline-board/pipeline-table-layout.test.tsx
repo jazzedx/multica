@@ -6,10 +6,11 @@ import { cleanup } from "@testing-library/react";
 // eslint-disable-next-line import-x/no-extraneous-dependencies
 import postcss from "postcss";
 // eslint-disable-next-line import-x/no-extraneous-dependencies
-import tailwindcss from "@tailwindcss/postcss";
+import type tailwindPlugin from "@tailwindcss/postcss";
 // eslint-disable-next-line import-x/no-extraneous-dependencies
 import { chromium, type Browser, type Page } from "playwright-core";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -126,6 +127,8 @@ function localChromium(): string | undefined {
 }
 
 beforeAll(async () => {
+  // The plugin registers its own Node loader, which Vitest's module runner cannot install.
+  const tailwindcss: typeof tailwindPlugin = createRequire(import.meta.url)("@tailwindcss/postcss");
   const source = readFileSync(GLOBALS_CSS, "utf8");
   const result = await postcss([tailwindcss()]).process(source, { from: GLOBALS_CSS });
   css = result.css;

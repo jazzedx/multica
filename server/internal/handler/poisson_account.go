@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 )
 
@@ -18,9 +19,8 @@ func (h *Handler) PoissonRequestHTTPS(r *http.Request) bool {
 }
 
 func (h *Handler) requestScheme(r *http.Request) string {
-	peer, ok := parseNetIPAddr(remoteAddrHost(r.RemoteAddr))
 	values := r.Header.Values("X-Forwarded-Proto")
-	if ok && addrInPrefixes(peer, h.cfg.TrustedProxies) && len(values) > 0 {
+	if middleware.TrustedProxyPeer(r, h.cfg.TrustedProxies) && len(values) > 0 {
 		if len(values) == 1 {
 			return strings.ToLower(values[0])
 		}

@@ -138,7 +138,7 @@ export function TaskReviewPanel({
   const reply = data?.reply;
   return (
     <>
-      <section className="space-y-2 rounded-xl border bg-card p-3.5 text-label">
+      <section className="space-y-2 rounded-xl border bg-card p-4 text-label">
         <h3 className="font-medium">
           {inReview ? t(($) => $.task.review.title) : t(($) => $.task.review.previous)}
         </h3>

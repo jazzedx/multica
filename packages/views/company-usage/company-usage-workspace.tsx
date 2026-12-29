@@ -320,10 +320,10 @@ function ProjectDetailSection({ workspace }: { workspace: CompanyUsageWorkspace 
   const { t } = useCompanyUsageT();
   const locale = useLocale();
   const rows = workspace.project_details;
-  const head = "whitespace-nowrap px-3 py-2.5 text-left text-caption font-medium text-muted-foreground";
-  const numHead = "whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground";
-  const cell = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums";
-  const leftCell = "whitespace-nowrap px-3 py-2.5 text-left";
+  const head = "whitespace-nowrap px-3 py-2 text-left text-caption font-medium text-muted-foreground";
+  const numHead = "whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground";
+  const cell = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
+  const leftCell = "whitespace-nowrap px-3 py-2 text-left";
   return (
     <SectionFrame
       title={t(($) => $.workspace_detail.projects_detail)}
@@ -510,31 +510,31 @@ function UsageSection({
             <table data-table="usage-models" className="w-full min-w-max border-collapse text-body">
               <thead>
                 <tr className="border-b border-surface-border">
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-left text-caption font-medium text-muted-foreground">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-left text-caption font-medium text-muted-foreground">
                     {t(($) => $.usage_detail.model)}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-left text-caption font-medium text-muted-foreground">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-left text-caption font-medium text-muted-foreground">
                     {t(($) => $.usage_detail.provider)}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground">
                     {t(($) => $.usage_detail.input)}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground">
                     {t(($) => $.usage_detail.output)}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground">
                     {t(($) => $.usage_detail.cache_read)}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground">
                     {t(($) => $.usage_detail.cache_write)}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground">
                     {t(($) => $.usage_detail.total_tokens)}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground">
                     {t(($) => $.usage_detail.share)}
                   </th>
-                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground">
                     {t(($) => $.usage_detail.cost)}
                   </th>
                 </tr>
@@ -548,17 +548,17 @@ function UsageSection({
                       data-model={model.model}
                       className="border-b border-surface-border transition-colors last:border-b-0 hover:bg-surface-hover"
                     >
-                      <td className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
+                      <td className="whitespace-nowrap px-3 py-2 text-left font-medium">
                         {modelName(model) || t(($) => $.models_module.nameless)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-left text-muted-foreground">{model.provider || <MutedDash />}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{model.input_tokens.toLocaleString(locale)}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{model.output_tokens.toLocaleString(locale)}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{model.cache_read_tokens.toLocaleString(locale)}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{model.cache_write_tokens.toLocaleString(locale)}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{formatTokenCount(tokens)}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{shareText(tokens, totalTokens)}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{formatUsd(modelCost(model))}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-left text-muted-foreground">{model.provider || <MutedDash />}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{model.input_tokens.toLocaleString(locale)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{model.output_tokens.toLocaleString(locale)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{model.cache_read_tokens.toLocaleString(locale)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{model.cache_write_tokens.toLocaleString(locale)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatTokenCount(tokens)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{shareText(tokens, totalTokens)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatUsd(modelCost(model))}</td>
                     </tr>
                   );
                 })}
@@ -566,7 +566,7 @@ function UsageSection({
             </table>
           </div>
           <div className="border-t border-surface-border">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
               <h3 className="text-body font-medium">{t(($) => $.usage_detail.consumption)}</h3>
               <Segmented
                 label={t(($) => $.usage_detail.consumption)}
@@ -669,9 +669,9 @@ function UsageBreakdownTable({
   if (rows.length === 0) {
     return <p className="viz-note p-4">{onEmpty}</p>;
   }
-  const head = "whitespace-nowrap px-3 py-2.5 text-left text-caption font-medium text-muted-foreground";
-  const numHead = "whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground";
-  const cell = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums";
+  const head = "whitespace-nowrap px-3 py-2 text-left text-caption font-medium text-muted-foreground";
+  const numHead = "whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground";
+  const cell = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
   return (
     <div className="overflow-x-auto">
       <table data-table="usage-detail" className="w-full min-w-max border-collapse text-body">
@@ -691,12 +691,12 @@ function UsageBreakdownTable({
               data-usage-owner={row.key || "other"}
               className="border-b border-surface-border transition-colors last:border-b-0 hover:bg-surface-hover"
             >
-              <td className="whitespace-nowrap px-3 py-2.5 text-left font-medium">{row.name || emptyLabel}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-left font-medium">{row.name || emptyLabel}</td>
               <td className={cell}>{formatTokenCount(row.tokens)}</td>
               <td className={cell}>{shareText(row.tokens, totalTokens)}</td>
               <td className={cell}>{formatUsd(row.cost)}</td>
               <td
-                className="whitespace-nowrap px-3 py-2.5 text-left text-muted-foreground"
+                className="whitespace-nowrap px-3 py-2 text-left text-muted-foreground"
                 title={row.models.map((model) => `${modelName(model)} ${formatTokenCount(modelTotalTokens(model))}`).join("\n")}
               >
                 {row.models.slice(0, 3).map((model) => modelName(model)).join("、")}
@@ -768,11 +768,11 @@ function MemberDetailSection({ workspace }: { workspace: CompanyUsageWorkspace }
     return list;
   }, [workspace.member_models, workspace.member_stats, workspace.member_code]);
 
-  const head = "whitespace-nowrap px-3 py-2.5 text-left text-caption font-medium text-muted-foreground";
-  const numHead = "whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground";
-  const cell = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums";
-  const leftCell = "whitespace-nowrap px-3 py-2.5 text-left";
-  const stickyCell = "sticky left-0 z-10 border-r border-surface-border bg-surface px-3 py-2.5 text-left";
+  const head = "whitespace-nowrap px-3 py-2 text-left text-caption font-medium text-muted-foreground";
+  const numHead = "whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground";
+  const cell = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
+  const leftCell = "whitespace-nowrap px-3 py-2 text-left";
+  const stickyCell = "sticky left-0 z-10 border-r border-surface-border bg-surface px-3 py-2 text-left";
 
   const statNumber = (row: MemberDetailRow, pick: (stat: CompanyWorkspaceMemberStat) => number): ReactNode => {
     if (!statsAvailable) return <Unavailable />;
@@ -800,7 +800,7 @@ function MemberDetailSection({ workspace }: { workspace: CompanyUsageWorkspace }
           <table data-table="member-detail" className="w-full min-w-max border-collapse text-body">
             <thead>
               <tr className="border-b border-surface-border">
-                <th scope="col" className="sticky left-0 z-20 border-r border-surface-border bg-surface px-3 py-2.5 text-left text-caption font-medium text-muted-foreground">
+                <th scope="col" className="sticky left-0 z-20 border-r border-surface-border bg-surface px-3 py-2 text-left text-caption font-medium text-muted-foreground">
                   {t(($) => $.models_module.member)}
                 </th>
                 <th scope="col" className={numHead}>{t(($) => $.member_detail.created)}</th>

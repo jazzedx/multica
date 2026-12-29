@@ -1,8 +1,5 @@
 {
   "nav": {
-    "overview": "Visão geral",
-    "repositories": "Code activity",
-    "servers": "Servidores",
     "inbox": "Caixa de entrada",
     "chat": "Chat",
     "my_issues": "Minhas tarefas",
@@ -11,14 +8,18 @@
     "autopilots": "Automações",
     "agents": "Agentes",
     "squads": "Squads",
+    "agents_and_squads": "Agentes e squads",
     "usage": "Análises",
-    "boards": "Delivery efficiency",
     "runtimes": "Runtimes",
     "skills": "Skills",
     "apps": "Apps",
     "settings": "Configurações",
     "views": "Visualizações",
     "docs": "Documentos",
+    "overview": "Visão geral",
+    "repositories": "Code activity",
+    "servers": "Servidores",
+    "boards": "Delivery efficiency",
     "cockpit": "FDE 工作台"
   },
   "tab": {
@@ -40,8 +41,6 @@
     "docFolder": "Pasta"
   },
   "help": {
-    "feature_map": "Feature map",
-    "feedback_hub": "Send to Feedback hub",
     "trigger": "Ajuda",
     "download_desktop": "App para desktop",
     "docs": "Documentação",
@@ -50,7 +49,9 @@
     "star_on_github": "Dar estrela no GitHub",
     "starred_on_github": "Com estrela no GitHub",
     "feedback": "Feedback",
-    "server_version": "Versão do servidor {{version}}"
+    "server_version": "Versão do servidor {{version}}",
+    "feature_map": "Feature map",
+    "feedback_hub": "Send to Feedback hub"
   },
   "whats_new": {
     "trigger": "Novidades",
@@ -71,6 +72,59 @@
       "next": "Próximo",
       "done": "Entendi",
       "page": "Atualização {{current}} de {{total}}"
+    }
+  },
+  "layout_tour": {
+    "skip": "Pular",
+    "next": "Próximo",
+    "go_to_project": "Mostrar em um projeto",
+    "done": "Entendi",
+    "progress": "Etapa {{current}} de {{total}}",
+    "top": {
+      "title": "Comece por aqui todo dia",
+      "new_issue": "Crie de qualquer página",
+      "new_issue_collapsed": "Expanda a barra, lá no topo",
+      "inbox": "Veja “Precisa de mim” primeiro",
+      "chat": "Suas conversas anteriores"
+    },
+    "dock": {
+      "title": "O restante fica embaixo",
+      "agents": "Crie agentes aqui",
+      "runtimes": "Veja o que está online",
+      "usage": "Uso e custo",
+      "quota": "Veja quanto resta",
+      "settings": "Membros, preferências e skills"
+    },
+    "lead": {
+      "title": "Escolha um Lead Agent",
+      "title_chosen": "Conte o objetivo a {{agent}}",
+      "title_on_board": "Fale com seu Lead Agent",
+      "body": "Conte seu objetivo. Ele divide as tarefas e acompanha o progresso.",
+      "body_chosen": "Ele divide as tarefas e acompanha o progresso. Clique no nome para trocar.",
+      "body_on_board": "Abra “{{chat}}” e conte seu objetivo. Ele divide as tarefas e acompanha o progresso."
+    },
+    "create": {
+      "title": "Comece com um projeto",
+      "body": "Crie um projeto, escolha um Lead Agent e conte seu objetivo."
+    },
+    "board": {
+      "title": "{{view}} está aqui",
+      "body": "Alterne com “{{chat}}” quando quiser. Este dispositivo lembra sua escolha."
+    },
+    "classic_note": "Prefere o layout clássico? Volte pelo seu avatar. Apenas neste dispositivo; os projetos mantêm o novo layout e o clássico será removido depois.",
+    "card": {
+      "title": "Um novo visual",
+      "close": "Fechar",
+      "open_sidebar": "Selecione {{icon}} no canto superior esquerdo para abrir a barra lateral",
+      "new_issue": "Topo da barra lateral",
+      "inbox": "Veja “Precisa de mim” primeiro",
+      "agents": "Base da barra, crie agentes",
+      "board": "Alterne no topo do projeto"
+    },
+    "replay": {
+      "title": "Tour pelo novo layout",
+      "body": "Onde ficam agora o chat, os agentes, a caixa de entrada e o quadro.",
+      "action": "Ver novamente"
     }
   },
   "star_prompt": {
@@ -115,19 +169,13 @@
     "show_fewer_pins": "Mostrar menos"
   },
   "spaces": {
-    "boards": "Quadros",
     "work": "Trabalho",
-    "team": "Equipe"
+    "team": "Equipe",
+    "boards": "Quadros"
   },
   "rail": {
-    "boards": "Quad.",
+    "cockpit": "FDE",
     "label": "Navegação do app",
-    "resize_width": "Redimensionar a barra de navegação",
-    "width_menu": "Largura da barra de navegação",
-    "width_compact": "Compacta",
-    "width_standard": "Padrão",
-    "width_wide": "Ampla",
-    "width_reset": "Restaurar largura padrão",
     "sheet_description": "Alterne entre visualizações e espaços de trabalho.",
     "work": "Tarefas",
     "team": "Equipe",
@@ -150,7 +198,14 @@
     "copy_workspace_link": "Copiar link do espaço de trabalho",
     "workspace_meta_one": "{{slug}} · {{count}} membro",
     "workspace_meta_other": "{{slug}} · {{count}} membros",
-    "docs": "Docs"
+    "docs": "Docs",
+    "boards": "Quad.",
+    "resize_width": "Redimensionar a barra de navegação",
+    "width_menu": "Largura da barra de navegação",
+    "width_compact": "Compacta",
+    "width_standard": "Padrão",
+    "width_wide": "Ampla",
+    "width_reset": "Restaurar largura padrão"
   },
   "bottom_bar": {
     "label": "Barra de status",
@@ -174,19 +229,6 @@
       "project_issues_empty": "Nenhuma tarefa",
       "project_issues_error": "Não foi possível carregar as tarefas",
       "project_issues_retry": "Tentar novamente",
-      "issue_move_title": "Mover {{issue}} para {{project}}?",
-      "issue_move_title_no_project": "Remover {{issue}} do projeto?",
-      "issue_move_description": "O projeto muda de {{from}} para {{to}}.",
-      "issue_move_description_no_project": "Ele não pertencerá mais a {{from}}.",
-      "issue_move_confirm": "Mover para {{project}}",
-      "issue_move_confirm_no_project": "Remover do projeto",
-      "issue_drag_blocked": "Não é possível soltar aqui",
-      "issue_move_failed": "Não foi possível mover a tarefa. Tente novamente.",
-      "issue_pin_project": "Fixar no projeto",
-      "issue_unpin_project": "Desafixar do projeto",
-      "issue_pinned_project": "Fixado no projeto",
-      "issue_order_failed": "Não foi possível alterar a ordem do projeto. Tente novamente.",
-      "issue_reorder": "Reordenar",
       "project_issues_settings": "Tarefas em projetos",
       "settings_status": "Status",
       "settings_assignee": "Responsável",
@@ -238,18 +280,34 @@
       "guest_badge": "Convidado",
       "guest_badge_hint": "Você pode visualizar e comentar nos projetos compartilhados com você.",
       "involved": "Minhas tarefas",
-      "shared_projects": "Compartilhados com você"
+      "shared_projects": "Compartilhados com você",
+      "issue_move_title": "Mover {{issue}} para {{project}}?",
+      "issue_move_title_no_project": "Remover {{issue}} do projeto?",
+      "issue_move_description": "O projeto muda de {{from}} para {{to}}.",
+      "issue_move_description_no_project": "Ele não pertencerá mais a {{from}}.",
+      "issue_move_confirm": "Mover para {{project}}",
+      "issue_move_confirm_no_project": "Remover do projeto",
+      "issue_drag_blocked": "Não é possível soltar aqui",
+      "issue_move_failed": "Não foi possível mover a tarefa. Tente novamente.",
+      "issue_pin_project": "Fixar no projeto",
+      "issue_unpin_project": "Desafixar do projeto",
+      "issue_pinned_project": "Fixado no projeto",
+      "issue_order_failed": "Não foi possível alterar a ordem do projeto. Tente novamente.",
+      "issue_reorder": "Reordenar"
     },
     "team": {
       "new_agent": "Novo agente",
       "needs_attention": "Precisa de atenção",
       "stuck_one": "{{count}} execução aguardando um runtime offline",
       "stuck_other": "{{count}} execuções aguardando um runtime offline",
+      "machine_offline_one": "{{machine}} offline · {{count}} execução aguardando",
+      "machine_offline_other": "{{machine}} offline · {{count}} execuções aguardando",
       "working_now": "Trabalhando agora",
       "show_more_agents": "Mostrar mais {{count}}...",
       "show_fewer_agents": "Mostrar menos",
       "running_tasks_one": "{{count}} execução em andamento",
       "running_tasks_other": "{{count}} execuções em andamento",
+      "running_and_waiting_tasks": "{{running}} em andamento · {{waiting}} aguardando",
       "all_agents": "Todos os agentes",
       "my_agents": "Meus agentes",
       "squads_and_members": "Squads e membros",
@@ -269,9 +327,21 @@
   },
   "account": {
     "trigger": "Conta",
-    "personal_settings": "Configurações pessoais",
+    "profile": "Perfil",
     "theme": "Tema",
-    "mode": "Modo"
+    "themes": {
+      "light": "Claro",
+      "dark": "Escuro",
+      "system": "Sistema"
+    },
+    "mode": "Modo",
+    "get_more_themes": "Obter mais temas...",
+    "appearance_settings": "Configurações de aparência",
+    "language": "Idioma",
+    "shortcuts": "Atalhos de teclado",
+    "switch_to_classic_layout": "Alternar para o layout clássico",
+    "switch_to_new_layout": "Alternar para o novo layout",
+    "personal_settings": "Configurações pessoais"
   },
   "collection": {
     "filter": "Filtrar",
@@ -322,5 +392,60 @@
     "copy_table": "Copiar tabela",
     "copied": "Copiado",
     "copy_failed": "Não foi possível copiar"
+  },
+  "v1": {
+    "search_placeholder": "Pesquisar ou ir para...",
+    "workbench": "Base de trabalho",
+    "automation": "Automação",
+    "all_agents": "Todos os agentes",
+    "all_projects": "Todos os projetos",
+    "squad_badge": "Esquadrão",
+    "back_to_workspace": "Voltar ao espaço",
+    "settings_capabilities": "Recursos e infra",
+    "pin_to_sidebar": "Fixar na barra lateral",
+    "unpin_from_sidebar": "Desafixar da barra lateral",
+    "hide_from_sidebar": "Ocultar da barra lateral",
+    "show_in_sidebar": "Mostrar na barra lateral",
+    "customize_agents": "Personalizar agentes",
+    "customize_projects": "Personalizar projetos",
+    "visible_count": "Exibidos por padrão",
+    "open_profile": "Abrir perfil",
+    "open_chat": "Abrir conversa",
+    "no_agents": "Nenhum agente ainda",
+    "no_projects": "Nenhum projeto ainda",
+    "issues_all": "Todas as tarefas",
+    "issues_mine": "Minhas tarefas",
+    "issues_views": "Visualizações",
+    "collapse_sidebar": "Recolher barra lateral",
+    "directory_all": "Todos",
+    "open_squad": "Abrir esquadrão",
+    "quota_attention": "Cota de ambiente baixa",
+    "add_to_sidebar": "Adicionar à barra lateral",
+    "remove_from_sidebar": "Remover da barra lateral",
+    "sidebar_not_loaded": "A barra lateral não tinha sido carregada, então sua alteração não foi salva. Tente novamente.",
+    "open_project": "Abrir projeto",
+    "create_first_agent": "Criar primeiro agente",
+    "create_first_project": "Criar primeiro projeto",
+    "no_sidebar_agents": "Nenhum agente na barra lateral",
+    "browse_agents": "Ver todos os agentes ({{count}})",
+    "no_sidebar_projects": "Nenhum projeto na barra lateral",
+    "browse_projects": "Ver todos os projetos ({{count}})",
+    "customize_sidebar": "Personalizar barra lateral...",
+    "customize_sidebar_title": "Personalizar barra lateral",
+    "reset_sidebar_layout": "Redefinir",
+    "top_entries_label": "Navegação superior",
+    "always_shown": "Sempre visível",
+    "sidebar_sections_label": "Seções",
+    "drag_to_reorder": "Arraste para ordenar",
+    "section_sub_pinned": "Visível quando houver fixados",
+    "section_sub_agents": "Agentes e squads",
+    "section_sub_projects": "Lista manual",
+    "section_sub_issues": "Visualizações rápidas",
+    "customize_sync_hint": "Sincronizado entre dispositivos · Itens ocultos seguem no ⌘K",
+    "hide_section": "Ocultar seção {{section}}",
+    "hide_entry": "Ocultar {{name}} da barra lateral",
+    "toggle_item_visibility": "Alternar {{name}}",
+    "drag_section_handle": "Reordenar {{section}}",
+    "save_failed": "Não foi possível salvar a alteração do layout"
   }
 }

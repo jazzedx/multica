@@ -313,7 +313,7 @@ func copyWorkflowAgent(r *http.Request, q *db.Queries, m db.Member, rt db.AgentR
 		WorkspaceID: m.WorkspaceID, OwnerID: m.UserID, RuntimeID: rt.ID, RuntimeMode: rt.RuntimeMode,
 		Model: pgtype.Text{String: in.Model, Valid: in.Model != ""},
 		Name:  in.Title + " · " + src.Name, Description: src.Description, Instructions: instructions + deploymentMarker + target,
-		Visibility: "private", PermissionMode: "private", MaxConcurrentTasks: max(1, min(50, src.MaxConcurrentTasks)),
+		Visibility: "private", PermissionMode: pgtype.Text{String: "private", Valid: true}, MaxConcurrentTasks: max(1, min(50, src.MaxConcurrentTasks)),
 		RuntimeConfig: []byte("{}"), ConversationStarters: []byte("[]"),
 	}))
 	if err != nil {

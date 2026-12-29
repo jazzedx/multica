@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { clientErrorMessage } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
@@ -11,7 +11,7 @@ import { useServers } from "@multica/core/resources";
 import { isRuntimeUsableForUser, runtimeDisplayName, runtimeListOptions, runtimeModelsOptions } from "@multica/core/runtimes";
 import type { IssueWorkflow } from "@multica/core/types";
 import { generateUUID } from "@multica/core/utils";
-import { agentListOptions } from "@multica/core/workspace/queries";
+import { agentDetailOptions } from "@multica/core/workspace/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -105,7 +105,6 @@ function ReuseDialog({ workflow, onClose, onCreated }: Omit<Props, "disabled"> &
   const label = useStatusLabel(wsId);
   const handler = useStepHandlerLabel(null);
   const userId = useAuthStore((s) => s.user?.id ?? null);
-  const { data: agents = [] } = useQuery(agentListOptions(wsId));
   const { data: runtimes = [] } = useQuery(runtimeListOptions(wsId));
   const { data: servers = [] } = useServers(wsId);
   const mutation = useReuseWorkflow(wsId, workflow.id);
@@ -122,7 +121,11 @@ function ReuseDialog({ workflow, onClose, onCreated }: Omit<Props, "disabled"> &
   const [steps, setSteps] = useState<Record<string, string>>({});
   const [instructions, setInstructions] = useState<Record<string, string>>({});
   const ids = [...new Set(workflow.steps.flatMap(({ handler: h }) => h.type === "agent" && h.id ? [h.id] : []))];
-  const sources = ids.map((id) => agents.find((a) => a.id === id && !a.archived_at));
+  // Agent summaries omit instructions. Require the full, authorized details
+  // before allowing the user to review or reuse any source agent.
+  const details = useQueries({ queries: ids.map((id) => agentDetailOptions(wsId, id)) });
+  const sources = details.map(({ data, isError }) => !isError && data && !data.archived_at ? data : undefined);
+  const loading = details.some(({ isPending }) => isPending);
   const unavailable = sources.some((a) => !a || a.system_key || a.definition_source_id);
   const ready = ws?.id === wsId && title.trim() && repository && ref.trim() && runtime && server &&
     (server === "none" || service.trim()) && !unavailable && reviewed;
@@ -193,9 +196,9 @@ function ReuseDialog({ workflow, onClose, onCreated }: Omit<Props, "disabled"> &
               )}
             </details>
           ))}
-          {unavailable && <p role="alert">{t(($) => $.workflows.editor.reuse_missing)}</p>}
+          {!loading && unavailable && <p role="alert">{t(($) => $.workflows.editor.reuse_missing)}</p>}
           <label className="flex items-start gap-2">
-            <Checkbox checked={reviewed} onCheckedChange={setReviewed} />
+            <Checkbox disabled={unavailable} checked={reviewed} onCheckedChange={setReviewed} />
             {t(($) => $.workflows.editor.reuse_review)}
           </label>
         </fieldset>

@@ -32,10 +32,6 @@ vi.mock("@multica/views/chat/components/chat-session-header", () => ({
   ChatSessionHeader: () => null,
 }));
 
-vi.mock("@multica/views/chat/components/chat-queue", () => ({
-  ChatQueue: () => null,
-}));
-
 vi.mock("@multica/views/chat/components/chat-wakeups", () => ({
   ChatWakeupStrip: () => null,
   useChatWakeups: () => [],
@@ -85,6 +81,12 @@ function makeController(overrides: Record<string, unknown> = {}) {
     currentSession: session,
     messages: [{ id: "m1", role: "user", content: "你好" }] as ChatMessage[],
     hasMessages: true,
+    conversation: {
+      sendScrollNonce: 0,
+      displayQueuedTasks: [],
+      editingQueuedTaskId: null,
+      isRestoringQueuedEdit: false,
+    },
     showSkeleton: false,
     firstItemIndex: 0,
     hasOlderMessages: false,

@@ -915,7 +915,7 @@ function RepositoryList({
       ) : (
         <ul className="divide-y divide-surface-border border-t border-surface-border">
           {(query.data ?? []).map((repo) => (
-            <li key={repo.path_with_namespace} className="px-4 py-2.5 text-body break-all">
+            <li key={repo.path_with_namespace} className="px-4 py-2 text-body break-all">
               {repo.web_url ? (
                 <a
                   href={repo.web_url}

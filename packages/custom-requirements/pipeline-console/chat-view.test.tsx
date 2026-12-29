@@ -90,10 +90,6 @@ vi.mock("@multica/views/chat/components/chat-session-header", () => ({
   ),
 }));
 
-vi.mock("@multica/views/chat/components/chat-queue", () => ({
-  ChatQueue: () => null,
-}));
-
 vi.mock("@multica/views/chat/components/chat-wakeups", () => ({
   ChatWakeupStrip: () => null,
   useChatWakeups: () => [],
@@ -166,7 +162,7 @@ function baseState() {
     pendingTaskId: null,
     showSkeleton: false,
     hasMessages: false,
-    firstItemIndex: 0,
+    conversation: { displayQueuedTasks: [], sendScrollNonce: 0 },
     hasOlderMessages: false,
     isFetchingOlderMessages: false,
     fetchOlderMessages: vi.fn(),

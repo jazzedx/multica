@@ -13,10 +13,6 @@
   // reads as "unused" from inside its own workspace.
   "include": ["files", "dependencies", "unlisted"],
 
-  // Go, and a workspace with its own Expo toolchain, lint pipeline, and React
-  // version (see apps/mobile/CLAUDE.md). Neither is covered by this config.
-  "ignoreWorkspaces": ["apps/mobile"],
-
   "workspaces": {
     ".": {
       "entry": ["scripts/*.mjs", "scripts/brand/*.mjs", "scripts/motion/*.mjs"],
@@ -28,27 +24,10 @@
 
     "apps/web": {
       "entry": ["eslint.config.mjs"],
-      // Referenced only by the `@type {import('postcss-load-config').Config}`
-      // JSDoc annotation in postcss.config.mjs. Declaring it would add a
-      // runtime dependency to satisfy a type comment.
-      "ignoreDependencies": ["postcss-load-config"]
-    },
-
-    "apps/desktop": {
-      // window-state.node-test.mjs is run by hand (`node --test`, see its
-      // header) rather than by a package script, so nothing imports it.
-      // bundle-cli.node-test.mjs is run the same way. test/electron-guard.ts
-      // is the `electron` alias target in vitest.config.ts, a path string
-      // knip does not follow.
-      "entry": [
-        "eslint.config.mjs",
-        "src/main/*.node-test.mjs",
-        "scripts/*.node-test.mjs",
-        "test/electron-guard.ts"
-      ],
-      // Consumed by `extends` in tsconfig.node.json / tsconfig.web.json.
-      // knip follows `extends` from the default tsconfig.json only.
-      "ignoreDependencies": ["@multica/tsconfig"]
+      // Next resolves custom-omac from apps/web for transpilePackages. The
+      // source imports live in custom-requirements.
+      // postcss-load-config is a JSDoc type in postcss.config.mjs.
+      "ignoreDependencies": ["@multica/custom-omac", "postcss-load-config"]
     },
 
     "apps/docs": {},
@@ -76,20 +55,14 @@
     // export and knip picks that directory back up; the script reads the same
     // manifest, so the two stay in step without overlapping.
     "packages/ui": {
-      // shimmer-text-bundle.mjs is imported by e2e/shimmer-text.spec.ts, which
-      // sits outside every workspace, and hands the fixture to esbuild as an
-      // entry-point path.
+      // shimmer-text-bundle.mjs passes the fixture to esbuild as a path.
       "entry": [
         "eslint.config.mjs",
-        "test/shimmer-text-bundle.mjs",
         "test/shimmer-text-fixture.tsx"
       ],
       "project": ["**/*.{ts,tsx}"]
     },
     "packages/views": {
-      // Passed to vitest as `--reporter=./test/timing-reporter.ts` when
-      // refreshing shard timings (packages/views/test/README.md).
-      "entry": ["test/timing-reporter.ts"],
       "project": ["**/*.{ts,tsx}"],
       // boards/pipeline-board/pipeline-table-layout.test.tsx measures the
       // tables in a real Chromium and launches it through playwright-core,

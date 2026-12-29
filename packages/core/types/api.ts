@@ -5,7 +5,7 @@ import type { Project, ProjectStatus } from "./project";
 
 // Issue API
 export interface CreateIssueRequest {
- blocked_by?: string[];
+  blocked_by?: string[];
   title: string;
   description?: string;
   status?: IssueStatus;
@@ -29,6 +29,11 @@ export interface CreateIssueRequest {
   suppress_run?: boolean;
   /** Relations written atomically with the new issue (VTX-447). `weak` is
    *  suggestion-only and rejected by the server. */
+  /** Ask the server to derive a concise title from `description` when `title` is empty. */
+  auto_title?: boolean;
+  /** Create even when an active issue with the same title exists, instead of
+   *  getting 409 active_duplicate_issue. */
+  allow_duplicate?: boolean;
   relations?: IssueRelationInput[];
 }
 
@@ -67,7 +72,7 @@ export type CreateCommentSubIssueRequest =
   | CreateCommentSubIssueAgentRequest;
 
 export interface UpdateIssueRequest {
- blocked_by?: string[];
+  blocked_by?: string[];
  remove_blocked_by?: string[];
   /** Legacy aggregate compare-and-swap token. New text editors use field
    * baselines so unrelated issue activity does not reject their edits. */
@@ -79,6 +84,9 @@ export interface UpdateIssueRequest {
   /** Authoritative description the editor had adopted before producing this
    * update. The server uses it to merge channel media that landed meanwhile. */
   description_base?: string;
+  /** The `description_revision` the edit started from. The server merges the
+   * edit with later changes, or answers with a conflict when it cannot. */
+  description_base_revision?: number;
   status?: IssueStatus;
   priority?: IssuePriority;
   assignee_type?: IssueAssigneeType | null;
@@ -265,7 +273,6 @@ export interface ListIssuesParams {
    *  "true"/"false" for checkbox; a plain string is exact equality, an
    *  operator object narrows it). OR within a definition, AND across. */
   properties?: Record<string, PropertyFilterValue[]>;
-  open_only?: boolean;
   /**
    * Restrict the result to issues with at least one of `start_date` /
    * `due_date` set. Used by the Project Gantt view so it doesn't have to
@@ -359,6 +366,11 @@ export interface IssueTableFilters {
   label_ids?: string[];
   /** How the requesting user relates to the issue, OR within the list:
    *  assigned to me, created by me, assigned to an agent I own. */
+  /** Ask the server to derive a concise title from `description` when `title` is empty. */
+  auto_title?: boolean;
+  /** Create even when an active issue with the same title exists, instead of
+   *  getting 409 active_duplicate_issue. */
+  allow_duplicate?: boolean;
   relations?: IssueTableRelation[];
   /** Dimensions whose predicate is inverted ("is not"). Listing a dimension
    *  that has no values of its own changes nothing. */
@@ -602,6 +614,11 @@ export interface SearchIssueResult extends Issue {
 
 export interface SearchIssuesResponse {
   issues: SearchIssueResult[];
+  /**
+   * The comment search ran out of time, so these are title and description
+   * matches only. Sent only to a request that set `allow_partial`.
+   */
+  comments_incomplete?: boolean;
 }
 
 export interface SearchProjectResult extends Project {

@@ -17,12 +17,14 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/events"
+	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/realtime"
 	"github.com/multica-ai/multica/server/internal/service"
 	dbfx "github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/featureflag"
 )
 
 // A route parameter is keyed by the literal path segment before it and its
@@ -38,6 +40,13 @@ type privateRouteResolver func(f *privateRouteFixture, caller string) string
 // caller's own, like a notification. Every route declaring one of these is
 // probed by TestEveryRouteByProjectObjectIDHidesPrivateProjects.
 var projectScopedRouteParams = map[string]privateRouteResolver{
+	"relations/{relationId}": func(f *privateRouteFixture, _ string) string {
+		return f.once("relation", func() string {
+			target := f.fx.Issue(f.t, "Related private issue", dbfx.Cols{"project_id": f.projectID})
+			return f.fx.Insert(f.t, "issue_relation_link", dbfx.Cols{"workspace_id": f.fx.WorkspaceID, "issue_id": f.issue(), "target_issue_id": target, "relation_type": "related", "source": "manual", "created_by_type": "member", "created_by_id": f.shared.insiderID})
+		})
+	},
+	"linked-issues/{issueId}":          func(f *privateRouteFixture, _ string) string { return f.issue() },
 	"shares/{shareId}":                 func(f *privateRouteFixture, _ string) string { return f.chatShare() },
 	"delivery-packages/{projectId}":    func(f *privateRouteFixture, _ string) string { return f.projectID },
 	"projects/{id}":                    func(f *privateRouteFixture, _ string) string { return f.projectID },
@@ -74,43 +83,51 @@ type outsideProjectParam struct {
 // it cannot name a private project's object. A route declaring only these is
 // not probed.
 var routeParamsOutsideProjects = map[string]outsideProjectParam{
-	"workspaces/{id}":                {why: "the workspace itself", value: func(f *privateRouteFixture) string { return f.fx.WorkspaceID }},
-	"workspaces/{workspaceId}":       {why: "the workspace itself on build report routes", value: func(f *privateRouteFixture) string { return f.fx.WorkspaceID }},
-	"daemon-credentials/{id}":        {why: "the caller's own daemon credential"},
-	"daemon-credentials/{credId}":    {why: "a daemon credential of the workspace service account"},
-	"build-deployments/{id}":         {why: "a workspace build report, scoped by workspace and deployment ID"},
-	"commits/{sha}":                  {why: "a commit in a workspace repository"},
-	"repository-activity/{repoId}":   {why: "a workspace repository key, independent of project ids"},
-	"members/{memberId}":             {why: "a workspace membership"},
-	"invitations/{id}":               {why: "the caller's own workspace invitation"},
-	"invitations/{invitationId}":     {why: "a workspace invitation"},
-	"share-links/{code}":             {why: "a workspace join link"},
-	"share-links/{linkId}":           {why: "a workspace join link"},
-	"tokens/{id}":                    {why: "the caller's own access token"},
-	"grants/{id}":                    {why: "the caller's own MCP OAuth grant"},
-	"checkout-sessions/{sessionId}":  {why: "a billing checkout"},
-	"themes/{themeId}":               {why: "a theme store entry"},
-	"screenshots/{mode}":             {why: "a theme screenshot variant"},
-	"avatars/{sig}":                  {why: "a signed avatar URL"},
-	"v1/{robotPNG}":                  {why: "an index into a fixed set of public pixel robots"},
-	"plugin-surfaces/{token}":        {why: "a signed plugin surface URL"},
-	"runtimes/{runtimeId}":           {why: "a workspace runtime; its runs are listed, not fetched through it"},
-	"update/{updateId}":              {why: "a runtime update request"},
-	"models/{requestId}":             {why: "a runtime model-list request"},
-	"local-skills/{requestId}":       {why: "a runtime local-skill request"},
-	"import/{requestId}":             {why: "a runtime local-skill import request"},
-	"cli-tools/{tool}":               {why: "a fixed runtime-supported CLI tool name, not an object inside a project"},
-	"runtime-profiles/{profileId}":   {why: "a workspace runtime profile"},
-	"agents/{id}":                    {why: "a workspace agent; its runs are listed, not fetched through it"},
-	"editors/{userID}":               {why: "a workspace member whose permission to edit an agent is being changed"},
-	"editor-history/{revisionID}":    {why: "a revision of the agent definition scoped to its workspace, agent and owner"},
-	"pinned-agents/{agentId}":        {why: "the caller's pinned agent"},
-	"skills/{id}":                    {why: "a workspace skill"},
-	"skills/{skillId}":               {why: "a workspace skill"},
-	"files/{fileId}":                 {why: "a skill file or a file in a workspace repository commit"},
-	"versions/{version}":             {why: "a skill version"},
-	"servers/{serverId}":             {why: "a workspace-owned server connection shared with all agents in the workspace"},
-	"experience-feedback/{ref}":      {why: "a workspace feedback entry, independent of any issue linked to it"},
+	"global-admins/{userId}":        {why: "a platform administrator account"},
+	"requests/{requestId}":          {why: "a workbench assistant request bound to its workspace and requester, independent of a project"},
+	"workspaces/{id}":               {why: "the workspace itself", value: func(f *privateRouteFixture) string { return f.fx.WorkspaceID }},
+	"workspaces/{workspaceId}":      {why: "the workspace itself on build report routes", value: func(f *privateRouteFixture) string { return f.fx.WorkspaceID }},
+	"daemon-credentials/{id}":       {why: "the caller's own daemon credential"},
+	"daemon-credentials/{credId}":   {why: "a daemon credential of the workspace service account"},
+	"build-deployments/{id}":        {why: "a workspace build report, scoped by workspace and deployment ID"},
+	"commits/{sha}":                 {why: "a commit in a workspace repository"},
+	"repository-activity/{repoId}":  {why: "a workspace repository key, independent of project ids"},
+	"members/{memberId}":            {why: "a workspace membership"},
+	"invitations/{id}":              {why: "the caller's own workspace invitation"},
+	"invitations/{invitationId}":    {why: "a workspace invitation"},
+	"share-links/{code}":            {why: "a workspace join link"},
+	"share-links/{linkId}":          {why: "a workspace join link"},
+	"tokens/{id}":                   {why: "the caller's own access token"},
+	"passkeys/{id}":                 {why: "the caller's own passkey"},
+	"grants/{id}":                   {why: "the caller's own MCP OAuth grant"},
+	"checkout-sessions/{sessionId}": {why: "a billing checkout"},
+	"themes/{themeId}":              {why: "a theme store entry"},
+	"screenshots/{mode}":            {why: "a theme screenshot variant"},
+	"avatars/{sig}":                 {why: "a signed avatar URL"},
+	"v1/{robotPNG}":                 {why: "an index into a fixed set of public pixel robots"},
+	"plugin-surfaces/{token}":       {why: "a signed plugin surface URL"},
+	"runtimes/{runtimeId}":          {why: "a workspace runtime; its runs are listed, not fetched through it"},
+	"update/{updateId}":             {why: "a runtime update request"},
+	"restart/{restartId}":           {why: "a daemon restart request scoped to a workspace, runtime owner and machine"},
+	"models/{requestId}":            {why: "a runtime model-list request"},
+	"local-skills/{requestId}":      {why: "a runtime local-skill request"},
+	"import/{requestId}":            {why: "a runtime local-skill import request"},
+	"cli-tools/{tool}":              {why: "a fixed runtime-supported CLI tool name, not an object inside a project"},
+	"runtime-profiles/{profileId}":  {why: "a workspace runtime profile"},
+	"agents/{id}":                   {why: "a workspace agent; its runs are listed, not fetched through it"},
+	"editors/{userID}":              {why: "a workspace member whose permission to edit an agent is being changed"},
+	"editor-history/{revisionID}":   {why: "a revision of the agent definition scoped to its workspace, agent and owner"},
+	"pinned-agents/{agentId}":       {why: "the caller's pinned agent"},
+	"skills/{id}":                   {why: "a workspace skill"},
+	"skills/{skillId}":              {why: "a workspace skill"},
+	"files/{fileId}":                {why: "a skill file or a file in a workspace repository commit"},
+	"versions/{version}":            {why: "a skill version"},
+	"servers/{serverId}":            {why: "a workspace-owned server connection shared with all agents in the workspace"},
+	"experience-feedback/{ref}": {why: "a workspace feedback entry, independent of any issue linked to it", value: func(f *privateRouteFixture) string {
+		return f.once("feedback", func() string {
+			return f.fx.Insert(f.t, "experience_feedback", dbfx.Cols{"workspace_id": f.fx.WorkspaceID, "source_workspace_id": f.fx.WorkspaceID, "type_key": "problem", "number": 1, "title": "Linked issue", "scene_key": "other", "reporter_user_id": f.shared.insiderID, "linked_issue_id": f.issue()})
+		})
+	}},
 	"mcp-servers/{serverId}":         {why: "a workspace MCP server"},
 	"relays/{relayID}":               {why: "a workspace relay station"},
 	"machines/{daemonId}":            {why: "a workspace machine, keyed by its daemon id"},
@@ -171,6 +188,7 @@ var routePrefixesNotProbed = map[string]string{
 var privateProjectRoutesNotProbed = map[string]string{
 	"GET /api/attachments/{id}/signed-download": "the signed URL is the credential, not a session; it is minted only by the attachment routes probed here",
 	"POST /api/projects/{id}/join":              "the workspace owner's way into a private project they cannot see; TestWorkspaceOwnerJoinsPrivateProject covers who may call it",
+	"POST /api/projects/{id}/checkin/silent":    "chat-turn agent task tokens only (bound to the project's own main chat session); human member sessions cannot call it",
 }
 
 // privateRouteRequest shapes the probe for a route an empty request cannot
@@ -510,8 +528,8 @@ func TestEveryRouteByProjectObjectIDHidesPrivateProjects(t *testing.T) {
 	fx.Member(t, fx.WorkspaceID, fx.UserID, "owner")
 	// The insider's control calls create rows no fixture names.
 	fx.Cleanup(t, `DELETE FROM project WHERE workspace_id = $1`, fx.WorkspaceID)
-	fx.Cleanup(t, `DELETE FROM autopilot WHERE workspace_id = $1`, fx.WorkspaceID)
-	fx.Cleanup(t, `DELETE FROM issue WHERE workspace_id = $1`, fx.WorkspaceID)
+	fx.Cleanup(t, dbfx.DeleteAutopilotsWhere(`workspace_id = $1`), fx.WorkspaceID)
+	fx.Cleanup(t, dbfx.DeleteIssuesWhere(`workspace_id = $1`), fx.WorkspaceID)
 	fx.Cleanup(t, `DELETE FROM issue_source_context WHERE workspace_id = $1`, fx.WorkspaceID)
 
 	// Both callers are admins, so role checks pass and only project
@@ -550,7 +568,16 @@ func TestEveryRouteByProjectObjectIDHidesPrivateProjects(t *testing.T) {
 	t.Setenv("LOCAL_UPLOAD_BASE_URL", "")
 	shared.uploadDir = t.TempDir()
 	t.Setenv("LOCAL_UPLOAD_DIR", shared.uploadDir)
-	router, _ := NewRouterWithOptions(testPool, realtime.NewHub(), events.New(), analytics.NoopClient{}, nil, RouterOptions{})
+	flagProvider := featureflag.NewStaticProvider()
+	flagProvider.Set(featureflags.ExperienceFeedbackV1, featureflag.Rule{Default: true})
+	flagProvider.Set(featureflags.MulticaV1, featureflag.Rule{
+		Default: false,
+		AllowBy: "workspace_id",
+		Allow:   []string{fx.WorkspaceID},
+	})
+	router, _ := NewRouterWithOptions(testPool, realtime.NewHub(), events.New(), analytics.NoopClient{}, nil, RouterOptions{
+		FeatureFlags: featureflag.NewService(flagProvider),
+	})
 	call := func(token, method, path, body string) routeAnswer {
 		var req *http.Request
 		switch method {
@@ -688,5 +715,65 @@ func TestEveryRouteByProjectObjectIDHidesPrivateProjects(t *testing.T) {
 		if !walked[key] {
 			t.Errorf("privateProjectRouteRequests lists %q, which the router no longer registers", key)
 		}
+	}
+}
+
+// When multica_v1 is disabled for a workspace, POST /api/projects/{id}/description/edits
+// must fail closed with 403 feature_disabled identically for insiders, outsiders, and
+// nonexistent project IDs (no existence oracle and no workbench writes when flag is off).
+func TestEditProjectDescription_DisabledFlagReturns403WithoutProbingPrivateProject(t *testing.T) {
+	fx := dbfx.New(testPool, testWorkspaceID, testUserID)
+	fx.WorkspaceID = fx.Workspace(t, "Disabled flag project routes", "disabled-flag-routes-"+uuid.NewString())
+	fx.Member(t, fx.WorkspaceID, fx.UserID, "owner")
+	fx.Cleanup(t, `DELETE FROM project WHERE workspace_id = $1`, fx.WorkspaceID)
+
+	newAdmin := func(name string) (string, string) {
+		email := "disabled-flag-" + uuid.NewString() + "@example.test"
+		id := fx.User(t, name, email)
+		fx.Member(t, fx.WorkspaceID, id, "admin")
+		token, err := generateTestJWT(id, email, name)
+		if err != nil {
+			t.Fatalf("sign %s token: %v", name, err)
+		}
+		return id, token
+	}
+	insiderID, insiderToken := newAdmin("Disabled flag insider")
+	_, outsiderToken := newAdmin("Disabled flag outsider")
+
+	projectID := fx.Project(t, "Flag-gated private project", dbfx.Cols{
+		"visibility":  projectaccess.VisibilityPrivate,
+		"description": "Original private overview",
+	})
+	fx.InsertNoID(t, "project_member", dbfx.Cols{"workspace_id": fx.WorkspaceID, "project_id": projectID, "user_id": insiderID},
+		"project_id = $1 AND user_id = $2", projectID, insiderID)
+
+	router, _ := NewRouterWithOptions(testPool, realtime.NewHub(), events.New(), analytics.NoopClient{}, nil, RouterOptions{
+		FeatureFlags: featureflag.NewService(featureflag.NewStaticProvider()),
+	})
+	callEdit := func(token, pid string) routeAnswer {
+		req := httptest.NewRequest(http.MethodPost, "/api/projects/"+pid+"/description/edits", strings.NewReader(`{"edits":[{"old_text":"Original","new_text":"Mutated"}]}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Workspace-ID", fx.WorkspaceID)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return routeAnswer{rec.Code, rec.Body.String()}
+	}
+
+	missingID := uuid.NewString()
+	insiderResp := callEdit(insiderToken, projectID)
+	outsiderResp := callEdit(outsiderToken, projectID)
+	missingResp := callEdit(outsiderToken, missingID)
+	for label, resp := range map[string]routeAnswer{
+		"insider":  insiderResp,
+		"outsider": outsiderResp,
+		"missing":  missingResp,
+	} {
+		if resp.status != http.StatusForbidden || !strings.Contains(resp.body, "feature_disabled") {
+			t.Fatalf("%s edit when flag disabled = %s, want 403 feature_disabled", label, resp)
+		}
+	}
+	if outsiderResp != missingResp {
+		t.Fatalf("flag-disabled outsider response %s != missing response %s", outsiderResp, missingResp)
 	}
 }

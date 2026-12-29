@@ -1959,6 +1959,40 @@ Known difference (not implemented this round): the prototype note 「智能体�
 | `packages/views/issues/components/issue-blockers.tsx`、`utils/relations.ts` | 详情页「关联任务」分组：类型、原因、来源与取消关联 | Low. 新增分组，原有分组不变。 |
 | `packages/views/locales/*/{issues,modals}.json` | 9 个语言包新增建议面板与关联任务文案 | Low. Copy only. |
 
+## Password sign-in and two-step verification
+
+Self-hosted password modes retain member enrollment, password sessions, and
+password reset in the mode that uses email codes. Two-step verification and
+passkeys are available with the upstream email-code and Google sign-in flow.
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/cmd/server/router.go` | Mount password routes and password cookie checks. Only mount upstream sign-in and two-step verification routes outside password mode. | **High.** Verify both route families and preserve their authentication and rate-limit middleware after a merge. |
+| `server/internal/handler/config.go` | Report password mode and its enrollment options. Advertise passkeys only when their routes are mounted. | Medium. Keep the client and router in sync. |
+| `server/internal/handler/password.go` | Refuse password sign-in for accounts with two-step verification enabled. Require a current browser session and CSRF proof for CLI approval in password mode. | **High.** Switching sign-in modes must preserve account protections. |
+| `server/internal/handler/auth.go`, `server/internal/handler/two_factor.go`, `server/internal/handler/two_factor_passkey.go` | Bind the first step's personal-account eligibility to the stored challenge digest. Require HTTPS at completion. Direct passkey sign-in verifies the user independently. | **High.** A shared code or unverified Google email must never grant personal-account access. |
+| `server/internal/auth/session.go` | Preserve the verified browser claim on cookie renewal and strip it on bearer renewal. | **High.** Check both renewal paths when changing session claims. |
+| `server/internal/handler/cli_login_code.go`, `server/pkg/db/queries/cli_login_code.sql`, `server/migrations/20261229022248_cli_login_password_session.{up,down}.sql` | Bind the one-time CLI code to the password session version. Validate that version at exchange and carry it into the CLI session. | **High.** Password changes invalidate both outstanding codes and issued CLI sessions. |
+| `server/internal/handler/two_factor_test.go`, `server/internal/handler/cli_login_code_test.go`, `server/internal/auth/session_test.go` | Cover two-step browser eligibility, password revocation, and session renewal. | Low. Regression tests only. |
+| `packages/core/config/index.ts` | Expose the server's password-mode settings to the client. | Low. Configuration only. |
+| `packages/views/auth/login-page.tsx` | Render the password form for password modes while keeping CLI confirmation and account handoff. | **High.** The upstream login state machine changes frequently. |
+| `packages/views/settings/components/account-tab.tsx`, `use-settings-tabs.ts` | Show two-step verification only in upstream sign-in mode, and expose password changes in password modes. | Medium. Settings visibility follows the server. |
+| `packages/views/whats-new/use-whats-new.ts`, `releases-fork.ts` | Filter the two-step verification announcement in password modes. | Low. Upstream release content stays intact. |
+
+## Unified issue creation
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/modals/create-issue.tsx` | Keep direct creation and the eligible agent-assisted submission in the same dialog. Preserve workflow defaults, squad setup, suggested links, and draft recovery when a label is removed. | **High.** Recheck both submission paths when upstream changes the form. |
+| `packages/views/inbox/components/quick-create-recovery.ts` | Restore the original assignee, fields, and accessible attachments in an isolated unified draft. | Medium. Keep both recovery actions compatible with existing notifications. |
+
+## Chat session deletion and wakeups
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/service/chat_session_delete.go` | Delete sharing records scoped to the workspace and session in the same transaction as session deletion. | **High.** Reapply the cleanup if upstream moves or splits session deletion. |
+| `packages/views/chat/components/use-chat-conversation.ts` | Pass the viewing timezone when sending a message and expose when the session's wakeup data has loaded. | **High.** Preserve the send option in upstream submission changes. |
+| `packages/views/chat/components/chat-conversation-body.tsx` | Connect the chat input's wakeup indicator to the latest wakeup and acknowledge it after a message is accepted. | **High.** Recheck the input and send entry point after a merge. |
 ## 文档工作台进入默认新会话 + 其他场景分类（MULT-291）
 
 文档工作台主聊天视图进入/刷新时默认落到新对话空态（清共享 `activeSessionId` 与 `DRAFT_NEW_SESSION` 草稿槽，`?view=review` 专注审阅入口除外；内部二级视图与对话往返不重置，显式 `?scenario=` / `?req=` / `?reqs=` / `?reqPending=` 入口语义保持）。会话场景增加只读分类「其他」：仅显式绑定五个写作场景的会话归属对应场景，无绑定/非法/跨项目会话归入「其他」；侧栏「最近对话」标注会话所属场景，选中「其他」会话时场景区显示「其他」，右侧渲染专用面板（来源说明、会话概要、新开文档场景/转为写作场景），不渲染 PRD / session-transcript / 拆分产物与生成中/旧错误条；输入区拦截发送、不调用 `/api/workbench/assistant`、不写绑定。场景绑定本轮保留浏览器 `localStorage`，不做服务端持久化（无后端/表/迁移/API 改动）。
@@ -1978,3 +2012,15 @@ Known difference (not implemented this round): the prototype note 「智能体�
 | `packages/custom-requirements/cockpit/docs/scenario-switcher.tsx` | `ScenarioMenu` `currentId` 支持 null + 可选 `otherNote`；`pendingSwitchNames` 可选 `fromLabel` | Low. 自有定制包。 |
 | `packages/custom-requirements/cockpit/docs/copy.ts` | 新增 `DOCS_COPY.otherSession` 中文常量 | Low. 仅文案常量。 |
 | `packages/custom-requirements/cockpit/docs/docs-chat-shell.test.tsx`、`docs-workbench.test.tsx` | 其他会话渲染/拦截/转换/新开/侧栏标注用例；入口复位/刷新/专注审阅/二级视图往返/显式参数回归；调整预置会话用例 | Low. 仅测试。 |
+
+## v0.18.0 integration
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/layout/v1-sidebar.tsx`, `v1-sidebar.test.tsx`, `v1-settings-sidebar.tsx`, `packages/views/experience-feedback/experience-feedback-rail.tsx` | Keep boards, workbench, feedback and visible infrastructure and administration groups in the optional sidebar. | High. Reuse the same permission checks in both sidebar modes. |
+| `packages/views/layout/app-rail.tsx`, `dashboard-layout.tsx`, `e2e/app-rail-labels-locales.spec.ts` | Retain adjustable labels, full accessible names and shortcut hints on the desktop rail. | Medium. Check all languages at wide and compact sizes. |
+| `packages/views/projects/components/project-detail.tsx`, `project-workbench.tsx` | Keep the return link and injected project action through conversation and task view changes. | Medium. Exercise both project layouts. |
+| `packages/views/search/{root-view.tsx,use-root-model.ts,use-settings-search.ts}` | Resolve specific settings links before generic feature aliases. | Medium. Check keyboard navigation and localized queries. |
+| `server/internal/service/task.go`, `server/pkg/db/queries/{chat,chat_admin}.sql` | Keep workbench execution sessions out of private chat lookups and pending indicators. Exclude retired group discussions from personal chat history. | High. Keep workspace and agent checks when inserting sessions and updating resume state. |
+| `server/internal/migrations/migrations_lint_fork_test.go`, `scripts/test-go.sh` | Retain shipped migration names and run migration tests in their own bounded group. | High. Keep new duplicate numbers blocked and verify fresh and upgraded databases. |
+| `scripts/install.test.sh`, `scripts/test-go.test.sh` | Exercise install permissions as an ordinary user and retain the affected-package selector alongside full CI. | Medium. Always run the workspace SQL guard on the handler lane. |

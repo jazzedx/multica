@@ -19,14 +19,14 @@ export function FeedbackCommentThread({
   }
 
   return (
-    <div className="flex flex-col gap-2.5 pb-1">
+    <div className="flex flex-col gap-2 pb-1">
       {comments.map((c) => {
         const isReporter = c.author_type === "member" && c.author_id === reporterUserId;
         return (
           <article
             key={c.id}
             className={cn(
-              "box-border w-fit max-w-[75%] rounded-lg border px-3 py-2.5 text-label leading-normal",
+              "box-border w-fit max-w-[75%] rounded-lg border px-3 py-2 text-label leading-normal",
               isReporter
                 ? "self-start border-border bg-page-canvas rounded-bl-sm"
                 : "self-end border-brand/20 bg-surface rounded-br-sm",

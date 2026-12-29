@@ -54,6 +54,7 @@ LEFT JOIN LATERAL (
    LIMIT 1
 ) match ON true
 WHERE cs.workspace_id = sqlc.arg('workspace_id')::uuid
+  AND NOT cs.is_project_channel
   -- A session with no visible message is not a chat record anyone can read.
   AND EXISTS (
     SELECT 1
@@ -93,6 +94,7 @@ LEFT JOIN LATERAL (
    LIMIT 1
 ) lm ON true
 WHERE cs.workspace_id = sqlc.arg('workspace_id')::uuid
+  AND NOT cs.is_project_channel
   AND EXISTS (
     SELECT 1
       FROM chat_message visible

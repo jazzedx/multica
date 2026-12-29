@@ -221,12 +221,12 @@ function SummaryView({
         }
         headerRow={
           <>
-            <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.stats.col_stage)}</th>
-            <th className="px-3 py-2.5 text-right font-medium">{t(($) => $.task.stats.col_share)}</th>
-            <th className="px-3 py-2.5 text-right font-medium">{t(($) => $.task.stats.col_total)}</th>
-            <th className="px-3 py-2.5 text-right font-medium">{t(($) => $.task.stats.col_avg)}</th>
-            <th className="px-3 py-2.5 text-right font-medium">{t(($) => $.task.stats.col_tasks)}</th>
-            <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.stats.col_drill)}</th>
+            <th className="px-3 py-2 text-left font-medium">{t(($) => $.task.stats.col_stage)}</th>
+            <th className="px-3 py-2 text-right font-medium">{t(($) => $.task.stats.col_share)}</th>
+            <th className="px-3 py-2 text-right font-medium">{t(($) => $.task.stats.col_total)}</th>
+            <th className="px-3 py-2 text-right font-medium">{t(($) => $.task.stats.col_avg)}</th>
+            <th className="px-3 py-2 text-right font-medium">{t(($) => $.task.stats.col_tasks)}</th>
+            <th className="px-3 py-2 text-left font-medium">{t(($) => $.task.stats.col_drill)}</th>
           </>
         }
         footer={
@@ -268,12 +268,12 @@ function SummaryView({
         })}
         {totalMs > 0 ? (
           <tr className="border-t bg-muted/40 font-medium">
-            <td className="px-3 py-2.5">{t(($) => $.task.stats.total)}</td>
-            <td className="px-3 py-2.5 text-right tabular-nums">100%</td>
-            <td className="px-3 py-2.5 text-right font-mono tabular-nums">{formatWaitSpan(totalMs)}</td>
-            <td className="px-3 py-2.5 text-right font-mono tabular-nums">{formatWaitSpan(avgAllMs)}</td>
-            <td className="px-3 py-2.5 text-right tabular-nums">{tasks.length}</td>
-            <td className="px-3 py-2.5" />
+            <td className="px-3 py-2">{t(($) => $.task.stats.total)}</td>
+            <td className="px-3 py-2 text-right tabular-nums">100%</td>
+            <td className="px-3 py-2 text-right font-mono tabular-nums">{formatWaitSpan(totalMs)}</td>
+            <td className="px-3 py-2 text-right font-mono tabular-nums">{formatWaitSpan(avgAllMs)}</td>
+            <td className="px-3 py-2 text-right tabular-nums">{tasks.length}</td>
+            <td className="px-3 py-2" />
           </tr>
         ) : null}
       </BoardTableScroll>
@@ -307,35 +307,35 @@ function SummaryStageRow({
   return (
     <>
       <tr className={cn("border-b last:border-b-0", open && "bg-surface-hover")}>
-        <td className="px-3 py-2.5">
+        <td className="px-3 py-2">
           <span className="text-body font-medium">{label}</span>
           {row.bottleneck ? <StageTag>{t(($) => $.task.stats.bottleneck)}</StageTag> : null}
         </td>
-        <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
+        <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
           {row.durationMs > 0 ? (
             <ToneValue tone={shareTone}>{`${row.sharePct}%`}</ToneValue>
           ) : (
             "—"
           )}
         </td>
-        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+        <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
           {row.durationMs > 0 ? (
             <ToneValue tone={durationTone}>{formatWaitSpan(row.durationMs)}</ToneValue>
           ) : (
             "—"
           )}
         </td>
-        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+        <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
           {row.taskCount > 0 ? (
             <ToneValue tone={perTaskTone}>{formatWaitSpan(row.avgMs)}</ToneValue>
           ) : (
             "—"
           )}
         </td>
-        <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
+        <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
           {row.taskCount > 0 ? row.taskCount : "—"}
         </td>
-        <td className="px-3 py-2.5 text-left">
+        <td className="px-3 py-2 text-left">
           {row.taskCount > 0 ? (
             <button
               type="button"
@@ -356,7 +356,7 @@ function SummaryStageRow({
       </tr>
       {open ? (
         <tr className="border-b last:border-b-0 bg-card">
-          <td colSpan={6} className="px-4 py-2.5">
+          <td colSpan={6} className="px-4 py-2">
             <ul className="m-0 grid list-none grid-cols-1 gap-1 p-0 @md:grid-cols-2 @2xl:grid-cols-3">
               {stageTasks.map(({ row: taskRow, ms }) => (
                 <li key={taskRow.id}>
@@ -598,13 +598,13 @@ function SingleTaskView({
         }
         headerRow={
           <>
-            <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.stats.col_stage)}</th>
-            <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.stats.col_entered)}</th>
-            <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.stats.col_left)}</th>
-            <th className="px-3 py-2.5 text-right font-medium">{t(($) => $.task.stats.col_duration)}</th>
-            <th className="px-3 py-2.5 text-right font-medium">{t(($) => $.task.stats.col_share)}</th>
-            <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.stats.col_vs_avg)}</th>
-            <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.stats.col_stage_status)}</th>
+            <th className="px-3 py-2 text-left font-medium">{t(($) => $.task.stats.col_stage)}</th>
+            <th className="px-3 py-2 text-left font-medium">{t(($) => $.task.stats.col_entered)}</th>
+            <th className="px-3 py-2 text-left font-medium">{t(($) => $.task.stats.col_left)}</th>
+            <th className="px-3 py-2 text-right font-medium">{t(($) => $.task.stats.col_duration)}</th>
+            <th className="px-3 py-2 text-right font-medium">{t(($) => $.task.stats.col_share)}</th>
+            <th className="px-3 py-2 text-left font-medium">{t(($) => $.task.stats.col_vs_avg)}</th>
+            <th className="px-3 py-2 text-left font-medium">{t(($) => $.task.stats.col_stage_status)}</th>
           </>
         }
       >
@@ -620,17 +620,17 @@ function SingleTaskView({
         ))}
         {totalMs > 0 ? (
           <tr className="border-t bg-muted/40 font-medium">
-            <td className="px-3 py-2.5">{t(($) => $.task.stats.total)}</td>
-            <td className="px-3 py-2.5 font-mono text-caption tabular-nums text-muted-foreground">
+            <td className="px-3 py-2">{t(($) => $.task.stats.total)}</td>
+            <td className="px-3 py-2 font-mono text-caption tabular-nums text-muted-foreground">
               {enteredAt ? clock.format(enteredAt, Date.parse(nowIso)) : "—"}
             </td>
-            <td className="px-3 py-2.5 font-mono text-caption tabular-nums text-muted-foreground">
+            <td className="px-3 py-2 font-mono text-caption tabular-nums text-muted-foreground">
               {openTask ? "—" : leftAt ? clock.format(leftAt, Date.parse(nowIso)) : "—"}
             </td>
-            <td className="px-3 py-2.5 text-right font-mono tabular-nums">{formatWaitSpan(totalMs)}</td>
-            <td className="px-3 py-2.5 text-right tabular-nums">100%</td>
-            <td className="px-3 py-2.5 text-muted-foreground">—</td>
-            <td className="px-3 py-2.5 text-body">
+            <td className="px-3 py-2 text-right font-mono tabular-nums">{formatWaitSpan(totalMs)}</td>
+            <td className="px-3 py-2 text-right tabular-nums">100%</td>
+            <td className="px-3 py-2 text-muted-foreground">—</td>
+            <td className="px-3 py-2 text-body">
               {openTask
                 ? t(($) => $.task.stats.stage_status.active)
                 : t(($) => $.task.stats.stage_status.done)}
@@ -645,7 +645,7 @@ function SingleTaskView({
 
 function SingleMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 bg-card px-3 py-2.5">
+    <div className="flex min-w-0 flex-col gap-0.5 bg-card px-3 py-2">
       <span className="text-caption text-muted-foreground">{label}</span>
       <span className="truncate text-body font-medium tabular-nums text-foreground" title={value}>
         {value}
@@ -671,13 +671,13 @@ function SingleStageRow({
   if (!row.visited) {
     return (
       <tr className="border-b last:border-b-0 text-muted-foreground">
-        <td className="px-3 py-2.5">{label}</td>
-        <td className="px-3 py-2.5">—</td>
-        <td className="px-3 py-2.5">—</td>
-        <td className="px-3 py-2.5 text-right">—</td>
-        <td className="px-3 py-2.5 text-right">—</td>
-        <td className="px-3 py-2.5">—</td>
-        <td className="px-3 py-2.5">{t(($) => $.task.stats.stage_status.skipped)}</td>
+        <td className="px-3 py-2">{label}</td>
+        <td className="px-3 py-2">—</td>
+        <td className="px-3 py-2">—</td>
+        <td className="px-3 py-2 text-right">—</td>
+        <td className="px-3 py-2 text-right">—</td>
+        <td className="px-3 py-2">—</td>
+        <td className="px-3 py-2">{t(($) => $.task.stats.stage_status.skipped)}</td>
       </tr>
     );
   }
@@ -691,24 +691,24 @@ function SingleStageRow({
       : "—";
   return (
     <tr className="border-b last:border-b-0">
-      <td className="px-3 py-2.5">
+      <td className="px-3 py-2">
         <span className="text-body font-medium">{label}</span>
         {isLongest ? (
           <StageTag>{t(($) => $.task.stats.longest_badge)}</StageTag>
         ) : null}
       </td>
-      <td className="px-3 py-2.5 font-mono text-caption tabular-nums text-muted-foreground">
+      <td className="px-3 py-2 font-mono text-caption tabular-nums text-muted-foreground">
         {row.enteredAt ? clock.format(row.enteredAt, nowMs) : "—"}
       </td>
-      <td className="px-3 py-2.5 font-mono text-caption tabular-nums text-muted-foreground">
+      <td className="px-3 py-2 font-mono text-caption tabular-nums text-muted-foreground">
         {row.leftAt ? clock.format(row.leftAt, nowMs) : "—"}
       </td>
-      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+      <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
         {formatWaitSpan(row.durationMs)}
       </td>
-      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{row.sharePct}%</td>
-      <td className="px-3 py-2.5 text-caption text-muted-foreground">{vsAvg}</td>
-      <td className="px-3 py-2.5 text-body">
+      <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{row.sharePct}%</td>
+      <td className="px-3 py-2 text-caption text-muted-foreground">{vsAvg}</td>
+      <td className="px-3 py-2 text-body">
         {row.inProgress
           ? t(($) => $.task.stats.stage_status.active)
           : t(($) => $.task.stats.stage_status.done)}

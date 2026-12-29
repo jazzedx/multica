@@ -24,6 +24,8 @@ beforeEach(() => {
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 
+vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => ({ role: "member" }) }));
+
 vi.mock("@multica/core/workspace/hooks", () => ({
   useActorName: () => ({
     getActorName: () => "Someone",

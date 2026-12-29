@@ -1,6 +1,7 @@
 package taskfailure
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 )
@@ -72,6 +73,24 @@ var providerContentFilterRe = regexp.MustCompile(`(?:^|[^a-z0-9_])(?:finish_reas
 // new and old daemons land on the same reason.
 func isProviderContentFilter(lower string) bool {
 	return providerContentFilterRe.MatchString(lower)
+}
+
+// Trae wraps both access denials and unrelated provider failures in the same
+// prompt error. Require an explicit denial in the RPC data's message.
+func isTraePromptResourceDenied(message string) bool {
+	const prefix = "traecli session/prompt failed: session/prompt: internal error (code=-32603, data="
+	if len(message) < len(prefix) || !strings.EqualFold(message[:len(prefix)], prefix) {
+		return false
+	}
+	data, ok := strings.CutSuffix(message[len(prefix):], ")")
+	if !ok {
+		return false
+	}
+	var payload struct {
+		Message string `json:"message"`
+	}
+	return json.Unmarshal([]byte(data), &payload) == nil &&
+		strings.Contains(strings.ToLower(payload.Message), "do not have permission to access this resource")
 }
 
 // quotaRejection403Witnesses name an exhausted quota or balance outright. Some
@@ -247,6 +266,9 @@ func Classify(rawError string) Reason {
 		// callers should never hand us empty input — if they do, the
 		// safest landing is the catchall.
 		return ReasonAgentUnknown
+	}
+	if isTraePromptResourceDenied(trimmed) {
+		return ReasonAgentProviderAuthOrAccess
 	}
 	lower := strings.ToLower(trimmed)
 	if reason := classifyTraePromptStreamFailure(lower); reason != "" {
@@ -480,11 +502,18 @@ func classifyAgentErrorText(lower string) Reason {
 	//    which matches "model … not found" with anything in between;
 	//    we approximate with both substrings present, which captures
 	//    typical phrasings like "model X not found" and "the requested
-	//    model was not found".
+	//    model was not found". Also matches CLI model-selection validation
+	//    failures such as agy's "invalid model selection (...): model X is
+	//    not recognized as a known model or custom model in settings".
 	case strings.Contains(lower, "model") && strings.Contains(lower, "not found"),
 		containsAny(lower,
 			"unknown model",
 			"selected model",
+			"invalid model selection",
+			"is not recognized as a known model",
+			"not a valid model",
+			"unsupported model",
+			"model is not supported",
 			"http 404",
 			"404 page not found",
 		):
@@ -695,14 +724,17 @@ var legacyOpenclawCLITimeoutReasons = map[string]bool{
 	"agent_error":                      true,
 }
 
-// legacyEnvironmentPrepareWitnesses are the two wrappers the daemon puts on a
-// failed execenv.Prepare / execenv.Reuse. Each opens the error at character
-// zero, and no other code path emits them, so the prefix alone establishes
-// that the run died setting up its workspace directory and never reached an
-// agent.
+// legacyEnvironmentPrepareWitnesses are the wrappers the daemon puts on a
+// failed execenv.Prepare / execenv.Reuse, and on a failed per-task temp dir.
+// Each opens the error at character zero, and no other code path emits them,
+// so the prefix alone establishes that the run died setting up its workspace
+// and never reached an agent. The temp-dir wrapper is the same phase: a full
+// /tmp reports "disk quota exceeded", and Classify's billing rule matches the
+// bare word "quota", which blamed the model account for a local disk.
 var legacyEnvironmentPrepareWitnesses = []string{
 	"prepare execution environment:",
 	"reuse execution environment:",
+	"prepare task temp dir:",
 }
 
 // isCursorProviderNetworkError recognizes captured Cursor provider errors,
@@ -972,6 +1004,9 @@ var legacyTokenRateLimitReasons = map[string]bool{
 // reporting.
 func NormalizeDaemonReason(reason, rawError string) Reason {
 	rawError = WithoutCodebuddyProtocolSummary(rawError)
+	if reason == ReasonAgentProviderServerError.String() && isTraePromptResourceDenied(strings.TrimSpace(rawError)) {
+		return ReasonAgentProviderAuthOrAccess
+	}
 	// Older daemons treated the billing rejection as a rate limit because
 	// they only recognized the numeric status and the structured balance code.
 	if reason == ReasonAgentProviderCapacityOrRateLimit.String() &&
@@ -1115,6 +1150,15 @@ func NormalizeDaemonReason(reason, rawError string) Reason {
 	if isAgentSideReason(reason) && hasAnyPrefix(lowerError, legacyEnvironmentPrepareWitnesses...) {
 		return ReasonEnvironmentPrepareFailed
 	}
+	// MUL-11898: a daemon predating the invalid-model-selection witnesses in
+	// rule 8 reports agy/CLI model validation rejections as unknown / process
+	// failure / coarse agent_error. Upgrade when Classify agrees so chat and
+	// run views show actionable model guidance immediately on server deploy.
+	if legacyModelUnavailableReasons[reason] &&
+		isModelSelectionFailure(lowerError) &&
+		Classify(rawError) == ReasonAgentModelNotFoundOrUnavailable {
+		return ReasonAgentModelNotFoundOrUnavailable
+	}
 	// MUL-9665: a daemon predating ReasonLocalDirectoryMissing reports a
 	// deleted or moved project folder as the generic local_directory_error,
 	// which tells the user nothing about what to fix.
@@ -1122,6 +1166,24 @@ func NormalizeDaemonReason(reason, rawError string) Reason {
 		return ReasonLocalDirectoryMissing
 	}
 	return Reason(reason)
+}
+
+// legacyModelUnavailableReasons are the catchall buckets a daemon predating
+// the model-selection witnesses files an unrecognized model under.
+var legacyModelUnavailableReasons = map[string]bool{
+	string(ReasonAgentProcessFailure): true,
+	string(ReasonAgentUnknown):        true,
+	"agent_error":                     true,
+}
+
+func isModelSelectionFailure(lower string) bool {
+	return containsAny(lower,
+		"invalid model selection",
+		"is not recognized as a known model",
+		"not a valid model",
+		"unsupported model",
+		"model is not supported",
+	)
 }
 
 // legacyLocalDirectoryReason is the daemon's catchall for local_directory

@@ -6,6 +6,7 @@ import { AlertCircle, Bot, Check, ChevronDown, ChevronRight, FileText, Info, Loa
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
+import { isImeComposing } from "@multica/core/utils";
 import { docDetailOptions } from "@multica/core/docs";
 import { stationCards } from "./projection";
 import { SidePanel } from "./side-panel";
@@ -855,7 +856,8 @@ function MikaChatPanel({
               value={text}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                if (isImeComposing(event)) return;
+                if (event.key !== "Enter" || event.shiftKey) return;
                 event.preventDefault();
                 submit();
               }}

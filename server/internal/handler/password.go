@@ -13,12 +13,35 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+// Both CLI handoff flows must inherit the browser's exact password version.
+// A subsequent password change then invalidates both the code and the token.
+func (h *Handler) cliPasswordVersion(w http.ResponseWriter, r *http.Request, userID string) (pgtype.UUID, bool) {
+	if !auth.PasswordMode() {
+		return pgtype.UUID{}, true
+	}
+	raw, cookie := sessionTokenFromRequest(r)
+	claims, err := auth.ParseSessionToken(raw)
+	if !cookie || r.Header.Get("Authorization") != "" || err != nil || claims["sub"] != userID ||
+		!auth.ValidateCSRF(r) || !auth.PasswordSessionValid(r.Context(), h.Queries, claims) {
+		writeError(w, http.StatusForbidden, "browser session required")
+		return pgtype.UUID{}, false
+	}
+	rawVersion, _ := claims[auth.PasswordVersionClaim].(string)
+	version, err := util.ParseUUID(rawVersion)
+	if err != nil {
+		writeError(w, http.StatusForbidden, "browser session required")
+		return pgtype.UUID{}, false
+	}
+	return version, true
+}
+
 func (h *Handler) passwordHTTPHost(r *http.Request) string {
-	peer, ok := parseNetIPAddr(remoteAddrHost(r.RemoteAddr))
-	if forwarded := r.Header.Values("X-Forwarded-Host"); ok && addrInPrefixes(peer, h.cfg.TrustedProxies) && len(forwarded) > 0 {
+	if forwarded := r.Header.Values("X-Forwarded-Host"); middleware.TrustedProxyPeer(r, h.cfg.TrustedProxies) && len(forwarded) > 0 {
 		if len(forwarded) != 1 {
 			return ""
 		}
@@ -306,7 +329,15 @@ func (h *Handler) completePasswordLogin(w http.ResponseWriter, r *http.Request, 
 }
 
 func (h *Handler) setPasswordLoginCookies(w http.ResponseWriter, r *http.Request, u db.User, version string) bool {
-	token, err := h.issueSessionJWT(u, h.secureBrowserRequest(r), version)
+	// An account enrolled before a deployment switched to password sign-in
+	// still requires its second factor. Never downgrade it to a password alone.
+	if enabled, ok := h.twoFactorEnabled(w, r, u.ID); !ok {
+		return false
+	} else if enabled {
+		writeError(w, http.StatusForbidden, "two-step verification requires the original sign-in method")
+		return false
+	}
+	token, err := h.issueSessionJWT(u, h.secureBrowserRequest(r), version, auth.SessionClientLogin)
 	if err != nil {
 		writeError(w, 503, "sign-in unavailable")
 		return false

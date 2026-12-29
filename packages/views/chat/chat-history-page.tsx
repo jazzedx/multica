@@ -267,7 +267,7 @@ export function ChatHistoryPage() {
       </PageHeader>
       {intro}
 
-      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
+      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
         <Select
           items={userItems}
           value={userScope}
@@ -561,7 +561,7 @@ function SessionRow({
           : undefined
       }
       className={cn(
-        "flex w-full gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
+        "flex w-full gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
         "hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         active && "bg-accent hover:bg-accent",
       )}
@@ -638,7 +638,7 @@ function TranscriptMessage({
       <div
         className={cn(
           "w-full max-w-full break-words text-body",
-          isUser && "w-auto rounded-2xl bg-muted px-3.5 py-2 max-w-[80%]",
+          isUser && "w-auto rounded-2xl bg-muted px-4 py-2 max-w-[80%]",
         )}
       >
         {hasContent ? (

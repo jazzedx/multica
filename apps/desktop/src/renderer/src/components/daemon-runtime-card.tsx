@@ -285,7 +285,7 @@ function StopConfirmDialog({
             <AlertCircle className="h-5 w-5 text-destructive" />
           </div>
           <DialogHeader className="flex-1 gap-1">
-            <DialogTitle className="text-body font-medium">
+            <DialogTitle className="text-body font-semibold">
               {t(($) => $.desktop.daemon.stop_confirm_title, {
                 count: affectedCount,
               })}

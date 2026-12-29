@@ -3,11 +3,11 @@ ARG ALPINE_MIRROR=https://dl-cdn.alpinelinux.org
 ARG GOPROXY=https://proxy.golang.org,direct
 
 # --- Build stage ---
-FROM golang:1.27.4-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 
 ARG ALPINE_MIRROR
 ARG GOPROXY
-RUN sed -i "s#https\?://dl-cdn.alpinelinux.org#${ALPINE_MIRROR}#g" /etc/apk/repositories
+RUN --mount=type=bind,source=docker/alpine-mirror.sh,target=/tmp/alpine-mirror.sh sh /tmp/alpine-mirror.sh
 RUN apk add --no-cache git
 
 WORKDIR /src
@@ -22,7 +22,7 @@ COPY server/ ./server/
 # Build binaries. The daemon reports CLI_VERSION. VERSION still stamps the
 # server binary; leaving it at dev must not make the CLI report dev.
 ARG VERSION=dev
-ARG CLI_VERSION=0.17.0
+ARG CLI_VERSION=0.18.0
 ARG COMMIT=unknown
 ARG DATE=unknown
 RUN --mount=type=cache,target=/root/.cache/go-build \
@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       ./cmd/server ./cmd/password-enroll ./cmd/migrate ./cmd/maintenance \
       ./cmd/backfill_task_usage_hourly ./cmd/backfill_codex_usage_cache \
       ./cmd/backfill_linear_pipeline \
-      ./cmd/agent_secrets ./cmd/rekey_secrets
+      ./cmd/agent_secrets ./cmd/rekey_secrets ./cmd/reset_two_factor
 RUN --mount=type=cache,target=/root/.cache/go-build cd server && CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=${CLI_VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o bin/multica ./cmd/multica
 # The CLI for each platform, which the server hands to the machines that
 # connect to it, from the same build as the server. Left empty, only the
@@ -57,7 +57,7 @@ RUN if [ -n "${CLI_PLATFORMS}" ]; then python3 prepare-relay-release-history.py 
 FROM alpine:3.24
 
 ARG ALPINE_MIRROR
-RUN sed -i "s#https\?://dl-cdn.alpinelinux.org#${ALPINE_MIRROR}#g" /etc/apk/repositories
+RUN --mount=type=bind,source=docker/alpine-mirror.sh,target=/tmp/alpine-mirror.sh sh /tmp/alpine-mirror.sh
 RUN apk add --no-cache ca-certificates tzdata python3
 
 WORKDIR /app
@@ -73,6 +73,7 @@ COPY --from=builder /src/server/bin/backfill_codex_usage_cache .
 COPY --from=builder /src/server/bin/backfill_linear_pipeline .
 COPY --from=builder /src/server/bin/agent_secrets .
 COPY --from=builder /src/server/bin/rekey_secrets .
+COPY --from=builder /src/server/bin/reset_two_factor .
 COPY server/migrations/ ./migrations/
 COPY LICENSE NOTICE ./
 COPY docker/entrypoint.sh .

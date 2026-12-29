@@ -290,7 +290,7 @@ function ScopeOption({
       aria-checked={selected}
       onClick={onSelect}
       className={cn(
-        "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors",
+        "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors",
         selected ? "bg-background shadow-surface ring-1 ring-surface-border" : "hover:bg-accent/60",
       )}
     >
@@ -403,7 +403,7 @@ export function HandoffFields({
 
       {agent && (
         <div>
-          <label className="flex cursor-pointer items-center gap-2.5 text-body">
+          <label className="flex cursor-pointer items-center gap-2 text-body">
             <Checkbox
               checked={!!step.confirm_before_advance}
               disabled={!canEdit}
@@ -418,7 +418,7 @@ export function HandoffFields({
       )}
       {(agent || step.handler.type === "member" || step.handler.type === "project_lead") && !terminal && (
         <div>
-          <label className="flex cursor-pointer items-center gap-2.5 text-body">
+          <label className="flex cursor-pointer items-center gap-2 text-body">
             <Checkbox
               checked={!!step.skippable}
               disabled={!canEdit}
@@ -608,7 +608,7 @@ function HandlerPicker({
           type="button"
           disabled={disabled}
           aria-label={placeholder}
-          className="flex h-10 w-full items-center gap-2.5 rounded-md border border-input bg-background px-2.5 text-left text-body transition-colors hover:bg-accent/50 disabled:cursor-default disabled:hover:bg-background"
+          className="flex h-10 w-full items-center gap-2 rounded-md border border-input bg-background px-2.5 text-left text-body transition-colors hover:bg-accent/50 disabled:cursor-default disabled:hover:bg-background"
         />
       }
       trigger={

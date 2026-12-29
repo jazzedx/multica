@@ -159,7 +159,7 @@ function ShareComposer({ wsId, sessionId, messages, hasOlder, loadingOlder, load
   const [step, setStep] = useState<"select" | "preview" | "links">("select");
   const [days, setDays] = useState(7);
   const previewRef = useRef<HTMLDivElement>(null);
-  const visible = messages.filter((m) => m.chat_session_id === sessionId && !m.failure_reason &&
+  const visible = messages.filter((m) => m.chat_session_id === sessionId && !m.id.startsWith("optimistic:") && !m.failure_reason &&
     (!m.message_kind || m.message_kind === "message") && m.content.trim() &&
     (m.role === "user" || m.role === "assistant"));
   // Select all keeps the newest messages when the loaded window exceeds the

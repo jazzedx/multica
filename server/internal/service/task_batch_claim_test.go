@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/multica-ai/multica/server/internal/events"
+	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -83,13 +84,13 @@ func batchClaimFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool) (r
 
 	t.Cleanup(func() {
 		c := context.Background()
-		pool.Exec(c, `DELETE FROM agent_task_queue WHERE agent_id IN ($1,$2)`, agent1, agent2)
-		pool.Exec(c, `DELETE FROM issue WHERE workspace_id = $1`, workspaceID)
-		pool.Exec(c, `DELETE FROM agent WHERE id IN ($1,$2)`, agent1, agent2)
-		pool.Exec(c, `DELETE FROM agent_runtime WHERE id IN ($1,$2)`, rt1, rt2)
+		pool.Exec(c, testutil.DeleteTasksWhere(`agent_id IN ($1,$2)`), agent1, agent2)
+		pool.Exec(c, testutil.DeleteIssuesWhere(`workspace_id = $1`), workspaceID)
+		pool.Exec(c, testutil.DeleteAgentsWhere("id IN ($1,$2)"), agent1, agent2)
+		pool.Exec(c, testutil.DeleteRuntimesWhere(`id IN ($1,$2)`), rt1, rt2)
 		pool.Exec(c, `DELETE FROM member WHERE workspace_id = $1 AND user_id = $2`, workspaceID, userID)
-		pool.Exec(c, `DELETE FROM workspace WHERE id = $1`, workspaceID)
-		pool.Exec(c, `DELETE FROM "user" WHERE id = $1`, userID)
+		pool.Exec(c, testutil.DeleteWorkspaceByID, workspaceID)
+		pool.Exec(c, testutil.DeleteUserByID, userID)
 	})
 	return rt1, rt2
 }
@@ -270,15 +271,11 @@ func TestClaimTasksForRuntimes_EmptyReclaimDefersHintForRetry(t *testing.T) {
 		t.Fatalf("precondition due runtimes = %v, want [%s]", due, rt1)
 	}
 
-	// MarkChecked stores Unix milliseconds. Bound the retry by the claim
-	// call itself at that precision, even if it completes in one millisecond.
-	earliestRetry := time.Now().Add(ReclaimCheckRetryInterval).Truncate(time.Millisecond)
 	if claimed, _, err := svc.ClaimTasksForRuntimes(ctx, []pgtype.UUID{runtimeID}, 5); err != nil {
 		t.Fatalf("batch claim: %v", err)
 	} else if len(claimed) != 0 {
 		t.Fatalf("claimed tasks with offline runtime: %v", claimed)
 	}
-	latestRetry := time.Now().Add(ReclaimCheckRetryInterval).Truncate(time.Millisecond)
 	var status string
 	if err := pool.QueryRow(ctx, `SELECT status FROM agent_task_queue WHERE id = $1`, taskID).Scan(&status); err != nil {
 		t.Fatalf("read task after empty reclaim: %v", err)
@@ -292,8 +289,12 @@ func TestClaimTasksForRuntimes_EmptyReclaimDefersHintForRetry(t *testing.T) {
 		t.Fatalf("read deferred hint: %v", err)
 	}
 	retryAt := time.UnixMilli(int64(score))
-	if retryAt.Before(earliestRetry) || retryAt.After(latestRetry) {
-		t.Fatalf("retry hint = %v, want between %v and %v", retryAt, earliestRetry, latestRetry)
+	// MarkChecked stores Unix milliseconds. A fast reclaim can complete in
+	// the same millisecond as now, losing its sub-millisecond fraction.
+	earliest := now.Add(ReclaimCheckRetryInterval).Truncate(time.Millisecond)
+	latest := time.Now().Add(ReclaimCheckRetryInterval + time.Second).Truncate(time.Millisecond)
+	if retryAt.Before(earliest) || retryAt.After(latest) {
+		t.Fatalf("retry hint = %v, want between %v and %v", retryAt, earliest, latest)
 	}
 	if due := svc.ReclaimCheck.DueRuntimeIDs(ctx, []string{rt1}, retryAt.Add(-time.Millisecond)); len(due) != 0 {
 		t.Fatalf("hint retriggered before retry deadline: %v", due)

@@ -37,7 +37,7 @@ export function OpsServerCard({
         server.severity !== "bad" && !server.stale && "border-border",
       )}
     >
-      <div className="flex flex-col gap-3 p-3.5">
+      <div className="flex flex-col gap-3 p-4">
         <div className="flex min-w-0 items-center gap-2">
           <span className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-hover">
             {live ? (

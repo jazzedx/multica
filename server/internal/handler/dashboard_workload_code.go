@@ -179,7 +179,7 @@ func (h *Handler) loadRepositoryCode(
 		client.Archive = activityArchive{db: h.DB, ws: wsID, member: member.UserID, repo: source.ID}
 	}
 	window := activityQuery{since: since, until: until, page: 1, size: 100}
-	history, err := h.cachedRepositoryActivity(ctx, wsID, member, source.ID, client.CacheScope, window, "history", func() (repoactivity.History, error) {
+	history, err := h.cachedRepositoryActivity(ctx, wsID, member, source.ID, client, window, "history", func() (repoactivity.History, error) {
 		return h.refreshActivitySnapshotHistory(ctx, wsID, member, source.ID, client, "history", window.since, window.until)
 	})
 	if err != nil {

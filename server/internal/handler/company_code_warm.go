@@ -105,7 +105,7 @@ func (h *Handler) warmWorkspaceCode(ctx context.Context, wsID pgtype.UUID, since
 				return
 			}
 			defer done()
-			_, _ = h.cachedRepositoryActivity(ctx, wsID, member, source.ID, client.CacheScope, window, "history", func() (repoactivity.History, error) {
+			_, _ = h.cachedRepositoryActivity(ctx, wsID, member, source.ID, client, window, "history", func() (repoactivity.History, error) {
 				return h.refreshActivitySnapshotHistory(ctx, wsID, member, source.ID, client, "history", window.since, window.until)
 			})
 		}()

@@ -118,11 +118,10 @@ func TestRunTask_StartTaskCalledAfterWorkdirOnDisk(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	// Provider entry intentionally points at a non-existent binary: runTask
-	// reaches Prepare → StartTask → ReportProgress before agent.Backend.Run
-	// fails at exec time. We don't care about the eventual error; the
-	// regression guard is the order of /start vs. os.MkdirAll(envRoot).
-	missingBin := filepath.Join(t.TempDir(), "definitely-not-claude")
+	// Pass the executable preflight without invoking an installed CLI.
+	// A failure after /start still exercises the workdir ordering.
+	fakeBin := filepath.Join(t.TempDir(), "claude")
+	writeTestExecutable(t, fakeBin, []byte("#!/bin/sh\nexit 1\n"))
 	d := &Daemon{
 		client:         NewClient(srv.URL),
 		logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -132,7 +131,7 @@ func TestRunTask_StartTaskCalledAfterWorkdirOnDisk(t *testing.T) {
 		cfg: Config{
 			WorkspacesRoot: workspacesRoot,
 			Agents: map[string]AgentEntry{
-				"claude": {Path: missingBin, Model: ""},
+				"claude": {Path: fakeBin, Model: ""},
 			},
 		},
 	}
@@ -142,6 +141,7 @@ func TestRunTask_StartTaskCalledAfterWorkdirOnDisk(t *testing.T) {
 		WorkspaceID: workspaceID,
 		RuntimeID:   "rt-1",
 		IssueID:     "issue-runtask",
+		AuthToken:   "mat_run_order",
 		AgentID:     "agent-runtask",
 		Agent:       &AgentData{ID: "agent-runtask", Name: "test-agent"},
 	}
@@ -610,7 +610,8 @@ func TestRunTask_ExtendsPrepareLeaseDuringStartTask(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	missingBin := filepath.Join(t.TempDir(), "definitely-not-claude")
+	fakeBin := filepath.Join(t.TempDir(), "claude")
+	writeTestExecutable(t, fakeBin, []byte("#!/bin/sh\nexit 1\n"))
 	d := &Daemon{
 		client:              NewClient(srv.URL),
 		logger:              slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -621,7 +622,7 @@ func TestRunTask_ExtendsPrepareLeaseDuringStartTask(t *testing.T) {
 		cfg: Config{
 			WorkspacesRoot: workspacesRoot,
 			Agents: map[string]AgentEntry{
-				"claude": {Path: missingBin, Model: ""},
+				"claude": {Path: fakeBin, Model: ""},
 			},
 		},
 	}
@@ -631,6 +632,7 @@ func TestRunTask_ExtendsPrepareLeaseDuringStartTask(t *testing.T) {
 		WorkspaceID:         workspaceID,
 		RuntimeID:           "rt-1",
 		IssueID:             "issue-runtask-start-lease",
+		AuthToken:           "mat_prepare_lease",
 		StartClaimSupported: true,
 		DispatchedAt:        "2026-09-17T09:00:00.123456Z",
 		AgentID:             "agent-runtask-start-lease",

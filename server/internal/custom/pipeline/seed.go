@@ -462,10 +462,8 @@ func ensureAgents(
 			MaxConcurrentTasks:   1,
 			OwnerID:              ownerID,
 			Instructions:         agent.Instructions,
-			CustomEnv:            []byte(`{}`),
-			CustomArgs:           []byte(`[]`),
 			ConversationStarters: []byte(`[]`),
-			PermissionMode:       permissionModePublicTo,
+			PermissionMode:       pgtype.Text{String: permissionModePublicTo, Valid: true},
 		})
 		if err != nil {
 			return nil, fmt.Errorf("create agent %q: %w", agent.Name, err)

@@ -8,7 +8,6 @@ import {
   ChatMessageList,
   ChatMessageSkeleton,
 } from "@multica/views/chat/components/chat-message-list";
-import { ChatQueue } from "@multica/views/chat/components/chat-queue";
 import { ChatSessionHeader } from "@multica/views/chat/components/chat-session-header";
 import { ChatThreadList } from "@multica/views/chat/components/chat-thread-list";
 import { ChatWakeupStrip, useChatWakeups } from "@multica/views/chat/components/chat-wakeups";
@@ -121,7 +120,6 @@ export function ChatSurface({
     if (!c.currentSession || projectId !== null) onRequestComposingNew?.();
   };
 
-  const queuedTasks = c.pendingTask?.queued_tasks ?? [];
   // An overridden send is its own transport with no queue/steer capability:
   // never advertise the shared session's queue bits while it is running.
   const overrideRunning = !!sendOverride && sendPending;
@@ -199,9 +197,23 @@ export function ChatSurface({
         key={c.activeSessionId}
         revealKey={c.activeSessionId}
         messages={c.messages}
+        sendScrollNonce={c.conversation.sendScrollNonce}
+        queue={{
+          tasks: c.conversation.displayQueuedTasks,
+          wakeups,
+          headStatus: c.pendingTask?.status,
+          editingTaskId: c.conversation.editingQueuedTaskId,
+          restoring: c.conversation.isRestoringQueuedEdit,
+          sendNowDisabled: c.isAgentAccessRevoked,
+          onSendNow: c.handleSendQueuedTaskNow,
+          onEdit: c.handleEditQueuedTask,
+          onUpdate: c.handleUpdateQueuedTask,
+          onMove: c.handleMoveQueuedTask,
+          onRemove: c.handleRemoveQueuedTask,
+          onClear: c.handleClearQueuedTasks,
+        }}
         pendingTask={c.pendingTask}
         availability={c.availability}
-        firstItemIndex={c.firstItemIndex}
         hasOlderMessages={c.hasOlderMessages}
         isFetchingOlderMessages={c.isFetchingOlderMessages}
         onLoadOlderMessages={() => void c.fetchOlderMessages()}
@@ -237,16 +249,6 @@ export function ChatSurface({
           {hasActiveWakeup ? (
             <ChatWakeupStrip sessionId={c.activeSessionId} wakeups={wakeups} />
           ) : null}
-          <ChatQueue
-            tasks={queuedTasks}
-            wakeups={wakeups}
-            headStatus={c.pendingTask?.status}
-            onSendNow={c.handleSendQueuedTaskNow}
-            sendNowDisabled={c.isAgentAccessRevoked}
-            onEdit={c.handleEditQueuedTask}
-            onRemove={c.handleRemoveQueuedTask}
-            onClear={c.handleClearQueuedTasks}
-          />
           {beforeInput}
           <ChatInput
             onSend={handleSend}
@@ -272,7 +274,7 @@ export function ChatSurface({
             agentAccessRevoked={c.isAgentAccessRevoked}
             agentRuntimeRequired={!c.isAgentRuntimeBound}
             agentName={c.activeAgent?.name}
-            placeholder={placeholder}
+            placeholderOverride={placeholder}
             projects={c.projects}
             projectId={c.activeProjectId}
             projectContextUnsupported={c.projectContextUnsupported}

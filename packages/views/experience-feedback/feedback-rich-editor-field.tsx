@@ -65,7 +65,7 @@ export function FeedbackRichEditorField({
       {/* A column too, so the editing surface grows to the box: as a plain
           block it stayed one line tall and a click in the empty space below
           that line did not focus it. */}
-      <div data-testid="feedback-editor-surface" className="flex min-h-0 min-w-0 flex-1 flex-col px-3 py-2.5">
+      <div data-testid="feedback-editor-surface" className="flex min-h-0 min-w-0 flex-1 flex-col px-3 py-2">
         <ContentEditor
           defaultValue={value}
           placeholder={placeholder}

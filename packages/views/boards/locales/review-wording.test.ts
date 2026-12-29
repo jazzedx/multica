@@ -25,11 +25,15 @@ describe("zh-Hans review wording", () => {
     expect(zhHansBoards.task.summary.confirm).toBe(statusName);
   });
 
-  it("does not call the review step 验收 anywhere in the UI", () => {
+  it("uses 审核 for the review step and reserves 验收 for acceptance criteria", () => {
+    const acceptanceCriteriaCopy = new Set([
+      "requirements.coverage.acceptance",
+      "requirements.coverage.no_criteria",
+    ]);
     const offenders = [
       ...leaves(zhHansBoards, "boards"),
       ...leaves(RESOURCES["zh-Hans"]),
-    ].filter(([, value]) => value.includes("验收"));
+    ].filter(([key, value]) => value.includes("验收") && !acceptanceCriteriaCopy.has(key));
     expect(offenders).toEqual([]);
   });
 });

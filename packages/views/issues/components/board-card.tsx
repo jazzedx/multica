@@ -29,10 +29,12 @@ import { IssueAgentActivityIndicator } from "./issue-agent-activity-indicator";
 import { CustomStatusChip, useIsCustomStatus } from "./custom-status-chip";
 import { IssueBlockedMarker } from "./issue-blockers";
 import { IssueDuplicateOfMarker } from "./issue-duplicates";
+import { IssuePullRequestChips, useIssuePullRequestSummaries } from "./pull-request-chips";
 import { IssueParkedMarker } from "./issue-standby-banner";
 import { useIssueSurfaceActionsOptional } from "../surface/actions-context";
 import {
   PEEK_TARGET_ATTR,
+  isIssueRowLink,
   useIsIssuePeeked,
   useIssuePeekActions,
   useIssuePeekLinkProps,
@@ -76,7 +78,7 @@ export function formatShortUpdated(
 // most one chip line (project pill + labels). The identifier sits above the
 // title as its own micro row so it stays copyable and never truncates;
 // everything else the card used to carry (description preview, priority,
-// dates, child progress, PRs, custom properties) lives in the issue detail /
+// dates, custom properties) lives in the issue detail /
 // peek.
 export const BoardCardContent = memo(function BoardCardContent({
   issue,
@@ -87,7 +89,7 @@ export const BoardCardContent = memo(function BoardCardContent({
   issue: Issue;
   editable?: boolean;
   childProgress?: ChildProgress;
-  project?: Project;
+  project?: Project | null;
 }) {
   const { t } = useT("issues");
   const { t: tCommon } = useT("common");
@@ -132,7 +134,7 @@ export const BoardCardContent = memo(function BoardCardContent({
   const showAssigneeSection =
     storeProperties.assignee && cardGrouping !== "assignee" && hasAssignee;
   const showProject =
-    storeProperties.project && cardGrouping !== "project" && !!project;
+    storeProperties.project && cardGrouping !== "project" && project !== undefined;
   const showChildProgress = storeProperties.childProgress && !!childProgress;
   const shortUpdated = formatShortUpdated(
     issue.updated_at,
@@ -152,6 +154,7 @@ export const BoardCardContent = memo(function BoardCardContent({
       })
     : null;
   const showLabels = storeProperties.labels && labels.length > 0;
+  const pullRequests = useIssuePullRequestSummaries(issue.id, storeProperties.pullRequests);
   // Keeps the label row from rendering an empty flex container when the status
   // chip is the only thing in it and it decides to render nothing.
   const showCustomStatus = useIsCustomStatus(issue.status);
@@ -188,7 +191,7 @@ export const BoardCardContent = memo(function BoardCardContent({
 
   const assigneeNode = showAssigneeSection ? (
     canEdit ? (
-      <CardControl className={assigneeContainerClass}>
+      <CardControl className={"relative z-10 " + assigneeContainerClass}>
         <AssigneePicker
           assigneeType={issue.assignee_type}
           assigneeId={issue.assignee_id}
@@ -197,7 +200,7 @@ export const BoardCardContent = memo(function BoardCardContent({
         />
       </CardControl>
     ) : (
-      <span className={assigneeContainerClass}>{assigneeInner}</span>
+      <span className={"relative z-10 " + assigneeContainerClass}>{assigneeInner}</span>
     )
   ) : null;
 
@@ -216,10 +219,10 @@ export const BoardCardContent = memo(function BoardCardContent({
         >
           {issue.identifier}
         </p>
-        <IssueBlockedMarker issue={issue} />
-        <IssueParkedMarker issue={issue} />
-        <IssueDuplicateOfMarker issue={issue} insideLink />
-        <IssueAgentActivityIndicator issueId={issue.id} className="ml-auto" />
+        <IssueBlockedMarker className="relative z-10" issue={issue} />
+        <IssueParkedMarker className="relative z-10" issue={issue} />
+        <IssueDuplicateOfMarker issue={issue} className="relative z-10" />
+        <IssueAgentActivityIndicator issueId={issue.id} className="relative z-10 ml-auto" />
       </div>
 
       {/* Row 2: Title — the card's primary layer */}
@@ -233,13 +236,14 @@ export const BoardCardContent = memo(function BoardCardContent({
       {/* Row 3: at most one chip line — project pill + at most two labels + N.
           The status chip renders only for a CUSTOM status — the column header
           already names the category. (MUL-6243) */}
-      {(showCustomStatus || showProject || showLabels) && (
+      {(showCustomStatus || showProject || showLabels || pullRequests.length > 0) && (
         <div
           data-slot="board-card-labels"
           className="mt-1.5 flex min-w-0 items-center gap-1.5"
         >
           <CustomStatusChip status={issue.status} />
-          {showProject && (
+          {showProject && !project && <span aria-hidden className="h-[1lh] w-20 rounded-full bg-muted py-0.5 box-content text-micro" />}
+          {showProject && project && (
             <DeferredTooltip
               openOnFocus
               content={projectTooltip}
@@ -247,10 +251,10 @@ export const BoardCardContent = memo(function BoardCardContent({
                 <span
                   data-slot="board-card-project"
                   tabIndex={0}
-                  aria-label={projectTooltip ?? project!.title}
-                  className="inline-flex min-w-0 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground max-w-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  aria-label={projectTooltip ?? project.title}
+                  className="relative z-10 inline-flex min-w-0 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground max-w-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
-                  {project!.icon ? (
+                  {project.icon ? (
                     <ProjectIcon project={project} size="sm" />
                   ) : (
                     <FolderKanban
@@ -258,10 +262,13 @@ export const BoardCardContent = memo(function BoardCardContent({
                       aria-hidden="true"
                     />
                   )}
-                  <span className="truncate">{project!.title}</span>
+                  <span className="truncate">{project.title}</span>
                 </span>
               }
             />
+          )}
+          {pullRequests.length > 0 && (
+            <IssuePullRequestChips pullRequests={pullRequests} max={1} className="relative z-10" />
           )}
           {showLabels && labels.slice(0, 2).map((label) => (
             <LabelChip
@@ -297,7 +304,7 @@ export const BoardCardContent = memo(function BoardCardContent({
                   data-slot="board-card-child-progress"
                   tabIndex={0}
                   aria-label={childProgressTooltip ?? undefined}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   <ProgressRing done={childProgress!.done} total={childProgress!.total} size={14} />
                   <span className="text-micro text-muted-foreground tabular-nums font-medium">
@@ -317,7 +324,7 @@ export const BoardCardContent = memo(function BoardCardContent({
                   dateTime={issue.updated_at}
                   tabIndex={0}
                   aria-label={fullUpdated ?? undefined}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm text-caption text-muted-foreground tabular-nums focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="relative z-10 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm text-caption text-muted-foreground tabular-nums focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   <Clock className="size-3 text-faint-foreground" aria-hidden="true" />
                   <span>{shortUpdated}</span>
@@ -345,7 +352,8 @@ export const DraggableBoardCard = memo(function DraggableBoardCard({
 }: {
   issue: Issue;
   childProgress?: ChildProgress;
-  project?: Project;
+  /** null while resolving an assigned project; undefined when no chip applies. */
+  project?: Project | null;
   disableSorting?: boolean;
 }) {
   const p = useWorkspacePaths();
@@ -383,7 +391,7 @@ export const DraggableBoardCard = memo(function DraggableBoardCard({
         data-cursor={cursor ? "" : undefined}
         {...attributes}
         {...listeners}
-        className={`group/card transition-opacity duration-150 ease-ui-out motion-reduce:transition-none ${isDragging ? "opacity-30" : ""}`}
+        className={`group/card relative isolate transition-opacity duration-150 ease-ui-out motion-reduce:transition-none ${isDragging ? "opacity-30" : ""}`}
         onKeyDown={
           peek
             ? (e) => {
@@ -391,26 +399,27 @@ export const DraggableBoardCard = memo(function DraggableBoardCard({
                 // never a picker button inside it). The board registers no
                 // keyboard drag sensor, so Space is free here.
                 if (e.key !== " " || e.repeat) return;
-                if (e.target !== e.currentTarget && (e.target as HTMLElement).tagName !== "A") return;
+                if (e.target !== e.currentTarget && !isIssueRowLink(e.target)) return;
                 e.preventDefault();
                 peek.toggle(issue.id);
               }
             : undefined
         }
       >
+        {/* Stretch the issue link behind independent controls, as in list rows. */}
         <AppLink
           href={p.issueDetail(issueRouteRef(issue))}
           newTabTitle={issue.identifier}
-          className={`group block transition-colors ${isDragging ? "pointer-events-none" : ""}`}
+          aria-label={`${issue.identifier} ${issue.title}`}
+          className={`absolute inset-0 rounded-board-card ${isDragging ? "pointer-events-none" : ""}`}
           {...peekLinkProps}
-        >
-          <BoardCardContent
-            issue={issue}
-            editable
-            childProgress={childProgress}
-            project={project}
-          />
-        </AppLink>
+        />
+        <BoardCardContent
+          issue={issue}
+          editable
+          childProgress={childProgress}
+          project={project}
+        />
       </div>
     </IssueActionsContextMenu>
   );

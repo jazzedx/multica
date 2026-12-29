@@ -385,7 +385,7 @@ function FeatureMapBody({ onNavigate }: { onNavigate: () => void }) {
   }, [loading, error, searching, total, emptyCategory, t]);
 
   // Measure the open flyout against the content area; flip it up when its
-  // bottom would cross the area's lower edge ("Settings" has five sections).
+  // bottom would cross the area's lower edge.
   useLayoutEffect(() => {
     if (!openSpace) return;
     const flyoutEl = navRef.current?.querySelector<HTMLElement>(`#nav-flyout-${openSpace}`);
@@ -531,14 +531,14 @@ function FeatureMapBody({ onNavigate }: { onNavigate: () => void }) {
             placeholder={t(($) => $.dialog.filter_placeholder)}
             aria-label={t(($) => $.dialog.filter_label)}
             aria-controls="feature-map-list"
-            className="h-8 pr-8 pl-8 text-body focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="h-8 pr-8 pl-8 text-body focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring"
           />
           {query !== "" && (
             <button
               type="button"
               onClick={() => clearQuery(true)}
               aria-label={t(($) => $.dialog.clear_search)}
-              className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors duration-150 ease-ui-out hover:bg-surface-hover hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
+              className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors duration-150 ease-ui-out hover:bg-surface-hover hover:text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
@@ -547,7 +547,7 @@ function FeatureMapBody({ onNavigate }: { onNavigate: () => void }) {
       </div>
       <div className="flex min-h-0 flex-1 flex-col bg-page-canvas">
         <FeatureMapTabs scope={scope} resolveLabel={resolveLabel} onSelect={handleSelectTab} />
-        <div ref={contentRef} data-testid="feature-map-content" className="flex min-h-0 flex-1 gap-2.5 p-3 pb-0">
+        <div ref={contentRef} data-testid="feature-map-content" className="flex min-h-0 flex-1 gap-2 p-3 pb-0">
           <FeatureMapNav
             scope={scope}
             resolveLabel={resolveLabel}
@@ -592,7 +592,7 @@ function FeatureMapBody({ onNavigate }: { onNavigate: () => void }) {
                     aria-labelledby={`feature-map-space-${space.id}`}
                     className="not-first:mt-6"
                   >
-                    <div className="px-3 pt-2.5 pb-1">
+                    <div className="px-3 pt-2 pb-1">
                       <h3
                         id={`feature-map-space-${space.id}`}
                         className="text-body font-medium text-foreground"

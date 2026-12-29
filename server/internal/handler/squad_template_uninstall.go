@@ -209,30 +209,37 @@ func (h *Handler) planSquadTemplateRemoval(ctx context.Context, wsUUID pgtype.UU
 
 	// Unfinished issues per assignee, for the squad and every agent at once.
 	var assignees []pgtype.UUID
-	if squad.ID.Valid {
-		assignees = append(assignees, squad.ID)
-	}
 	for _, a := range tpl.Agents {
 		if existing, ok := activeAgents[a.Name]; ok {
 			assignees = append(assignees, existing.ID)
 		}
 	}
 	openIssues := map[string]int{}
-	if len(assignees) > 0 {
+	if squad.ID.Valid || len(assignees) > 0 {
 		terminal, err := h.terminalIssueStatusKeys(ctx, wsUUID)
 		if err != nil {
 			return plan, err
 		}
-		issues, err := h.Queries.ListOpenIssues(ctx, db.ListOpenIssuesParams{
-			WorkspaceID:        wsUUID,
-			TerminalStatusKeys: terminal,
-			AssigneeIds:        assignees,
-		})
+		rows, err := h.DB.Query(ctx, `SELECT assignee_id, count(*)
+            FROM issue
+            WHERE workspace_id = $1 AND NOT (status = ANY($2::text[]))
+              AND ((assignee_type = 'squad' AND assignee_id = $3)
+                OR (assignee_type = 'agent' AND assignee_id = ANY($4::uuid[])))
+            GROUP BY assignee_id`, wsUUID, terminal, squad.ID, assignees)
 		if err != nil {
 			return plan, err
 		}
-		for _, issue := range issues {
-			openIssues[uuidToString(issue.AssigneeID)]++
+		defer rows.Close()
+		for rows.Next() {
+			var id pgtype.UUID
+			var count int
+			if err := rows.Scan(&id, &count); err != nil {
+				return plan, err
+			}
+			openIssues[uuidToString(id)] = count
+		}
+		if err := rows.Err(); err != nil {
+			return plan, err
 		}
 	}
 

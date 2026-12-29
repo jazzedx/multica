@@ -9,7 +9,7 @@ import { FEATURE_ENTRIES, featureHref } from "./registry";
 // checks compare it with what the app actually offers, so a settings tab or a
 // workspace page that an upstream merge adds cannot slip past it.
 
-const SETTINGS_PAGE = join(import.meta.dirname, "../settings/components/settings-page.tsx");
+const SETTINGS_PAGE = join(import.meta.dirname, "../settings/components/use-settings-tabs.ts");
 const DASHBOARD_ROUTES = join(import.meta.dirname, "../../../apps/web/app/[workspaceSlug]/(dashboard)");
 
 /**
@@ -36,7 +36,11 @@ const UNLISTED_DASHBOARD_ROUTES: Record<string, string> = {
  */
 function settingsPageTabs(): string[] {
   const source = readFileSync(SETTINGS_PAGE, "utf8");
-  return [...source.matchAll(/\bentry\(\s*"([a-z0-9-]+)"/g)].map((match) => match[1]!);
+  // The device entries are prepared before the groups but rendered last.
+  const groupStart = source.indexOf("const scopeGroups:");
+  const entries = (text: string) =>
+    [...text.matchAll(/\bentry\(\s*"([a-z0-9-]+)"/g)].map((match) => match[1]!);
+  return [...entries(source.slice(groupStart)), ...entries(source.slice(0, groupStart))];
 }
 
 function dashboardRouteDirs(): string[] {

@@ -406,7 +406,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
                       lays the row's tint over its own background. */}
                   <td
                     className={cn(
-                      "sticky left-0 z-1 bg-surface px-2 py-2.5",
+                      "sticky left-0 z-1 bg-surface px-2 py-2",
                       row === selected && "bg-linear-to-r from-brand/10 to-brand/10",
                       open && "bg-linear-to-r from-surface-hover/40 to-surface-hover/40",
                     )}
@@ -438,12 +438,12 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
                       </button>
                     </div>
                   </td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">{row.issues_created}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">{row.issues_completed ?? "—"}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">{row.issues_done}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">{row.priorityScore || "—"}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">{row.priorityScoreCompleted || "—"}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">
+                  <td className="px-2 py-2 text-right tabular-nums">{row.issues_created}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">{row.issues_completed ?? "—"}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">{row.issues_done}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">{row.priorityScore || "—"}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">{row.priorityScoreCompleted || "—"}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">
                     <span className="inline-flex items-center gap-2">
                       <span className="hidden w-16 sm:block">
                         <Meter value={row.completion ?? 0} max={100} color="var(--chart-2)" />
@@ -451,8 +451,8 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
                       {row.completion === null ? "—" : `${row.completion}%`}
                     </span>
                   </td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">{row.comments}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">
+                  <td className="px-2 py-2 text-right tabular-nums">{row.comments}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">
                     {row.runs}
                     {row.runs > 0 ? (
                       <span className="ml-1 text-caption text-muted-foreground">
@@ -460,18 +460,18 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
                       </span>
                     ) : null}
                   </td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">{formatTokenCount(row.tokens)}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">{formatTokenCount(row.tokens)}</td>
                   <td
-                    className="px-2 py-2.5 text-right tabular-nums"
+                    className="px-2 py-2 text-right tabular-nums"
                     title={t(($) => $[costCoverageKey(row.costCoverage)])}
                   >
                     {referenceCost(row)}
                   </td>
                   {codeVisible ? (
                     <>
-                      <td className="px-2 py-2.5 text-right tabular-nums">{(row.commits ?? 0) || "—"}</td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">{(row.code_merges ?? 0) || "—"}</td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">
+                      <td className="px-2 py-2 text-right tabular-nums">{(row.commits ?? 0) || "—"}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{(row.code_merges ?? 0) || "—"}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">
                         {row.codeLines > 0 ? (
                           <span>
                             <span className="text-brand">+{row.code_additions ?? 0}</span>{" "}
@@ -479,7 +479,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
                           </span>
                         ) : "—"}
                       </td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">{row.codeRepos || "—"}</td>
+                      <td className="px-2 py-2 text-right tabular-nums">{row.codeRepos || "—"}</td>
                     </>
                   ) : null}
                 </tr>

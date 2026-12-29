@@ -188,7 +188,7 @@ function MissionTaskCard({
         </div>
       )}
 
-      <div className="mt-3 border-t pt-2.5">
+      <div className="mt-3 border-t pt-2">
         {canFilter && agent ? (
           <button
             type="button"

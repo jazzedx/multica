@@ -86,7 +86,7 @@ WORKDIR /app
 # Floor pins the fix so the build fails instead of silently shipping the CVEs.
 # Remove once the pinned node image includes libssl3 >= 3.5.8-r0.
 ARG ALPINE_MIRROR
-RUN sed -i "s#https\?://dl-cdn.alpinelinux.org#${ALPINE_MIRROR}#g" /etc/apk/repositories
+RUN --mount=type=bind,source=docker/alpine-mirror.sh,target=/tmp/alpine-mirror.sh sh /tmp/alpine-mirror.sh
 # git powers the pipeline console's read/write access to the pipeline/state branch.
 RUN apk add --no-cache "libcrypto3>=3.5.8-r0" "libssl3>=3.5.8-r0" git
 

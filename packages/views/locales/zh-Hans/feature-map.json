@@ -199,9 +199,9 @@
       "purpose": "修改登录密码。",
       "keywords": "修改密码, 密码"
     },
-    "settings_tokens": {
-      "purpose": "为脚本和命令行工具创建 API Token。",
-      "keywords": "API Token, 令牌, 命令行"
+    "settings_access": {
+      "purpose": "管理 API Token，并通过 MCP 让外部 AI 客户端连接到 Multica。",
+      "keywords": "开发者接入, API Token, 令牌, 命令行, Multica MCP, MCP 客户端, AI 客户端, 外部客户端"
     },
     "settings_workspace": {
       "purpose": "修改工作区名称和对所有人生效的选项。",
@@ -217,15 +217,11 @@
     },
     "settings_workflows": {
       "purpose": "定义任务要经过的步骤，并在项目里复用。",
-      "keywords": "工作流, 任务状态, 状态"
+      "keywords": "工作流与状态, 工作流, 任务状态, 状态"
     },
-    "settings_labels": {
-      "purpose": "创建和编辑任务上的标签。",
-      "keywords": "标签"
-    },
-    "settings_properties": {
-      "purpose": "给任务添加自定义字段。",
-      "keywords": "属性, 自定义字段"
+    "settings_taxonomy": {
+      "purpose": "管理任务和 skill 的标签，为任务添加自定义字段。",
+      "keywords": "标签与属性, 标签, 属性, 自定义字段"
     },
     "settings_quick_actions": {
       "purpose": "预设智能体和提示词，在任务侧栏一键让智能体开始处理。",
@@ -257,11 +253,7 @@
     },
     "settings_mcp": {
       "purpose": "添加 MCP 服务器，让智能体可以使用它们提供的工具。",
-      "keywords": "MCP 服务器, MCP, 工具, 智能体工具"
-    },
-    "settings_multica_mcp": {
-      "purpose": "让外部 AI 客户端通过 MCP 连接到 Multica。",
-      "keywords": "Multica MCP, MCP 客户端, AI 客户端, 外部客户端"
+      "keywords": "共享 MCP 工具, MCP 服务器, MCP, 工具, 智能体工具"
     },
     "settings_plugins": {
       "purpose": "为工作区安装和管理插件。",

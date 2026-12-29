@@ -94,7 +94,7 @@ export function BoardSkeletonCard({
 
 function SkeletonServerCard() {
   return (
-    <div className="rounded-xl border bg-card p-3.5">
+    <div className="rounded-xl border bg-card p-4">
       <div className="flex items-center gap-2">
         <Skeleton className="size-8 rounded-lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">

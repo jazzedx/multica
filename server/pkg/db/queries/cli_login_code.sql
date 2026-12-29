@@ -4,11 +4,12 @@
 -- name: CreateCLILoginCode :execrows
 -- Inserts nothing (0 rows) when a login through this challenge already
 -- succeeded within the retention period: that sign-in link is used up.
-INSERT INTO cli_login_code (code_hash, user_id, code_challenge, expires_at)
+INSERT INTO cli_login_code (code_hash, user_id, code_challenge, password_session_version, expires_at)
 SELECT
     sqlc.arg(code_hash),
     sqlc.arg(user_id),
     sqlc.arg(code_challenge),
+    sqlc.narg(password_session_version)::uuid,
     now() + make_interval(secs => sqlc.arg(ttl_seconds)::double precision)
 WHERE NOT EXISTS (
     SELECT 1 FROM cli_login_code
@@ -33,7 +34,7 @@ WITH consumed AS (
       AND c.code_challenge = sqlc.arg(code_challenge)
       AND c.consumed_at IS NULL
       AND c.expires_at > now()
-    RETURNING c.user_id
+    RETURNING c.user_id, c.password_session_version
 ), unredeemed AS (
     DELETE FROM cli_login_code AS u
     WHERE u.code_challenge = sqlc.arg(code_challenge)
@@ -41,7 +42,7 @@ WITH consumed AS (
       AND u.consumed_at IS NULL
       AND EXISTS (SELECT 1 FROM consumed)
 )
-SELECT consumed.user_id FROM consumed;
+SELECT consumed.user_id, consumed.password_session_version FROM consumed;
 
 -- name: DeleteExpiredCLILoginCodes :exec
 -- Removes expired codes, and used-link markers once their retention passes.

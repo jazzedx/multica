@@ -13,7 +13,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { selectRecentIssues, useRecentIssuesStore } from "@multica/core/issues/stores";
 import { WORKSPACE_PAGES, type WorkspacePageKey } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
-import { partitionAggregatedSearchResults } from "@multica/core/search/cancelled-rank";
+import { isIssueDirectHit, partitionAggregatedSearchResults } from "@multica/core/search/cancelled-rank";
 import type { SearchDocResult, SearchIssueResult, SearchProjectResult } from "@multica/core/types";
 import type { IconComponent } from "@multica/ui/icons";
 import { useComposioAvailable } from "../common/use-composio-available";
@@ -30,7 +30,8 @@ import type { IssueTarget, PaletteCommand, PaletteCommandGroup } from "./types";
 import type { AgentEntry } from "./use-actor-directory";
 import { useObjectSearch, type ObjectHits, type PaletteDoc, type Scored } from "./use-object-search";
 import { useRecentItems, type RecentItem } from "./use-recent-items";
-import { useServerSearch, type SearchResults } from "./use-server-search";
+import { useServerSearch, type ServerSearch } from "./use-server-search";
+import { useSettingsSearch, type PaletteSettingHit } from "./use-settings-search";
 import { useDocSearch } from "./use-doc-search";
 import { isDesktopShell } from "../platform/local-directory";
 
@@ -107,8 +108,9 @@ export interface RootModel {
   pages: Scored<NavPage>[];
   /** Registry destinations the Pages group does not list (Boards rows, Settings tabs, ...). */
   goto: Scored<GotoEntry>[];
+  settings: Scored<PaletteSettingHit>[];
   objects: ObjectHits;
-  server: { results: SearchResults; isLoading: boolean; stale: boolean };
+  server: ServerSearch;
   partitioned: ReturnType<typeof partitionAggregatedSearchResults>;
   liveIssueScore: number;
   liveProjectScore: number;
@@ -127,7 +129,7 @@ export interface RootModel {
 const SERVER_ONLY_SCORE = 10;
 
 export function issueScore(issue: SearchIssueResult, q: string): number {
-  if (issue.identifier.toLowerCase() === q) return 100;
+  if (isIssueDirectHit(issue, q)) return 100;
   return Math.max(scoreText(issue.title, q), SERVER_ONLY_SCORE);
 }
 
@@ -231,6 +233,7 @@ export function useRootModel(
   const guest = useIsGuest(wsId);
   const docSearch = useDocSearch(searching, scope === "all" && !guest);
   const objects = useObjectSearch(scope === "issues" || scope === "commands" ? "" : q, active);
+  const settings = useSettingsSearch(scope === "all" ? q : "", active);
   const recent = useRecentItems(active && !rawQuery.trim());
   const recentIssues = useRecentIssuesStore(selectRecentIssues(wsId));
   const recentVisits = useRecentVisitsStore(selectRecentVisits(wsId));
@@ -315,7 +318,12 @@ export function useRootModel(
       commands = rank(globalCommands);
       pages = navPages
         .map((page) => {
-          const base = scoreRow(page.label, page.keywords, q);
+          const match = scoreRow(page.label, page.keywords, q);
+          // Short repository aliases also match Git settings. A specific
+          // settings title is more useful than an activity-page keyword.
+          const base = page.key === "repositories" && match === 25 && settings.length > 0
+            ? 18
+            : match;
           return { item: page, score: withTierFrecency(base, frecencyOf(`page:${page.key}`)) };
         })
         .filter((entry) => entry.score > 0)
@@ -428,6 +436,7 @@ export function useRootModel(
       results.projects.length > 0 ||
       pages.length > 0 ||
       goto.length > 0 ||
+      settings.length > 0 ||
       commands.length > 0 ||
       contextGroups.length > 0;
 
@@ -455,6 +464,7 @@ export function useRootModel(
       commands,
       pages,
       goto,
+      settings,
       objects: visibleObjects,
       server,
       partitioned,
@@ -491,6 +501,7 @@ export function useRootModel(
     scope,
     searching,
     server,
+    settings,
     singleGroup,
     singleTarget,
     text,

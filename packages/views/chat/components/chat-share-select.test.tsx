@@ -73,6 +73,15 @@ it("selects every loaded message with one click and clears the selection again",
   for (let n = 1; n <= 5; n++) expect(messageCheckbox(n)).not.toBeChecked();
 });
 
+it("keeps unconfirmed sends out of the share selection", () => {
+  const list = messages(3);
+  list[2]!.id = "optimistic:1:123";
+  openShare(list);
+  fireEvent.click(selectAll());
+  expect(screen.getByText("Selected 2 / 100")).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: /Message 3$/ })).toBeNull();
+});
+
 it("shows a partial selection as indeterminate on the select-all checkbox", () => {
   openShare(messages(4));
   fireEvent.click(messageCheckbox(2));

@@ -165,7 +165,8 @@ export const BoardColumn = memo(function BoardColumn({
   footer?: ReactNode;
   /** When set, the per-column "+" pre-fills the project on the create form. */
   projectId?: string;
-  onCreateIssue?: (defaults: IssueCreateDefaults) => void;
+  /** null while the viewer's role resolves; undefined when creation is not offered. */
+  onCreateIssue?: ((defaults: IssueCreateDefaults) => void) | null;
   sortLabel?: string | null;
 }) {
   const status = group.status;
@@ -242,7 +243,7 @@ export const BoardColumn = memo(function BoardColumn({
         childProgress={childProgressMap?.get(issue.id)}
         project={
           issue.project_id && issue.project_id !== projectId
-            ? projectMap?.get(issue.project_id)
+            ? (projectMap ? projectMap.get(issue.project_id) : null)
             : undefined
         }
         disableSorting={!!sortLabel}
@@ -303,7 +304,8 @@ export const BoardColumn = memo(function BoardColumn({
               header per column and almost none of these menus/tooltips are
               ever opened — eagerly mounting them dominated surface mount
               cost (DeferredPopup / DeferredTooltip). */}
-          {status && (
+          {/* "+" sits to its right, so wait until that slot is settled. */}
+          {status && onCreateIssue !== null && (
             <DeferredPopup
               ariaHasPopup="menu"
               tooltip={tCommon(($) => $.more_actions)}
@@ -500,7 +502,7 @@ export const BoardColumn = memo(function BoardColumn({
                 <div data-slot="board-column-loading" aria-busy="true" className="pointer-events-none">
                   {Array.from({ length: Math.min(totalCount ?? 1, 3) }).map((_, index) => (
                     <div key={index} className={index === 0 ? undefined : "pt-[var(--board-card-gap,var(--space-xs,0.5rem))]"}>
-                      <div className="rounded-lg border-[0.5px] border-surface-border bg-surface px-2.5 py-3">
+                      <div className="rounded-lg border-[0.5px] border-surface-border bg-surface p-3">
                         <div className="flex h-4 items-center">
                           <Skeleton className="h-3 w-14" />
                         </div>

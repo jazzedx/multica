@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: "jsdom",
+    pool: "vmThreads",
+    vmMemoryLimit: "512MB",
     globals: true,
     // The full DOM suite runs many browser-like tests in parallel. On a busy
     // developer machine the same work can exceed five seconds, just as it can

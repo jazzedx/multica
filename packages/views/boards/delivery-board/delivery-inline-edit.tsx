@@ -78,7 +78,7 @@ export function DeliveryInlineEdit({
   };
 
   return (
-    <div className="flex flex-wrap items-end gap-2 border-t border-border bg-surface-hover/40 px-3 py-2.5">
+    <div className="flex flex-wrap items-end gap-2 border-t border-border bg-surface-hover/40 px-3 py-2">
       <label className="flex flex-col gap-1">
         <span className="text-caption text-muted-foreground">
           {t(($) => $.delivery.columns.category)}

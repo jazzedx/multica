@@ -75,6 +75,9 @@ describe("SpacePanel", () => {
   it("renders the current space's panel", () => {
     renderPanel();
     expect(panel()).toHaveAttribute("data-state", "expanded");
+    expect(panel()).toHaveAttribute("data-mc", "sidebar");
+    expect(panel()).toHaveClass("bg-sidebar");
+    expect(panel()?.firstElementChild).not.toHaveClass("bg-sidebar");
     expect(screen.getByTestId("work-panel")).toBeInTheDocument();
   });
 

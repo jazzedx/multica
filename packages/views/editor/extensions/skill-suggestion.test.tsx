@@ -3,7 +3,7 @@ import { createRef, type ReactNode } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/core";
 import { EditorContent } from "@tiptap/react";
-import { createShortcutChord, useShortcutStore } from "@multica/core/shortcuts";
+import { createShortcutChord, getShortcutPlatform, useShortcutStore } from "@multica/core/shortcuts";
 import { createEditorExtensions } from "./index";
 import StarterKit from "@tiptap/starter-kit";
 import { QueryClient } from "@tanstack/react-query";
@@ -50,10 +50,11 @@ function I18nWrapper({ children }: { children: ReactNode }) {
 }
 
 describe("buildSkillPickerItems", () => {
+  // As the agent list names an agent's skills: no description.
   const targetSkills = [
-    { id: "s1", name: "pr-review", description: "Code review workflow", enabled: true },
-    { id: "s2", name: "disabled-skill", description: "Hidden because disabled", enabled: false },
-    { id: "s3", name: "restricted-skill", description: "Hidden because restricted", enabled: true, restricted: true },
+    { id: "s1", name: "pr-review", enabled: true },
+    { id: "s2", name: "disabled-skill", enabled: false },
+    { id: "s3", name: "restricted-skill", enabled: true, restricted: true },
   ];
 
   const workspaceSkills = [
@@ -68,6 +69,24 @@ describe("buildSkillPickerItems", () => {
       "agent:s1",
       "workspace:s4",
       "workspace:s5",
+    ]);
+  });
+
+  it("describes an agent's skill from the workspace skills, and matches on that description", () => {
+    const [agentSkill] = buildSkillPickerItems(targetSkills, workspaceSkills, "");
+    expect(agentSkill).toMatchObject({
+      id: "s1",
+      group: "agent",
+      description: "Code review workflow",
+    });
+    expect(
+      buildSkillPickerItems(targetSkills, workspaceSkills, "workflow").map((i) => `${i.group}:${i.id}`),
+    ).toEqual(["agent:s1"]);
+  });
+
+  it("offers an agent's skill by name alone until the workspace skills have loaded", () => {
+    expect(buildSkillPickerItems(targetSkills, [], "")).toEqual([
+      { id: "s1", label: "pr-review", description: "", group: "agent" },
     ]);
   });
 
@@ -95,6 +114,7 @@ describe("SkillPickerList modes", () => {
       </I18nWrapper>,
     );
     expect(screen.getByText(enEditor.skill_picker.group_workspace)).toBeInTheDocument();
+    expect(screen.getByRole("button").querySelector(".icon-book-open-text")).toBeInTheDocument();
   });
 
   it("labels unbound workspace skills as reference only in reference mode", () => {
@@ -427,6 +447,74 @@ describe("skill suggestion guards", () => {
       } else {
         useShortcutStore.getState().resetShortcut("send");
       }
+      unmount();
+      editor.destroy();
+      queryClient.clear();
+      setCurrentWorkspace(null, null);
+    }
+  });
+
+  it("accepts the highlighted skill on Mod+Enter, and sends the typed text once Escape closes the picker", async () => {
+    setCurrentWorkspace("ws-mod-enter-slug", "ws-skill-mod-enter-test");
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(workspaceKeys.skills("ws-skill-mod-enter-test"), [
+      {
+        id: "skill-3",
+        workspace_id: "ws-skill-mod-enter-test",
+        name: "release-notes",
+        description: "Draft release notes",
+        visibility: "workspace",
+        created_by: "u-1",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    const modEnter = {
+      key: "Enter",
+      ...(getShortcutPlatform() === "macos" ? { metaKey: true } : { ctrlKey: true }),
+    };
+
+    const sent: string[] = [];
+    const editor = new Editor({
+      extensions: createEditorExtensions({
+        queryClient,
+        onSubmitRef: { current: () => sent.push(editor.getText()) },
+        onUploadFileRef: { current: undefined },
+      }),
+      content: "<p></p>",
+    });
+    const { unmount } = render(
+      <I18nWrapper>
+        <EditorContent editor={editor} />
+      </I18nWrapper>,
+    );
+    const typeTrigger = () =>
+      act(async () => {
+        editor.commands.setContent("<p></p>");
+        editor.commands.focus("end");
+        editor.view.dispatch(armSuggestionTrigger(editor.state.tr.insertText("use $rel", 1), 5));
+      });
+    const press = (init: KeyboardEventInit) =>
+      act(async () => {
+        fireEvent.keyDown(editor.view.dom, init);
+      });
+
+    try {
+      await typeTrigger();
+      await screen.findByRole("button", { name: /release-notes/ });
+      await press(modEnter);
+      expect(sent).toEqual([]);
+      expect(editor.getJSON().content?.[0]?.content?.map((node) => node.type)).toContain(
+        "slashCommand",
+      );
+
+      await typeTrigger();
+      await screen.findByRole("button", { name: /release-notes/ });
+      await press({ key: "Escape" });
+      expect(screen.queryByRole("button", { name: /release-notes/ })).not.toBeInTheDocument();
+      await press(modEnter);
+      expect(sent).toEqual(["use $rel"]);
+    } finally {
       unmount();
       editor.destroy();
       queryClient.clear();

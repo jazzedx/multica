@@ -93,6 +93,9 @@ type UserResponse struct {
 	// Always serialized (null when unset): clients treat a missing key as
 	// "server cannot track What's new" and suppress the auto-opening card.
 	WhatsNewSeenVersion *string `json:"whats_new_seen_version"`
+	// Always serialized (null while the tour is due): clients treat a missing
+	// key as "server cannot track the layout tour" and never start it.
+	LayoutTourSeenAt *string `json:"layout_tour_seen_at"`
 	// Star prompt bookkeeping. The count is always serialized: clients treat
 	// a missing key as "server cannot track the prompt" and never show it.
 	StarPromptShownCount  int32   `json:"star_prompt_shown_count"`
@@ -131,6 +134,7 @@ func (h *Handler) userToResponse(u db.User) UserResponse {
 		GitName:                 textToPtr(u.GitName),
 		GitEmail:                textToPtr(u.GitEmail),
 		WhatsNewSeenVersion:     textToPtr(u.WhatsNewSeenVersion),
+		LayoutTourSeenAt:        timestampToPtr(u.LayoutTourSeenAt),
 		StarPromptShownCount:    u.StarPromptShownCount,
 		StarPromptLastShownAt:   timestampToPtr(u.StarPromptLastShownAt),
 		StarPromptStarredAt:     timestampToPtr(u.StarPromptStarredAt),
@@ -291,10 +295,10 @@ func isSixDigitCode(code string) bool {
 }
 
 func (h *Handler) issueJWT(user db.User, verifiedBrowserLogin bool) (string, error) {
-	return h.issueSessionJWT(user, verifiedBrowserLogin, "")
+	return h.issueSessionJWT(user, verifiedBrowserLogin, "", auth.SessionClientLogin)
 }
 
-func (h *Handler) issueSessionJWT(user db.User, verifiedBrowserLogin bool, version string) (string, error) {
+func (h *Handler) issueSessionJWT(user db.User, verifiedBrowserLogin bool, version, client string) (string, error) {
 	if user.DeletedAt.Valid {
 		return "", auth.ErrAccountDeleted
 	}
@@ -311,20 +315,36 @@ func (h *Handler) issueSessionJWT(user db.User, verifiedBrowserLogin bool, versi
 		return "", err
 	}
 	claims := jwt.MapClaims{
-		"sub":   uuidToString(user.ID),
-		"email": user.Email,
-		"name":  user.Name,
-		"sid":   sid,
-		"exp":   time.Now().Add(auth.AuthTokenTTL()).Unix(),
-		"iat":   time.Now().Unix(),
+		"sub":                   uuidToString(user.ID),
+		"email":                 user.Email,
+		"name":                  user.Name,
+		"sid":                   sid,
+		"exp":                   time.Now().Add(auth.AuthTokenTTL()).Unix(),
+		"iat":                   time.Now().Unix(),
+		auth.SessionClientClaim: client,
 	}
 	if version != "" {
 		claims[auth.PasswordVersionClaim] = version
 	}
-	if verifiedBrowserLogin {
+	if verifiedBrowserLogin && client == auth.SessionClientLogin {
 		claims[auth.VerifiedLoginClaim] = true
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(auth.JWTSecret())
+}
+
+// issueLoginSessions signs the two sessions a sign-in hands out: the browser
+// cookie (client "login") and the response-body token (client
+// "login_token"). They are separate sessions so that only the cookie a
+// browser received from the sign-in counts as a browser session: the body
+// token goes to Desktop or, through the login page, to a CLI.
+func (h *Handler) issueLoginSessions(user db.User, verifiedBrowserLogin bool) (cookie, body string, err error) {
+	if cookie, err = h.issueJWT(user, verifiedBrowserLogin); err != nil {
+		return "", "", err
+	}
+	if body, err = h.issueSessionJWT(user, false, "", auth.SessionClientLoginToken); err != nil {
+		return "", "", err
+	}
+	return cookie, body, nil
 }
 
 // findOrCreateUser returns the existing user for an email, or creates one if
@@ -607,7 +627,12 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 		obsmetrics.RecordEvent(h.Analytics, h.Metrics, analytics.Signup(uuidToString(user.ID), user.Email, signupSourceFromRequest(r)))
 	}
 
-	tokenString, err := h.issueJWT(user, !sharedCode && h.PoissonAccounts != nil && h.PoissonRequestHTTPS(r))
+	verifiedBrowser := !sharedCode && h.PoissonAccounts != nil && h.PoissonRequestHTTPS(r)
+	if h.requireSecondFactorForLogin(w, r, user, firstFactorEmail, verifiedBrowser) {
+		return
+	}
+
+	cookieToken, tokenString, err := h.issueLoginSessions(user, verifiedBrowser)
 	if err != nil {
 		if errors.Is(err, auth.ErrTemporarilyDisabledUser) {
 			writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
@@ -619,7 +644,7 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Set HttpOnly auth cookie (browser clients) + CSRF cookie.
-	if err := auth.SetRequestAuthCookies(w, r, tokenString); err != nil {
+	if err := auth.SetRequestAuthCookies(w, r, cookieToken); err != nil {
 		slog.Warn("failed to set auth cookies", "error", err)
 	}
 
@@ -976,7 +1001,12 @@ func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	tokenString, err := h.issueJWT(user, gUser.VerifiedEmail && h.PoissonAccounts != nil && h.PoissonRequestHTTPS(r))
+	verifiedBrowser := gUser.VerifiedEmail && h.PoissonAccounts != nil && h.PoissonRequestHTTPS(r)
+	if h.requireSecondFactorForLogin(w, r, user, firstFactorGoogle, verifiedBrowser) {
+		return
+	}
+
+	cookieToken, tokenString, err := h.issueLoginSessions(user, verifiedBrowser)
 	if err != nil {
 		if writeGoogleLoginActionableError(w, err) {
 			return
@@ -986,7 +1016,7 @@ func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := auth.SetRequestAuthCookies(w, r, tokenString); err != nil {
+	if err := auth.SetRequestAuthCookies(w, r, cookieToken); err != nil {
 		slog.Warn("failed to set auth cookies", "error", err)
 	}
 
@@ -1022,17 +1052,11 @@ func (h *Handler) IssueCliToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var version string
-	if auth.PasswordMode() {
-		raw, cookie := sessionTokenFromRequest(r)
-		claims, err := auth.ParseSessionToken(raw)
-		version, _ = claims[auth.PasswordVersionClaim].(string)
-		if !cookie || err != nil || version == "" || claims["sub"] != userID || !auth.ValidateCSRF(r) {
-			writeError(w, 403, "browser session required")
-			return
-		}
+	version, ok := h.cliPasswordVersion(w, r, userID)
+	if !ok {
+		return
 	}
-	tokenString, err := h.issueSessionJWT(user, false, version)
+	tokenString, err := h.issueSessionJWT(user, false, uuidToString(version), auth.SessionClientHandoff)
 	if err != nil {
 		if errors.Is(err, auth.ErrTemporarilyDisabledUser) {
 			writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
@@ -1047,6 +1071,7 @@ func (h *Handler) IssueCliToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
+	h.revokeBrowserLogin(r)
 	auth.ClearAuthCookies(w, r)
 	writeJSON(w, http.StatusOK, map[string]string{"message": "logged out"})
 }

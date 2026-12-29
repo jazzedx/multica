@@ -7,8 +7,8 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { BoardTableScroll } from "../../boards/board-table-scroll";
 
 const HEADER_CELL =
-  "px-3.5 py-2.5 text-left text-caption font-medium text-muted-foreground";
-const BODY_CELL = "px-3.5 py-3 align-middle border-b border-border text-body";
+  "px-4 py-2 text-left text-caption font-medium text-muted-foreground";
+const BODY_CELL = "px-4 py-3 align-middle border-b border-border text-body";
 
 export type CollectionDataTableColumn<T> = {
   key: string;
@@ -141,7 +141,7 @@ function LoadingRows({ colSpan }: { colSpan: number }) {
     <>
       {Array.from({ length: 5 }).map((_, i) => (
         <tr key={i}>
-          <td colSpan={colSpan} className="px-3.5 py-2">
+          <td colSpan={colSpan} className="px-4 py-2">
             <Skeleton className="h-8 w-full rounded-md" />
           </td>
         </tr>

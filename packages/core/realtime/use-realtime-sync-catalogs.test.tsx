@@ -46,7 +46,7 @@ const keys = {
   skills: workspaceKeys.skills(WS),
   squads: workspaceKeys.squads(WS),
   projects: projectKeys.list(WS),
-  progress: projectKeys.progress(WS, "project-1"),
+  progress: deliveryKeys.groupRisks(WS, "2026-01-01", "project-1"),
   deliveryRows: deliveryKeys.list(WS),
   workbench: workbenchKeys.viewer(WS, "u1"),
   workflows: issueWorkflowKeys.all(WS),

@@ -6,6 +6,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
+import { isImeComposing } from "@multica/core/utils";
 import { AppLink } from "@multica/views/navigation";
 import { MESSAGE_RUNE_LIMIT, messageTooLong } from "./chat";
 import { COLLAB_COPY } from "./copy";
@@ -405,7 +406,8 @@ export function ChatPanel({
               value={state.chatText}
               onChange={(event) => dispatch({ type: "set_chat_text", text: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                if (isImeComposing(event)) return;
+                if (event.key !== "Enter" || event.shiftKey) return;
                 event.preventDefault();
                 if (tooLong) return;
                 dispatch({ type: "send_chat" });

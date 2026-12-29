@@ -216,7 +216,7 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
               </div>
             </SettingsRow>
             {(site.status === "online" || site.status === "offline") && (
-              <div className="space-y-1 px-4 py-3.5">
+              <div className="space-y-1 px-4 py-4">
                 <h3 className="text-body font-medium">{t(($) => $.relays.workspace_connections)}</h3>
                 <p className="break-words text-caption leading-5 text-muted-foreground">
                   {t(($) => $.relays.workspace_connections_setup, {

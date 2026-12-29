@@ -130,7 +130,7 @@ export function TaskBoardView({
             {t(($) => $.truncated)}
           </p>
         ) : null}
-        <div className="overflow-hidden rounded-xl border bg-card px-3 py-2.5">
+        <div className="overflow-hidden rounded-xl border bg-card px-3 py-2">
           <TaskBoardToolbar
             workflows={workflows}
             scope={workflowScope}

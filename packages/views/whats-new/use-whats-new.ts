@@ -6,17 +6,18 @@ import { useConfigStore } from "@multica/core/config";
 import { createLogger } from "@multica/core/logger";
 import { markWhatsNewSeen, unreadReleases, visibleReleases } from "@multica/core/whats-new";
 import { WHATS_NEW_RELEASES, type WhatsNewRelease } from "./releases";
-import { withoutWithdrawnHighlights } from "./releases-fork";
+import { withoutUnavailableHighlights } from "./releases-fork";
 
 const logger = createLogger("whats-new");
 
 export function useWhatsNew(releases: readonly WhatsNewRelease[] = WHATS_NEW_RELEASES) {
   const user = useAuthStore((s) => s.user);
   const serverVersion = useConfigStore((s) => s.serverVersion);
+  const passwordAuth = useConfigStore((s) => s.passwordAuth);
 
   const visible = useMemo(
-    () => visibleReleases(withoutWithdrawnHighlights(releases).filter((r) => r.highlights.length > 0), serverVersion),
-    [releases, serverVersion],
+    () => visibleReleases(withoutUnavailableHighlights(releases, passwordAuth).filter((r) => r.highlights.length > 0), serverVersion),
+    [releases, passwordAuth, serverVersion],
   );
   const unread = useMemo(() => unreadReleases(visible, user), [visible, user]);
 

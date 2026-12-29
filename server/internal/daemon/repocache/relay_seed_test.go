@@ -175,6 +175,12 @@ func testRelaySeed(t *testing.T, partial bool) {
 	if _, err := checkout(a); err == nil {
 		t.Fatal("revoked run received cached code")
 	}
+	if _, err := cache.CreateWorktree(WorktreeParams{
+		WorkspaceID: ws, RepoURL: a.URL, WorkDir: t.TempDir(), AgentName: "test",
+		TaskID: wire.GitTaskID(a.URL), Ref: start, Fresh: true,
+	}); err == nil {
+		t.Fatal("revoked run received a cached commit by ID")
+	}
 	git("-C", bareA, "remote", "set-url", "origin", remote)
 	if _, err := checkout(a); err == nil {
 		t.Fatal("replacement origin accepted as authorization")

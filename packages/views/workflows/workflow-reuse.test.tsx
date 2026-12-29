@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@multica/core/api";
-import { agentListOptions } from "@multica/core/workspace/queries";
+import { agentDetailOptions } from "@multica/core/workspace/queries";
 import { runtimeListOptions, runtimeModelsOptions } from "@multica/core/runtimes";
 import type { IssueWorkflow } from "@multica/core/types";
 import { renderWithI18n } from "../test/i18n";
@@ -29,9 +29,7 @@ async function choose(field: RegExp, option: string) {
 
 it("requires fresh bindings, previews one copy per agent and retries with the same request", async () => {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData(agentListOptions("ws").queryKey, [
-    { id: "agent", name: "Builder", instructions: "Build", custom_env: { token: "do-not-copy" } },
-  ] as never);
+  qc.setQueryData(agentDetailOptions("ws", "agent").queryKey, { id: "agent", name: "Builder", instructions: "Build", custom_env: { token: "do-not-copy" } } as never);
   qc.setQueryData(runtimeListOptions("ws").queryKey, [
     { id: "rt", name: "Destination", provider: "codex", status: "online", owner_id: "owner" },
   ] as never);
@@ -84,9 +82,7 @@ it("requires fresh bindings, previews one copy per agent and retries with the sa
 
 it("sends masked instructions the user left unedited and flags a description with credentials", async () => {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData(agentListOptions("ws").queryKey, [
-    { id: "agent", name: "Builder", instructions: "Clone ssh://git@example.org/app", description: "token: abcdef123" },
-  ] as never);
+  qc.setQueryData(agentDetailOptions("ws", "agent").queryKey, { id: "agent", name: "Builder", instructions: "Clone ssh://git@example.org/app", description: "token: abcdef123" } as never);
   qc.setQueryData(runtimeListOptions("ws").queryKey, [
     { id: "rt", name: "Destination", provider: "codex", status: "online", owner_id: "owner" },
   ] as never);

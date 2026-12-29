@@ -613,7 +613,9 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 			for {
 				_, _, err := c.ReadMessage()
 				if err != nil {
-					if websocket.IsCloseError(err, websocket.CloseAbnormalClosure, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
+					// Both hubs can send an empty close frame when the read
+					// loop rejects the now-revoked session before the writer.
+					if websocket.IsCloseError(err, websocket.CloseAbnormalClosure, websocket.CloseNormalClosure, websocket.CloseGoingAway, websocket.CloseNoStatusReceived) {
 						break
 					}
 					t.Fatalf("revoked websocket did not close: %v", err)

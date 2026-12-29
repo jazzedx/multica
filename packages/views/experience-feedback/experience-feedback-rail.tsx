@@ -21,16 +21,17 @@ import { AppLink, useNavigation } from "../navigation";
 import { isPathWithin } from "../layout/panel-nav";
 import { RAIL_ICON_BUTTON_CLASS } from "../layout/rail-styles";
 
-/**
- * The feedback hub's entry in the rail footer, above Help. The rail passes
- * its own badge mark so the count looks like every other rail badge.
- */
-export function ExperienceFeedbackRailEntry({ badge }: { badge: (count: number) => ReactNode }) {
+type FeedbackRailProps =
+  | { badge: (count: number) => ReactNode }
+  | { renderLink: (entry: { href: string; label: string; active: boolean; count: number }) => ReactNode };
+
+/** Both sidebar layouts use the same visibility, queue selection and badge count. */
+export function ExperienceFeedbackRailEntry(props: FeedbackRailProps) {
   const enabled = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
-  return enabled ? <EnabledFeedbackRailEntry badge={badge} /> : null;
+  return enabled ? <EnabledFeedbackRailEntry {...props} /> : null;
 }
 
-function EnabledFeedbackRailEntry({ badge }: { badge: (count: number) => ReactNode }) {
+function EnabledFeedbackRailEntry(props: FeedbackRailProps) {
   const { t } = useT("issues");
   const ws = useCurrentWorkspace();
   const p = useWorkspacePaths();
@@ -49,9 +50,11 @@ function EnabledFeedbackRailEntry({ badge }: { badge: (count: number) => ReactNo
   // itself it stays a plain link: the open page keeps its own view state.
   const railView = active ? null : experienceFeedbackRailView(summaryQuery.data);
   const href = railView ? `${hubHref}?view=${railView}` : hubHref;
+  const label = t(($) => $.feedback_board.hub);
+  if ("renderLink" in props) return props.renderLink({ href, label, active, count });
 
   return (
-    <TooltipHint label={t(($) => $.feedback_board.hub)} side="right">
+    <TooltipHint label={label} side="right">
       <AppLink
         href={href}
         data-rail-footer="feedback"
@@ -61,8 +64,8 @@ function EnabledFeedbackRailEntry({ badge }: { badge: (count: number) => ReactNo
         <Megaphone aria-hidden />
         {/* Named by content, like the rail's space links, so the badge's
             count is part of the accessible name. */}
-        <span className="sr-only">{t(($) => $.feedback_board.hub)}</span>
-        {badge(count)}
+        <span className="sr-only">{label}</span>
+        {props.badge(count)}
       </AppLink>
     </TooltipHint>
   );

@@ -12,13 +12,12 @@ import {
   MailOpen,
   MessageSquare,
   Pause,
-  Pin,
-  PinOff,
   Play,
   Settings2,
   SquarePen,
   UserPlus,
 } from "@multica/ui/icons";
+import { PinToggleIcon } from "@multica/ui/components/common/toggle-icons";
 import { isAgentRuntimeBound } from "@multica/core/agents";
 import { useAuthStore } from "@multica/core/auth";
 import type { CommandBarContext } from "@multica/core/command-bar";
@@ -42,6 +41,14 @@ import { useSharedSaveError } from "../../agents/shared/save-error";
 import type { PaletteCommand, PaletteCommandGroup } from "../types";
 import { ContextHeading } from "./context-heading";
 import { useToggleSidebarPin, useUpdateFailedToast } from "./pin-commands-fork";
+
+function PinnedCommandIcon({ className }: { className?: string }) {
+  return <PinToggleIcon pinned className={className} />;
+}
+
+function UnpinnedCommandIcon({ className }: { className?: string }) {
+  return <PinToggleIcon pinned={false} className={className} />;
+}
 
 type ContextOf<K extends CommandBarContext["kind"]> = Extract<CommandBarContext, { kind: K }>;
 
@@ -90,7 +97,7 @@ export function useProjectCommandGroup(
       {
         id: "project-pin",
         label: pinned ? t(($) => $.project.unpin) : t(($) => $.project.pin),
-        icon: pinned ? PinOff : Pin,
+        icon: pinned ? PinnedCommandIcon : UnpinnedCommandIcon,
         keywords: ["pin", "sidebar", "固定"],
         run: () => togglePin("project", project.id, pinned),
       },
@@ -193,13 +200,15 @@ export function useAgentCommandGroup(context: ContextOf<"agent"> | null): Palett
         icon: SquarePen,
         keywords: ["new", "issue", "create", "新建", "任务"],
         run: guard(() =>
-          useModalStore.getState().open("quick-create-issue", { agent_id: runAgent.id }),
+          useModalStore
+            .getState()
+            .open("create-issue", { assignee_type: "agent", assignee_id: agent.id }),
         ),
       },
       {
         id: "agent-pin-chat",
         label: pinned ? t(($) => $.agent.unpin_in_chat) : t(($) => $.agent.pin_in_chat),
-        icon: pinned ? PinOff : Pin,
+        icon: pinned ? PinnedCommandIcon : UnpinnedCommandIcon,
         keywords: ["pin", "chat", "固定", "聊天"],
         run: () => {
           const write: Promise<unknown> = (pinned ? unpinAgent : pinAgent).mutateAsync(agent.id);
@@ -341,7 +350,7 @@ export function useChatCommandGroup(context: ContextOf<"chat"> | null): PaletteC
       {
         id: "chat-pin",
         label: pinned ? t(($) => $.chat.unpin) : t(($) => $.chat.pin),
-        icon: pinned ? PinOff : Pin,
+        icon: pinned ? PinnedCommandIcon : UnpinnedCommandIcon,
         keywords: ["pin", "固定"],
         run: () => void setPinned.mutateAsync({ sessionId: session.id, pinned: !pinned }).catch(reportFailure),
         primary: true,

@@ -23,6 +23,7 @@ export type RouteIconName =
   | "Inbox"
   | "MessageSquare"
   | "CircleUser"
+  | "SquarePen"
   | "ListTodo"
   | "ListChecks"
   | "FolderKanban"
@@ -150,6 +151,8 @@ export function pageForSegment(segment: string): WorkspacePageKey | null {
 export const STANDALONE_PAGE_ICONS = {
   feedback: "Megaphone",
   "company-usage": "Building2",
+  delivery: "FolderKanban",
+  platform: "Settings",
 } as const satisfies Record<string, RouteIconName>;
 
 /** Fallback icon name used when a path's route segment has no explicit page. */

@@ -94,6 +94,11 @@ func (h *Handler) CreateCLILoginCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	version, ok := h.cliPasswordVersion(w, r, userID)
+	if !ok {
+		return
+	}
+
 	var req CreateCLILoginCodeRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, cliLoginRequestBodyLimit)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -121,6 +126,7 @@ func (h *Handler) CreateCLILoginCode(w http.ResponseWriter, r *http.Request) {
 		CodeHash:                 auth.HashToken(code),
 		UserID:                   parseUUID(userID),
 		CodeChallenge:            challenge,
+		PasswordSessionVersion:   version,
 		TtlSeconds:               cliLoginCodeTTL.Seconds(),
 		ConsumedRetentionSeconds: cliLoginLinkUsedRetention.Seconds(),
 	})
@@ -157,7 +163,7 @@ func (h *Handler) ExchangeCLILoginCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userUUID, err := h.Queries.ConsumeCLILoginCode(r.Context(), db.ConsumeCLILoginCodeParams{
+	consumed, err := h.Queries.ConsumeCLILoginCode(r.Context(), db.ConsumeCLILoginCodeParams{
 		CodeHash:      auth.HashToken(code),
 		CodeChallenge: challenge,
 	})
@@ -171,7 +177,16 @@ func (h *Handler) ExchangeCLILoginCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := h.Queries.GetUser(r.Context(), userUUID)
+	version := uuidToString(consumed.PasswordSessionVersion)
+	if consumed.PasswordSessionVersion.Valid != auth.PasswordMode() ||
+		!auth.PasswordSessionValid(r.Context(), h.Queries, map[string]any{
+			"sub": uuidToString(consumed.UserID), auth.PasswordVersionClaim: version,
+		}) {
+		writeError(w, http.StatusBadRequest, invalidCLILoginCodeMessage)
+		return
+	}
+
+	user, err := h.Queries.GetUser(r.Context(), consumed.UserID)
 	if err != nil {
 		if isNotFound(err) {
 			writeError(w, http.StatusBadRequest, invalidCLILoginCodeMessage)
@@ -187,7 +202,7 @@ func (h *Handler) ExchangeCLILoginCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tokenString, err := h.issueJWT(user, false)
+	tokenString, err := h.issueSessionJWT(user, false, version, auth.SessionClientCLICode)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrTemporarilyDisabledUser):

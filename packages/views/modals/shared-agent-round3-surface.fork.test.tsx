@@ -28,6 +28,7 @@ vi.mock("@multica/core/api", async (original) => ({
       workspace_id: "ws-1", user_id: "me", missing: [{ id: "lead", name: "Shared reviewer" }],
     }),
     createIssue: mocks.createIssue,
+    suggestIssueRelations: async () => ({ items: [], degraded: false }),
     updateAutopilot: mocks.updateAutopilot,
     listAgents: async () => [{
       id: "lead", name: "Shared reviewer", workspace_id: "ws-1", owner_id: "author", runtime_id: "rt", share_definition: true,
@@ -80,10 +81,12 @@ vi.mock("../editor", async (original) => {
   });
   return { ...(await original<typeof import("../editor")>()), ContentEditor: editor, TitleEditor: editor };
 });
-vi.mock("./limit-recovery-dialog", () => ({ LimitRecoveryDialog: () => null }));
 vi.mock("./issue-picker-modal", () => ({
-  IssuePickerModal: ({ open, title, onSelect }: { open: boolean; title: string; onSelect: (issue: unknown) => void }) =>
-    open ? <button type="button" onClick={() => onSelect({ id: "child-1", identifier: "MUL-2", title: "Child", status: "todo" })}>{title}</button> : null,
+  IssuePickerCommand: ({ open, onSelect, onOpenChange }: { open: boolean; onSelect: (issue: unknown) => void; onOpenChange: (next: boolean) => void }) =>
+    open ? <button type="button" onClick={() => {
+      onSelect({ id: "child-1", identifier: "MUL-2", title: "Child", status: "todo" });
+      onOpenChange(false);
+    }}>Add sub-issue</button> : null,
 }));
 
 function renderPage(page: ReactNode, locale?: "zh-Hans") {
@@ -113,7 +116,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useIssueDraftStore.setState({ isolatedDraftBackup: undefined });
   useIssueDraftStore.getState().clearDraft();
-  useIssueDraftStore.getState().setManual({ title: "Ship it", description: "Details" });
+  useIssueDraftStore.getState().setDraft({ title: "Ship it", description: "Details" });
 });
 afterEach(() => {
   act(() => useModalStore.getState().close());
@@ -148,14 +151,14 @@ describe("connecting a computer from a composer that holds more than its draft",
   });
 
   it("keeps the agent composer of a sub-issue", async () => {
-    useIssueDraftStore.getState().setAgent({ prompt: "Do it" });
+    useIssueDraftStore.getState().setDraft({ description: "Do it" });
     openModal("quick-create-issue", { squad_id: "team", parent_issue_id: "parent-1", parent_issue_identifier: "MUL-1" });
-    const create = await screen.findByRole("button", { name: /^Create/ });
+    const create = await screen.findByRole("button", { name: "Create with agent" });
     await waitFor(() => expect(create).toBeEnabled());
     fireEvent.click(create);
     await connect();
     expectComposerKept("quick-create-issue");
-    expect(screen.getByTestId("agent-sub-issue-chip")).toBeInTheDocument();
+    expect(useModalStore.getState().data).toMatchObject({ parent_issue_id: "parent-1" });
   });
 });
 

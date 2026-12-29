@@ -18,6 +18,8 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 
+vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => ({ role: "member" }) }));
+
 vi.mock("@multica/core/issue-statuses/hooks", () => ({
   useIssueStatuses: () => ({ entryOf: () => undefined }),
 }));
@@ -318,7 +320,7 @@ describe("BoardCardContent condensed layout", () => {
     expect(container.querySelector('[data-mc="priority-icon"]')).toBeNull();
   });
 
-  it("drops dates and PR chips from the card surface", () => {
+  it("drops start and due dates from the card surface", () => {
     const { container } = renderCard(
       makeIssue({ start_date: "2026-08-12", due_date: "2026-08-13" }),
     );
@@ -493,7 +495,9 @@ describe("BoardCardContent updated time (plan B)", () => {
 
     const aria = time.getAttribute("aria-label")!;
     expect(aria).toContain("Updated 1h ago · ");
-    expect(aria).toContain("Dec 25, 2026");
+    expect(aria).toContain(new Intl.DateTimeFormat("en", {
+      month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+    }).format(new Date(updated)));
   });
 
   it("opens the tooltip with relative and exact time on keyboard focus", async () => {

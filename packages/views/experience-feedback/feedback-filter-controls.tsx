@@ -375,7 +375,7 @@ export function FeedbackAdvancedFilterPopover({
             </div>
           </section>
         </div>
-        <div className="flex items-center justify-between border-t border-border px-4 py-2.5">
+        <div className="flex items-center justify-between border-t border-border px-4 py-2">
           <span className="text-caption text-muted-foreground">
             {t(($) => $.feedback_board.total, { total })}
           </span>

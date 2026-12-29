@@ -46,7 +46,7 @@ import {
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import type { AnyExtension } from "@tiptap/core";
 import type { UploadResult } from "@multica/core/hooks/use-file-upload";
-import type { AgentSkillSummary } from "@multica/core/types";
+import type { AgentSkillRef } from "@multica/core/types";
 import { shouldAutoLink } from "@multica/ui/markdown/linkify";
 import { BaseMentionExtension } from "./mention-extension";
 import { createMentionSuggestion, type MentionItem } from "./mention-suggestion";
@@ -109,7 +109,7 @@ export const ImageExtension = ImageSchema.extend({
 
 export interface EditorCollaboration {
   document: Y.Doc;
-  provider: { awareness: Awareness | null };
+  provider: { awareness: Awareness | null; hasUnsyncedChanges?: boolean };
   /** Shared with everyone in the session; the caret label shows `name`. */
   user: { name: string; color: string; [field: string]: unknown };
 }
@@ -124,7 +124,9 @@ export interface EditorExtensionsOptions {
    */
   placeholder?: string | (() => string);
   queryClient?: import("@tanstack/react-query").QueryClient;
+  onEscapeRef?: RefObject<(() => void) | null> | null;
   onSubmitRef?: RefObject<(() => void) | undefined>;
+  onAlternateSubmitRef?: RefObject<(() => void) | undefined>;
   onEnterRef?: RefObject<(() => void) | undefined>;
   onUploadFileRef?: RefObject<
     ((file: File, uploadId: string) => Promise<UploadResult | null>) | undefined
@@ -163,7 +165,7 @@ export interface EditorExtensionsOptions {
   /** "execute" for Chat & Issue comments; "reference" for descriptions, docs, and autopilots. */
   skillPickerMode?: SkillPickerMode;
   /** Target agent's enabled skills pinned above workspace skills in the `$` picker. */
-  getSlashSkills?: () => AgentSkillSummary[];
+  getSlashSkills?: () => AgentSkillRef[];
   /**
    * Quick actions and Issue target-agent skills offered in the "command" `/`
    * menu, plus the resolver that turns a quick-action pick into draft text.
@@ -320,13 +322,22 @@ export function createEditorExtensions(
     // paste-as-file still win) and after markdownPaste (this one claims plain
     // text before the Markdown parser sees it).
     createPlainPasteExtension(),
-    createSubmitShortcutExtension(() => {
-      const fn = options.onSubmitRef?.current;
-      if (!fn) return false;
-      fn();
-      return true;
-    }, () => options.onEnterRef?.current),
-    createBlurShortcutExtension(),
+    createSubmitShortcutExtension(
+      () => {
+        const fn = options.onSubmitRef?.current;
+        if (!fn) return false;
+        fn();
+        return true;
+      },
+      () => options.onEnterRef?.current,
+      () => {
+        const fn = options.onAlternateSubmitRef?.current;
+        if (!fn) return false;
+        fn();
+        return true;
+      },
+    ),
+    createBlurShortcutExtension(options.onEscapeRef),
     createFileUploadExtension(options.onUploadFileRef!, options.pasteAsFileThresholdRef),
     ...(options.collaboration
       ? [

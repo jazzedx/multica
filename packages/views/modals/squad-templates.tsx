@@ -526,7 +526,7 @@ export function SquadTemplatesModal({
           disabled={busy}
           onClick={() => setPickedKey(tpl.key)}
           className={cn(
-            "w-full rounded-lg border px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+            "w-full rounded-lg border px-3 py-2 text-left transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring",
             tpl.key === activeKey ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50",
           )}
         >

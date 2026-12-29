@@ -47,6 +47,7 @@ LEFT JOIN LATERAL (
    LIMIT 1
 ) lm ON true
 WHERE cs.workspace_id = $1::uuid
+  AND NOT cs.is_project_channel
   AND EXISTS (
     SELECT 1
       FROM chat_message visible
@@ -113,7 +114,7 @@ func (q *Queries) CountAdminChatSessionsByCreator(ctx context.Context, arg Count
 }
 
 const listAdminChatSessionMessages = `-- name: ListAdminChatSessionMessages :many
-SELECT m.id, m.chat_session_id, m.role, m.content, m.task_id, m.created_at, m.failure_reason, m.elapsed_ms, m.message_kind, m.channel_media_pending_until, m.channel_ingested, m.quick_actions, m.channel_context_revision, m.channel_outbound_type, m.channel_outbound_installation_id, m.channel_outbound_chat_id, m.channel_outbound_message_ids, m.channel_typing_settled, m.wakeup_id
+SELECT m.id, m.chat_session_id, m.role, m.content, m.task_id, m.created_at, m.failure_reason, m.elapsed_ms, m.message_kind, m.channel_media_pending_until, m.channel_ingested, m.quick_actions, m.channel_context_revision, m.channel_outbound_type, m.channel_outbound_installation_id, m.channel_outbound_chat_id, m.channel_outbound_message_ids, m.channel_typing_settled, m.wakeup_id, m.quoted_message_id
 FROM chat_message m
 JOIN chat_session cs ON cs.id = m.chat_session_id
 WHERE m.chat_session_id = $1::uuid
@@ -173,6 +174,7 @@ func (q *Queries) ListAdminChatSessionMessages(ctx context.Context, arg ListAdmi
 			&i.ChannelOutboundMessageIds,
 			&i.ChannelTypingSettled,
 			&i.WakeupID,
+			&i.QuotedMessageID,
 		); err != nil {
 			return nil, err
 		}
@@ -232,6 +234,7 @@ LEFT JOIN LATERAL (
    LIMIT 1
 ) match ON true
 WHERE cs.workspace_id = $2::uuid
+  AND NOT cs.is_project_channel
   -- A session with no visible message is not a chat record anyone can read.
   AND EXISTS (
     SELECT 1

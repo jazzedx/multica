@@ -109,7 +109,7 @@ export function VCSConnectionRows() {
         <AppLink
           key={c.id}
           href={settingsHref(nav.pathname, nav.searchParams, "code", { connection: c.id })}
-          className="flex min-h-16 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex min-h-16 items-center gap-3 px-4 py-4 transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
         >
           <HostMark>
             <GitBranch className="size-4" />

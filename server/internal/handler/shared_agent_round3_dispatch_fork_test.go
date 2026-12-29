@@ -454,10 +454,10 @@ func TestSharedLeaderWaitingRunTakesItsPersonsStage(t *testing.T) {
 		}
 		children = append(children, m.createIssue(t, map[string]any{"title": title, "status": status, "parent_issue_id": parent, "stage": stage + 1}).ID)
 	}
-	m.update(t, children[0], map[string]any{"status": "done"})
+	closeSharedLeaderStageAs(t, m.user, children[0])
 	waiting := dbfx.Task(t, m.personal, testutil.Cols{"issue_id": parent, "runtime_id": m.runtime, "status": "queued", "is_leader_task": true, "squad_id": m.squad,
 		"originator_user_id": testUserID, "accountable_user_id": testUserID, "created_at": testutil.Raw("now()+interval '1 second'")})
-	m.update(t, children[1], map[string]any{"status": "done"})
+	closeSharedLeaderStageAs(t, testUserID, children[1])
 	if runs := m.runs(t); len(runs) != 2 {
 		t.Fatalf("runs = %+v, want one waiting for each person", runs)
 	}

@@ -199,9 +199,9 @@
       "purpose": "Change the password you sign in with.",
       "keywords": "change password, password"
     },
-    "settings_tokens": {
-      "purpose": "Create API tokens for scripts and command-line tools.",
-      "keywords": "api tokens, access token, token, cli"
+    "settings_access": {
+      "purpose": "Manage API tokens and connect external AI clients to Multica through MCP.",
+      "keywords": "developer access, api tokens, access token, token, cli, multica mcp, mcp client, ai client, claude code, cursor"
     },
     "settings_workspace": {
       "purpose": "Rename the workspace and change options that apply to everyone.",
@@ -217,15 +217,11 @@
     },
     "settings_workflows": {
       "purpose": "Define the steps an issue goes through and reuse them in projects.",
-      "keywords": "workflows, issue statuses, statuses"
+      "keywords": "workflows & statuses, workflows, issue statuses, statuses"
     },
-    "settings_labels": {
-      "purpose": "Create and edit the labels you put on issues.",
-      "keywords": "labels, tags"
-    },
-    "settings_properties": {
-      "purpose": "Add your own fields to issues.",
-      "keywords": "properties, custom fields"
+    "settings_taxonomy": {
+      "purpose": "Manage labels for issues and skills and add custom fields to issues.",
+      "keywords": "labels & properties, labels, tags, properties, custom fields"
     },
     "settings_quick_actions": {
       "purpose": "Save an agent and prompt you can run on any issue from its sidebar.",
@@ -257,11 +253,7 @@
     },
     "settings_mcp": {
       "purpose": "Add MCP servers whose tools your agents can use.",
-      "keywords": "mcp servers, mcp, tools, agent tools"
-    },
-    "settings_multica_mcp": {
-      "purpose": "Let outside AI clients connect to Multica through MCP.",
-      "keywords": "multica mcp, mcp client, ai client, claude code, cursor"
+      "keywords": "shared MCP tools, mcp servers, mcp, tools, agent tools"
     },
     "settings_plugins": {
       "purpose": "Install and manage plugins for this workspace.",

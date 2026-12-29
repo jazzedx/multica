@@ -193,7 +193,7 @@ export function FeedbackAttachmentField({
         onDragLeave={() => setDragOver(false)}
         onDrop={handleDrop}
         className={cn(
-          "rounded-input border border-dashed border-input bg-transparent px-3 py-2.5 transition-colors",
+          "rounded-input border border-dashed border-input bg-transparent px-3 py-2 transition-colors",
           dragOver && "border-brand bg-brand/5",
           disabled && "pointer-events-none opacity-60",
         )}

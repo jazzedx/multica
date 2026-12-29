@@ -5,15 +5,13 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestGitHubPRAddressIndexMigrationUpDownUp(t *testing.T) {
 	adminPool := openTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
+	ctx := t.Context()
 
 	schema := createScratchSchema(t, ctx, adminPool, "migrate_github_pr_address_")
 	pool := openTestPoolWithSearchPath(t, schema)

@@ -22,8 +22,6 @@ import {
   LocateFixed,
   Monitor,
   Network,
-  Pin,
-  PinOff,
   Pencil,
   Plus,
   Square,
@@ -34,12 +32,13 @@ import {
   Zap,
 } from "@multica/ui/icons";
 import { usePinProjectIssue, useUnpinProjectIssue } from "@multica/core/issues/mutations";
+import { PinToggleIcon } from "@multica/ui/components/common/toggle-icons";
 import { useIssueDeletion } from "@multica/core/issues/use-issue-deletion";
 import { useIsGuest } from "@multica/core/permissions";
 import type { AgentTask, Issue } from "@multica/core/types";
 import { quickActionListOptions } from "@multica/core/quick-actions";
 import { resolveWorkdirCopyTarget } from "@multica/core/issues";
-import { todayDateOnly, addDaysDateOnly, formatDateOnly } from "@multica/core/issues/date";
+import { todayDateOnly, addDaysDateOnly, nextWeekDateOnly, formatDateOnly } from "@multica/core/issues/date";
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import {
   PRIORITY_DISPLAY_ORDER,
@@ -365,7 +364,7 @@ export function IssueActionsMenuItems({
                   <P.Item onClick={() => updateField({ start_date: addDaysDateOnly(1) })}>
                     {t(($) => $.actions.start_tomorrow)}
                   </P.Item>
-                  <P.Item onClick={() => updateField({ start_date: addDaysDateOnly(7) })}>
+                  <P.Item onClick={() => updateField({ start_date: nextWeekDateOnly() })}>
                     {t(($) => $.actions.start_next_week)}
                   </P.Item>
                   {issue.start_date && (
@@ -395,7 +394,7 @@ export function IssueActionsMenuItems({
                   <P.Item onClick={() => updateField({ due_date: addDaysDateOnly(1) })}>
                     {t(($) => $.actions.due_tomorrow)}
                   </P.Item>
-                  <P.Item onClick={() => updateField({ due_date: addDaysDateOnly(7) })}>
+                  <P.Item onClick={() => updateField({ due_date: nextWeekDateOnly() })}>
                     {t(($) => $.actions.due_next_week)}
                   </P.Item>
                   {issue.due_date && (
@@ -435,11 +434,7 @@ export function IssueActionsMenuItems({
         </P.Item>
       )}
       <P.Item onClick={togglePin}>
-        {isPinned ? (
-          <PinOff className="h-3.5 w-3.5" />
-        ) : (
-          <Pin className="h-3.5 w-3.5" />
-        )}
+        <PinToggleIcon pinned={isPinned} className="size-3.5" />
         {isPinned ? t(($) => $.actions.unpin_from_sidebar) : t(($) => $.actions.pin_to_sidebar)}
       </P.Item>
       {sidebar && issue.project_id && (
@@ -490,7 +485,7 @@ export function IssueActionsMenuItems({
             : t(($) => $.actions.copy_workdir_path)}
         </P.Item>
       )}
-      {!sidebar && (
+      {!sidebar && !guest && (
         <P.Item onClick={() => void exportContext()}>
           <Download className="h-3.5 w-3.5" />
           {t(($) => $.actions.export_context)}

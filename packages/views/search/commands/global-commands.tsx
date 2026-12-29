@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
   Archive,
@@ -8,6 +8,7 @@ import {
   CheckCheck,
   Compass,
   FolderPlus,
+  LayoutTemplate,
   MessageCircleQuestion,
   MessageSquare,
   Palette,
@@ -17,20 +18,35 @@ import {
 import { nextContentWidth, useAppearanceStore } from "@multica/core/appearance";
 import { useChatStore } from "@multica/core/chat";
 import type { CommandBarContext } from "@multica/core/command-bar";
+import { useConfigStore } from "@multica/core/config";
 import { useArchiveAllReadInbox, useMarkAllInboxRead } from "@multica/core/inbox/mutations";
 import { openCreateIssueWithPreference } from "@multica/core/issues/stores";
 import { useModalStore } from "@multica/core/modals";
+import { useV1LayoutOverride } from "@multica/core/navigation";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
 import { useShortcut } from "@multica/core/shortcuts";
-import { isFloatingChatRouteSuppressed } from "../../chat/floating-chat-visibility";
 import { useFeedbackHubEntry } from "../../modals/feedback-hub-entry";
+import {
+  canUseFloatingChatSurface,
+  useCanUseFloatingChatSurface,
+} from "../../chat/floating-chat-visibility";
+import { useAppShell } from "../../layout/app-shell-context";
 import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { usePalette } from "../palette-context";
 import type { PaletteCommand } from "../types";
 
 const MEMBER_ONLY_COMMAND_IDS = new Set(["new-issue", "chat-with-agent", "new-project", "new-autopilot"]);
+const noopSubscribe = () => () => {};
+
+function useOptionalFloatingChatEnabled(): boolean {
+  return useSyncExternalStore(
+    typeof useChatStore.subscribe === "function" ? useChatStore.subscribe : noopSubscribe,
+    () => (typeof useChatStore.getState === "function" ? useChatStore.getState().floatingChatEnabled : true),
+    () => true,
+  );
+}
 
 /**
  * Commands that exist everywhere. `primary` ones form the empty state's New
@@ -48,8 +64,10 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
   const cyclePageWidthShortcut = useShortcut("cyclePageWidth");
   const markAllRead = useMarkAllInboxRead();
   const archiveAllRead = useArchiveAllReadInbox();
+  const themeStoreEnabled = useConfigStore((s) => s.themeStoreEnabled);
+  const workspace = useCurrentWorkspace();
   // A guest (MUL-9420) creates nothing and never chats with agents.
-  const guest = useIsGuest(useCurrentWorkspace()?.id);
+  const guest = useIsGuest(workspace?.id);
   // With the feedback hub on, "feedback" opens the hub's create dialog (the
   // modal registry routes it), so the command is named after the hub.
   const feedbackHub = useFeedbackHubEntry();
@@ -59,9 +77,28 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
   const inboxContext = contexts.find((c) => c.kind === "inbox");
   const inbox = inboxContext?.kind === "inbox" ? inboxContext : null;
   const { pathname } = navigation;
+  const chatPath = p.chat();
+  // Read the workspace flag & local override directly too because Desktop
+  // mounts SearchCommand outside AppShellProvider.
+  const shell = useAppShell();
+  const {
+    userId,
+    v1LayoutEnabled,
+    canToggleLayout: workspaceCanToggleLayout,
+    toggleLayout,
+  } = useV1LayoutOverride(workspace);
+  const v1Enabled = shell ? shell.v1Enabled : v1LayoutEnabled;
+  const canToggleLayout = shell
+    ? shell.workspaceV1 && Boolean(userId)
+    : workspaceCanToggleLayout;
+  const floatingChatEnabled = useOptionalFloatingChatEnabled();
+  const canUseFloatingChat = useCanUseFloatingChatSurface(
+    floatingChatEnabled && !v1Enabled,
+    pathname,
+    chatPath,
+  );
 
   return useMemo<PaletteCommand[]>(() => {
-    const chatPath = p.chat();
     const commands: PaletteCommand[] = [
       {
         id: "new-issue",
@@ -77,12 +114,16 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
         label: t(($) => $.commands.chat_with_agent),
         icon: MessageSquare,
         keywords: ["chat", "agent", "talk", "ask", "对话", "聊天", "智能体"],
-        shortcut: toggleChatShortcut,
+        shortcut: canUseFloatingChat || v1Enabled ? toggleChatShortcut : undefined,
         run: () => {
-          // ⌘J opens the floating chat where it is available; elsewhere (the
-          // Chat page itself, or with the overlay turned off) go to Chat.
+          // ⌘J opens the floating chat where it is available; elsewhere (Multica 1.0,
+          // the Chat page itself, wide touch surfaces without a launcher, or with
+          // the overlay turned off) go straight to Chat.
           const chat = useChatStore.getState();
-          if (chat.floatingChatEnabled && !isFloatingChatRouteSuppressed(pathname, chatPath)) {
+          if (
+            !v1Enabled &&
+            canUseFloatingChatSurface(chat.floatingChatEnabled, pathname, chatPath)
+          ) {
             chat.setOpen(true);
           } else {
             navigation.push(chatPath);
@@ -146,9 +187,20 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
         id: "theme",
         label: t(($) => $.commands.change_theme),
         icon: Palette,
-        keywords: ["theme", "appearance", "dark", "light", "system", "mode", "color", "colour", "主题", "深色", "浅色", "配色"],
+        keywords: ["theme", "appearance", "dark", "light", "system", "mode", "color", "colour", "store", "主题", "深色", "浅色", "配色", "商店"],
         page: { type: "theme" },
       },
+      ...(themeStoreEnabled
+        ? [
+            {
+              id: "theme-store",
+              label: t(($) => $.theme.browse_store),
+              icon: Palette,
+              keywords: ["theme store", "store", "themes", "appearance", "install", "主题商店", "商店", "主题", "安装"],
+              run: () => useModalStore.getState().open("theme-store"),
+            },
+          ]
+        : []),
       {
         id: "cycle-page-width",
         label: t(($) => $.commands.cycle_page_width),
@@ -167,6 +219,34 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
           );
         },
       },
+      ...(canToggleLayout
+        ? [
+            {
+              id: "toggle-v1-layout",
+              label: v1Enabled
+                ? t(($) => $.commands.switch_to_classic_layout)
+                : t(($) => $.commands.switch_to_new_layout),
+              icon: LayoutTemplate,
+              keywords: [
+                "layout",
+                "classic",
+                "old",
+                "legacy",
+                "new",
+                "v1",
+                "1.0",
+                "sidebar",
+                "布局",
+                "旧版",
+                "新版",
+                "经典",
+                "侧栏",
+                "切换",
+              ],
+              run: toggleLayout,
+            },
+          ]
+        : []),
       {
         id: "feedback",
         label: feedbackHub ? t(($) => $.commands.send_hub_feedback) : t(($) => $.commands.send_feedback),
@@ -192,6 +272,9 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
     return guest ? commands.filter((command) => !MEMBER_ONLY_COMMAND_IDS.has(command.id)) : commands;
   }, [
     archiveAllRead,
+    canToggleLayout,
+    canUseFloatingChat,
+    chatPath,
     createIssueShortcut,
     cyclePageWidthShortcut,
     feedbackHub,
@@ -199,13 +282,15 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
     inbox,
     markAllRead,
     navigation,
-    p,
     palette,
     pathname,
     projectId,
     t,
     tInbox,
     tSettings,
+    themeStoreEnabled,
     toggleChatShortcut,
+    toggleLayout,
+    v1Enabled,
   ]);
 }

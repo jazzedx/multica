@@ -66,10 +66,10 @@ export function FeedbackCommentComposer({
             mentionMembersOnly
             mentionHideGuests
             mentionHideSquads
-            className="max-h-32 min-h-11 w-full overflow-y-auto px-1 py-2 text-body-sm"
+            className="max-h-32 min-h-11 w-full overflow-y-auto px-1 py-2 text-body"
           />
         </div>
-        <div className="flex justify-end gap-2 px-3 pb-2.5 pt-1">
+        <div className="flex justify-end gap-2 px-3 pb-2 pt-1">
           <Button
             type="button"
             size="sm"

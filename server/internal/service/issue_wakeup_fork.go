@@ -61,6 +61,7 @@ func isExecutorRefusal(err error) bool {
 // person follows the system-event rules of agentinvoke. Without a usable copy
 // the target keeps no agent and says why; an error means the lookup failed.
 func (t wakeTarget) resolveShared(ctx context.Context, q *db.Queries, issue db.Issue, stored db.Agent, squad *db.Squad) (wakeTarget, error) {
+	t.Assigned = stored
 	var err error
 	switch {
 	case squad != nil:

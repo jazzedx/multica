@@ -33,7 +33,8 @@ func TestRepositoryActivitySnapshotServesReloads(t *testing.T) {
 		loads.Add(1)
 		return loaded, nil
 	}
-	first, err := h.cachedRepositoryActivity(ctx, parseUUID(ws), member, repo, "ws", a, "history", load)
+	client := repoactivity.Client{CacheScope: "ws"}
+	first, err := h.cachedRepositoryActivity(ctx, parseUUID(ws), member, repo, client, a, "history", load)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +45,7 @@ func TestRepositoryActivitySnapshotServesReloads(t *testing.T) {
 	// A fresh process (new in-memory cache) reopening the page reads the row
 	// instead of calling the code host again.
 	reopened := &Handler{DB: testPool, Queries: testHandler.Queries, ActivityHistoryCache: NewActivityHistoryCache(0)}
-	second, err := reopened.cachedRepositoryActivity(ctx, parseUUID(ws), member, repo, "ws", a, "history", load)
+	second, err := reopened.cachedRepositoryActivity(ctx, parseUUID(ws), member, repo, client, a, "history", load)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestRepositoryActivitySnapshotSkipsWhenScopeEmpty(t *testing.T) {
 	member := db.Member{UserID: parseUUID(uuid.NewString())}
 	a := activityQuery{since: time.Now().Add(-time.Hour), until: time.Now(), page: 1, size: 20}
 	var loads atomic.Int32
-	_, err := h.cachedRepositoryActivity(ctx, parseUUID(ws), member, repo, "", a, "history", func() (repoactivity.History, error) {
+	_, err := h.cachedRepositoryActivity(ctx, parseUUID(ws), member, repo, repoactivity.Client{}, a, "history", func() (repoactivity.History, error) {
 		loads.Add(1)
 		return repoactivity.History{}, nil
 	})

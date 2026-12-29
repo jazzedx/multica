@@ -63,6 +63,95 @@ func exchangeCLILoginCode(code, verifier string) *httptest.ResponseRecorder {
 	return w
 }
 
+func addSessionCookies(t *testing.T, r *http.Request, token string) {
+	t.Helper()
+	cookies := httptest.NewRecorder()
+	if err := auth.SetAuthCookies(cookies, token); err != nil {
+		t.Fatal(err)
+	}
+	for _, cookie := range cookies.Result().Cookies() {
+		r.AddCookie(cookie)
+		if cookie.Name == auth.SessionCSRFCookieName {
+			r.Header.Set(auth.CSRFHeaderName, cookie.Value)
+		}
+	}
+}
+
+func TestCLILoginCode_PasswordSession(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("no database connection")
+	}
+	t.Setenv("MULTICA_AUTH_MODE", "password-email")
+	uid, email := newTwoFactorUser(t)
+	user, err := testHandler.Queries.GetUser(t.Context(), parseUUID(uid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var version string
+	dbfx.QueryRow(t, `INSERT INTO user_password (user_id, password_verifier, password_login_email)
+        VALUES ($1, $2, $3) RETURNING session_version::text`, uid, auth.HashPassword("a test password"), email).Scan(&version)
+	dbfx.Cleanup(t, `DELETE FROM user_password WHERE user_id=$1`, uid)
+	dbfx.Cleanup(t, `DELETE FROM cli_login_code WHERE user_id=$1`, uid)
+	token, err := testHandler.issueSessionJWT(user, true, version, auth.SessionClientLogin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mint := func(challenge string, bearer, csrf bool, want int) string {
+		t.Helper()
+		r := sessionRequest(uid, "POST", "/api/cli-login-code", CreateCLILoginCodeRequest{CodeChallenge: challenge})
+		addSessionCookies(t, r, token)
+		if bearer {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		if !csrf {
+			r.Header.Del(auth.CSRFHeaderName)
+		}
+		w := httptest.NewRecorder()
+		testHandler.CreateCLILoginCode(w, r)
+		if w.Code != want {
+			t.Fatalf("password authorization status = %d, want %d", w.Code, want)
+		}
+		if want != http.StatusOK {
+			return ""
+		}
+		var resp CreateCLILoginCodeResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		return resp.Code
+	}
+
+	verifier, challenge := newTestPKCEPair(t)
+	mint(challenge, true, true, http.StatusForbidden)
+	mint(challenge, false, false, http.StatusForbidden)
+	code := mint(challenge, false, true, http.StatusOK)
+	w := exchangeCLILoginCode(code, verifier)
+	if w.Code != http.StatusOK {
+		t.Fatalf("exchange status = %d", w.Code)
+	}
+	var login LoginResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &login); err != nil {
+		t.Fatal(err)
+	}
+	claims, err := auth.ParseSessionToken(login.Token)
+	if err != nil || claims["sub"] != uid || claims[auth.PasswordVersionClaim] != version ||
+		claims[auth.VerifiedLoginClaim] != nil || claims[auth.SessionClientClaim] != auth.SessionClientCLICode ||
+		!auth.PasswordSessionValid(t.Context(), testHandler.Queries, claims) {
+		t.Fatal("CLI session must inherit only the password version, never browser authority")
+	}
+
+	verifier, challenge = newTestPKCEPair(t)
+	code = mint(challenge, false, true, http.StatusOK)
+	dbfx.Exec(t, `UPDATE user_password SET session_version=gen_random_uuid() WHERE user_id=$1`, uid)
+	mint(challenge, false, true, http.StatusForbidden)
+	if auth.PasswordSessionValid(t.Context(), testHandler.Queries, claims) {
+		t.Fatal("CLI session outlived its password")
+	}
+	if w := exchangeCLILoginCode(code, verifier); w.Code != http.StatusBadRequest {
+		t.Fatalf("password rotation left an outstanding code usable, got %d", w.Code)
+	}
+}
+
 func TestCLILoginCode_RoundTripIsSingleUse(t *testing.T) {
 	if testHandler == nil {
 		t.Skip("no database connection")

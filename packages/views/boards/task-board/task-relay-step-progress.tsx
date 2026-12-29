@@ -106,7 +106,7 @@ export function TaskRelayStepProgress({
           return (
             <li
               key={step.status_key}
-              className="grid min-h-7.5 grid-cols-[14px_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-center gap-x-2.5 border-b border-border py-1 text-caption text-muted-foreground last:border-b-0"
+              className="grid min-h-7.5 grid-cols-[14px_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-center gap-x-2 border-b border-border py-1 text-caption text-muted-foreground last:border-b-0"
             >
               <span className={cn("size-2 justify-self-center rounded-full", MARK_DOT[mark].split(" ")[0], mark === "skip" ? "border border-dashed border-input bg-transparent" : "")} aria-hidden />
               <span

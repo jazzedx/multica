@@ -17,8 +17,3 @@ CREATE TABLE IF NOT EXISTS repository_activity_snapshots (
     observed_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (workspace_id, repository_id, cache_scope, window_kind, since_at, until_at)
 );
-
-CREATE INDEX IF NOT EXISTS repository_activity_snapshots_observed_idx
-    ON repository_activity_snapshots (observed_at);
-CREATE INDEX IF NOT EXISTS repository_activity_snapshots_workspace_idx
-    ON repository_activity_snapshots (workspace_id, refreshed_at);

@@ -49,15 +49,23 @@ describe("searchSettings", () => {
     expect(results.map((r) => r.title)).toEqual(["Profile"]);
   });
 
-  it("finds an entry by a hidden keyword, between title and description matches", () => {
+  it("puts exact keyword matches first", () => {
     const withKeywords: SettingsSearchEntry[] = [
       { tab: "servers", title: "Server connections", keywords: ["servers", "SSH"] },
       { tab: "relays", title: "Relays", description: "Reach internal servers through a relay." },
       { tab: "mcp", title: "MCP servers" },
     ];
     expect(searchSettings(withKeywords, "ssh").map((r) => r.tab)).toEqual(["servers"]);
-    // "servers": title match, then the keyword match, then the description match.
-    expect(searchSettings(withKeywords, "servers").map((r) => r.tab)).toEqual(["mcp", "servers", "relays"]);
+    expect(searchSettings(withKeywords, "servers").map((r) => r.tab)).toEqual(["servers", "mcp", "relays"]);
+  });
+
+  it("matches English keywords while returning the localized entry", () => {
+    const zhEntries: SettingsSearchEntry[] = [
+      { tab: "appearance", title: "外观", keywords: ["Appearance", "theme", "dark mode"] },
+      { tab: "shortcuts", title: "快捷键", keywords: ["Shortcuts", "hotkeys"] },
+    ];
+    expect(searchSettings(zhEntries, "theme").map((r) => r.title)).toEqual(["外观"]);
+    expect(searchSettings(zhEntries, "shortcut").map((r) => r.title)).toEqual(["快捷键"]);
   });
 });
 

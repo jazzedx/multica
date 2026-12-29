@@ -9,9 +9,15 @@ import type { WhatsNewRelease } from "./releases";
  */
 const WITHDRAWN_HIGHLIGHTS: ReadonlySet<string> = new Set(["mention-tabs"]);
 
-export function withoutWithdrawnHighlights(releases: readonly WhatsNewRelease[]): WhatsNewRelease[] {
+export function withoutUnavailableHighlights(
+  releases: readonly WhatsNewRelease[],
+  passwordAuth: boolean,
+): WhatsNewRelease[] {
   return releases.map((release) => ({
     ...release,
-    highlights: release.highlights.filter((highlight) => !WITHDRAWN_HIGHLIGHTS.has(highlight.id)),
+    highlights: release.highlights.filter(
+      (highlight) => !WITHDRAWN_HIGHLIGHTS.has(highlight.id)
+        && !(passwordAuth && highlight.id === "two-step-verification"),
+    ),
   }));
 }

@@ -20,7 +20,7 @@ WITH consumed AS (
       AND c.code_challenge = $2
       AND c.consumed_at IS NULL
       AND c.expires_at > now()
-    RETURNING c.user_id
+    RETURNING c.user_id, c.password_session_version
 ), unredeemed AS (
     DELETE FROM cli_login_code AS u
     WHERE u.code_challenge = $2
@@ -28,12 +28,17 @@ WITH consumed AS (
       AND u.consumed_at IS NULL
       AND EXISTS (SELECT 1 FROM consumed)
 )
-SELECT consumed.user_id FROM consumed
+SELECT consumed.user_id, consumed.password_session_version FROM consumed
 `
 
 type ConsumeCLILoginCodeParams struct {
 	CodeHash      string `json:"code_hash"`
 	CodeChallenge string `json:"code_challenge"`
+}
+
+type ConsumeCLILoginCodeRow struct {
+	UserID                 pgtype.UUID `json:"user_id"`
+	PasswordSessionVersion pgtype.UUID `json:"password_session_version"`
 }
 
 // Single use, and only by the CLI that started the login: a code is redeemed
@@ -44,25 +49,26 @@ type ConsumeCLILoginCodeParams struct {
 // The redeemed row stays as the marker that the link is used up: consumed_at
 // is set and expires_at moves to now, so no server version can redeem it
 // again. The link's other unredeemed codes are deleted.
-func (q *Queries) ConsumeCLILoginCode(ctx context.Context, arg ConsumeCLILoginCodeParams) (pgtype.UUID, error) {
+func (q *Queries) ConsumeCLILoginCode(ctx context.Context, arg ConsumeCLILoginCodeParams) (ConsumeCLILoginCodeRow, error) {
 	row := q.db.QueryRow(ctx, consumeCLILoginCode, arg.CodeHash, arg.CodeChallenge)
-	var user_id pgtype.UUID
-	err := row.Scan(&user_id)
-	return user_id, err
+	var i ConsumeCLILoginCodeRow
+	err := row.Scan(&i.UserID, &i.PasswordSessionVersion)
+	return i, err
 }
 
 const createCLILoginCode = `-- name: CreateCLILoginCode :execrows
 
-INSERT INTO cli_login_code (code_hash, user_id, code_challenge, expires_at)
+INSERT INTO cli_login_code (code_hash, user_id, code_challenge, password_session_version, expires_at)
 SELECT
     $1,
     $2,
     $3,
-    now() + make_interval(secs => $4::double precision)
+    $4::uuid,
+    now() + make_interval(secs => $5::double precision)
 WHERE NOT EXISTS (
     SELECT 1 FROM cli_login_code
     WHERE code_challenge = $3
-      AND consumed_at > now() - make_interval(secs => $5::double precision)
+      AND consumed_at > now() - make_interval(secs => $6::double precision)
 )
 `
 
@@ -70,6 +76,7 @@ type CreateCLILoginCodeParams struct {
 	CodeHash                 string      `json:"code_hash"`
 	UserID                   pgtype.UUID `json:"user_id"`
 	CodeChallenge            string      `json:"code_challenge"`
+	PasswordSessionVersion   pgtype.UUID `json:"password_session_version"`
 	TtlSeconds               float64     `json:"ttl_seconds"`
 	ConsumedRetentionSeconds float64     `json:"consumed_retention_seconds"`
 }
@@ -83,6 +90,7 @@ func (q *Queries) CreateCLILoginCode(ctx context.Context, arg CreateCLILoginCode
 		arg.CodeHash,
 		arg.UserID,
 		arg.CodeChallenge,
+		arg.PasswordSessionVersion,
 		arg.TtlSeconds,
 		arg.ConsumedRetentionSeconds,
 	)

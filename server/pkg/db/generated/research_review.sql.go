@@ -18,8 +18,8 @@ WHERE workspace_id = $1::uuid
 `
 
 type DeleteProjectResearchReviewByProjectParams struct {
-	WorkspaceID pgtype.UUID
-	ProjectID   pgtype.UUID
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
 }
 
 func (q *Queries) DeleteProjectResearchReviewByProject(ctx context.Context, arg DeleteProjectResearchReviewByProjectParams) error {
@@ -28,16 +28,20 @@ func (q *Queries) DeleteProjectResearchReviewByProject(ctx context.Context, arg 
 }
 
 const getProjectResearchReview = `-- name: GetProjectResearchReview :one
+
 SELECT workspace_id, project_id, revision, state, updated_by_type, updated_by_id, created_at, updated_at FROM project_research_review
 WHERE workspace_id = $1::uuid
   AND project_id = $2::uuid
 `
 
 type GetProjectResearchReviewParams struct {
-	WorkspaceID pgtype.UUID
-	ProjectID   pgtype.UUID
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
 }
 
+// Research workbench review state (MULT-267): one JSONB document per project
+// with a revision for optimistic-lock conflict detection. No foreign keys:
+// project delete and workspace teardown remove rows in application code.
 func (q *Queries) GetProjectResearchReview(ctx context.Context, arg GetProjectResearchReviewParams) (ProjectResearchReview, error) {
 	row := q.db.QueryRow(ctx, getProjectResearchReview, arg.WorkspaceID, arg.ProjectID)
 	var i ProjectResearchReview
@@ -62,8 +66,8 @@ FOR UPDATE
 `
 
 type GetProjectResearchReviewForUpdateParams struct {
-	WorkspaceID pgtype.UUID
-	ProjectID   pgtype.UUID
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProjectID   pgtype.UUID `json:"project_id"`
 }
 
 func (q *Queries) GetProjectResearchReviewForUpdate(ctx context.Context, arg GetProjectResearchReviewForUpdateParams) (ProjectResearchReview, error) {
@@ -98,11 +102,11 @@ RETURNING workspace_id, project_id, revision, state, updated_by_type, updated_by
 `
 
 type InsertProjectResearchReviewParams struct {
-	WorkspaceID   pgtype.UUID
-	ProjectID     pgtype.UUID
-	State         []byte
-	UpdatedByType string
-	UpdatedByID   pgtype.UUID
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	ProjectID     pgtype.UUID `json:"project_id"`
+	State         []byte      `json:"state"`
+	UpdatedByType string      `json:"updated_by_type"`
+	UpdatedByID   pgtype.UUID `json:"updated_by_id"`
 }
 
 func (q *Queries) InsertProjectResearchReview(ctx context.Context, arg InsertProjectResearchReviewParams) (ProjectResearchReview, error) {
@@ -141,12 +145,12 @@ RETURNING workspace_id, project_id, revision, state, updated_by_type, updated_by
 `
 
 type UpdateProjectResearchReviewParams struct {
-	State         []byte
-	UpdatedByType string
-	UpdatedByID   pgtype.UUID
-	WorkspaceID   pgtype.UUID
-	ProjectID     pgtype.UUID
-	Revision      int64
+	State         []byte      `json:"state"`
+	UpdatedByType string      `json:"updated_by_type"`
+	UpdatedByID   pgtype.UUID `json:"updated_by_id"`
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	ProjectID     pgtype.UUID `json:"project_id"`
+	Revision      int64       `json:"revision"`
 }
 
 func (q *Queries) UpdateProjectResearchReview(ctx context.Context, arg UpdateProjectResearchReviewParams) (ProjectResearchReview, error) {

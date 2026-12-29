@@ -71,7 +71,7 @@ export function FeedbackLinkedIssueCell({
     <div
       className={cn(
         "inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1",
-        fullCell && "px-3.5 py-2",
+        fullCell && "px-4 py-2",
         className,
       )}
     >

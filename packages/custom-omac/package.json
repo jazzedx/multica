@@ -34,7 +34,6 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/ws": "^8.18.2",
-    "@typescript-eslint/parser": "^8.35.0",
     "@typescript/native": "catalog:",
     "eslint": "catalog:",
     "eslint-plugin-i18next": "catalog:",

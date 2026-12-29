@@ -60,7 +60,7 @@ func (q *Queries) AdoptRetiredServiceAccountRuntimes(ctx context.Context, arg Ad
 const createServiceAccountUser = `-- name: CreateServiceAccountUser :one
 INSERT INTO "user" (id, name, email, kind, onboarded_at)
 VALUES ($1, $2, $3, 'service', now())
-RETURNING id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at, deleted_at, github_user_id, github_login, git_name, git_email, kind
+RETURNING id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at, deleted_at, github_user_id, github_login, git_name, git_email, layout_tour_seen_at, kind
 `
 
 type CreateServiceAccountUserParams struct {
@@ -98,6 +98,7 @@ func (q *Queries) CreateServiceAccountUser(ctx context.Context, arg CreateServic
 		&i.GithubLogin,
 		&i.GitName,
 		&i.GitEmail,
+		&i.LayoutTourSeenAt,
 		&i.Kind,
 	)
 	return i, err

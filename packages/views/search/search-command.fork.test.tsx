@@ -345,12 +345,12 @@ describe("palette commands on a shared agent somebody else wrote", () => {
 
   it("chats with and assigns to the member's own copy", () => {
     const error = openOn([source, copy]);
-    run("Chat with Reviewer");
+    run("New chat with Reviewer");
     expect(state.push).toHaveBeenCalledWith("/acme/chat?agent=copy");
     act(() => useSearchStore.setState({ open: true }));
     run("Assign an issue to Reviewer...");
     act(() => fireEvent.click(screen.getAllByRole("option")[0]!));
-    expect(state.openModal).toHaveBeenCalledWith("quick-create-issue", { agent_id: "copy" });
+    expect(state.openModal).toHaveBeenCalledWith("create-issue", { assignee_type: "agent", assignee_id: "copy" });
     expect(error).not.toHaveBeenCalled();
   });
 
@@ -360,7 +360,7 @@ describe("palette commands on a shared agent somebody else wrote", () => {
     ["the agent is not shared with the member", [{ ...source, invocation_targets: [] }], denied],
   ])("says what is missing when %s", (_, agents, text) => {
     const error = openOn(agents, agents[0]);
-    run("Chat with Reviewer");
+    run("New chat with Reviewer");
     expect(error).toHaveBeenLastCalledWith(text);
     act(() => useSearchStore.setState({ open: true }));
     run("Assign an issue to Reviewer...");

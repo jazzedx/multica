@@ -29,6 +29,7 @@ const TONE_ICON_CLASS: Record<StatusHeadingTone, string> = {
 export function StatusHeading({
   status,
   count,
+  variant = "default",
   tone,
   size = "default",
 }: {
@@ -42,6 +43,7 @@ export function StatusHeading({
    * own color.
    */
   tone?: StatusHeadingTone;
+  variant?: "list" | "default";
   /**
    * Heading scale. Board columns draw every status — built-in or custom — at
    * "board" (body-size name, 14px icon) independent of `tone`; list and
@@ -55,23 +57,30 @@ export function StatusHeading({
   const { categoryOf, colorOf, iconOf, isParked } = useIssueStatuses(wsId);
   const parked = isParked(status);
   const board = size === "board";
+  const isList = variant === "list";
   return (
-    <div className="flex items-center gap-2">
-      <span className={`inline-flex items-center gap-1.5 font-medium ${board ? "text-body" : "text-caption"}`}>
+    <div className="flex min-w-0 items-center gap-2">
+      <span
+        className={
+          isList
+            ? "inline-flex min-w-0 items-center gap-2 text-label font-medium text-foreground"
+            : board ? "inline-flex items-center gap-1.5 text-body font-medium" : "inline-flex items-center gap-1.5 text-caption font-semibold"
+        }
+      >
         <StatusIcon
           category={categoryOf(status)}
           color={colorOf(status)}
           icon={iconOf(status)}
           status={status}
-          className={`${board ? "h-3.5 w-3.5" : "h-3 w-3"}${tone ? ` ${TONE_ICON_CLASS[tone]}` : ""}`}
+          className={`${(board || isList) ? "h-3.5 w-3.5 shrink-0" : "h-3 w-3"}${tone ? ` ${TONE_ICON_CLASS[tone]}` : ""}`}
           inheritColor={tone !== undefined}
         />
-        {labelOf(status)}
+        <span className={isList ? "truncate" : undefined}>{labelOf(status)}</span>
         {parked && (
           <Tooltip>
             <TooltipTrigger
               render={
-                <span className="inline-flex items-center text-faint-foreground" aria-label={t(($) => $.parked_status.heading_tooltip)}>
+                <span className="inline-flex shrink-0 items-center text-faint-foreground" aria-label={t(($) => $.parked_status.heading_tooltip)}>
                   <CirclePause className="size-3" aria-hidden="true" />
                 </span>
               }
@@ -80,7 +89,7 @@ export function StatusHeading({
           </Tooltip>
         )}
       </span>
-      <NumberFlow value={count} format={{ maximumFractionDigits: 0 }} className="text-caption text-muted-foreground" />
+      <NumberFlow value={count} format={{ maximumFractionDigits: 0 }} className="shrink-0 text-caption tabular-nums text-muted-foreground" />
     </div>
   );
 }

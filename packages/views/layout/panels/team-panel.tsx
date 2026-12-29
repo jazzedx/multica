@@ -22,7 +22,7 @@ import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 import { humanMembers } from "@multica/core/workspace/members";
 import type { Agent, AgentTask, Squad } from "@multica/core/types";
 import { useNavigation } from "../../navigation";
-import { isFloatingChatRouteSuppressed } from "../../chat/floating-chat-visibility";
+import { canUseFloatingChatSurface } from "../../chat/floating-chat-visibility";
 import { definitionBindings } from "../../agents/definition-bindings";
 import { AgentRowActions } from "../../agents/components/agent-row-actions";
 import { shouldOpenRowMenu, useRowMenu } from "../../common/point-menu";
@@ -40,6 +40,7 @@ import {
   PanelLink,
   PanelList,
   PanelSection,
+  PanelStickyCollapse,
   PANEL_ROW_CLASS,
   isPathWithin,
   panelRowStateClass,
@@ -79,17 +80,19 @@ function AgentStatusSection({
     >
       <PanelList id={listId}>{displayed.map(renderAgent)}</PanelList>
       {agents.length > AGENT_PREVIEW_LIMIT && (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={listId}
-          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption")}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded
-            ? t(($) => $.panels.team.show_fewer_agents)
-            : t(($) => $.panels.team.show_more_agents, { count: agents.length - AGENT_PREVIEW_LIMIT })}
-        </button>
+        <PanelStickyCollapse active={expanded}>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={listId}
+            className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption")}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded
+              ? t(($) => $.panels.team.show_fewer_agents)
+              : t(($) => $.panels.team.show_more_agents, { count: agents.length - AGENT_PREVIEW_LIMIT })}
+          </button>
+        </PanelStickyCollapse>
       )}
     </PanelSection>
   );
@@ -157,7 +160,7 @@ function AgentPanelLink({
     chat.setSelectedAgentId(agent.id);
     chat.setSelectedProjectId(null);
     chat.setActiveSession(null);
-    if (chat.floatingChatEnabled && !isFloatingChatRouteSuppressed(pathname, p.chat())) {
+    if (canUseFloatingChatSurface(chat.floatingChatEnabled, pathname, p.chat())) {
       chat.setOpen(true);
     } else {
       push(p.chat());
@@ -336,7 +339,7 @@ export function TeamPanel() {
   const { pathname, push } = useNavigation();
   const wsId = useCurrentWorkspace()?.id ?? "";
   const userId = useAuthStore((s) => s.user?.id);
-  const agentsScope = useAgentsViewStore((s) => s.scope);
+  const agentsScope = useAgentsViewStore((s) => s.scope) ?? "mine";
   const setAgentsScope = useAgentsViewStore((s) => s.setScope);
   const { agents, stuck, working, byAgent } = useTeamAgentStatus(wsId || undefined);
   const workingCollapsed = useSidebarTreeStore((s) => s.workingCollapsed);

@@ -429,7 +429,7 @@ export function CompanyWorkspaceTable({
   return (
     <div data-table-container="detail">
       {activeFilters.length > 0 ? (
-        <div data-row="active-filters" className="flex flex-wrap items-center gap-1.5 border-b border-surface-border px-4 py-2.5">
+        <div data-row="active-filters" className="flex flex-wrap items-center gap-1.5 border-b border-surface-border px-4 py-2">
           <span className="inline-flex items-center gap-1.5 text-caption text-muted-foreground">
             <Filter aria-hidden="true" className="size-3.5" />
             {t(($) => $.table.filters_active, { count: activeFilters.length })}
@@ -558,7 +558,7 @@ export function CompanyWorkspaceTable({
                   }) : null}
                   {expanded && remaining > 0 ? (
                     <tr data-load-more-row={groupKey} className="border-b border-surface-border last:border-b-0">
-                      <td colSpan={columns.length} className="px-4 py-2.5 text-center">
+                      <td colSpan={columns.length} className="px-4 py-2 text-center">
                         <button
                           type="button"
                           data-load-more={groupKey}
@@ -610,7 +610,7 @@ function ColumnFilter({
         aria-pressed={active}
         className={cn(
           "inline-flex size-6 shrink-0 items-center justify-center rounded-md outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-          active ? "bg-brand/10 text-brand" : "text-muted-foreground/70",
+          active ? "bg-brand/10 text-brand" : "text-muted-foreground",
         )}
       >
         {active ? <FilterX aria-hidden="true" className="size-3.5" /> : <Filter aria-hidden="true" className="size-3.5" />}

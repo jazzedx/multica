@@ -55,7 +55,7 @@ export function FeedbackCommentCountCell({
       }}
       className={cn(
         // eslint-disable-next-line no-restricted-syntax -- count chip: a named exception, counts stay round
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-caption transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-caption transition-colors focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring",
         tone,
         className,
       )}

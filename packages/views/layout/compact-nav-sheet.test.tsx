@@ -72,7 +72,7 @@ describe("CompactNavSheet dismissal", () => {
 });
 
 describe("CompactNavSheet content", () => {
-  it("holds the rail and the current space's panel", () => {
+  it("holds the rail with visible labels and the current space's panel", () => {
     state.openMobile = true;
     const { getByTestId } = renderWithI18n(<CompactNavSheet />);
     expect(getByTestId("rail")).toBeInTheDocument();

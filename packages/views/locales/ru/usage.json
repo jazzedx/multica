@@ -32,7 +32,8 @@
     "locked": "Не входит в ваш тариф",
     "plan": {
       "pro": "Pro",
-      "business": "Business"
+      "business": "Business",
+      "scale": "Scale"
     }
   },
   "kpi": {

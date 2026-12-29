@@ -4,9 +4,11 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DragCancelEvent, DragEndEvent, DragOverEvent, DragStartEvent } from "@dnd-kit/core";
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
+import { ApiError } from "@multica/core/api";
+import { workspaceUndoStack } from "@multica/core/undo";
 import type { IssueViewPreference } from "@multica/core/api/schemas";
 import { issueViewPreferenceOptions } from "@multica/core/issue-views/preferences";
-import { issueTableFacetsOptions, sidebarIssuesOptions } from "@multica/core/issues/queries";
+import { issueKeys, issueTableFacetsOptions, sidebarIssuesOptions } from "@multica/core/issues/queries";
 import {
   NO_PROJECT_FACET_KEY,
   NO_PROJECT_ORDER_ID,
@@ -32,7 +34,7 @@ import { registerProjectFoldersExtension, type ProjectFolders } from "../../exte
 import { ProjectsSection } from "./work-tree";
 import { issueDragId } from "./issue-drag";
 
-const apiMock = vi.hoisted(() => ({ putIssueViewPreference: vi.fn(), previewWorkflowHandoff: vi.fn() }));
+const apiMock = vi.hoisted(() => ({ putIssueViewPreference: vi.fn(), previewWorkflowHandoff: vi.fn(), updateIssue: vi.fn(), getIssue: vi.fn() }));
 const updateIssue = vi.hoisted(() => vi.fn());
 const moveProjectIssue = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
@@ -83,7 +85,7 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
     DragOverlay: ({ children }: { children: ReactNode }) => <>{children}</>,
   };
 });
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: toastError } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: toastError, dismiss: vi.fn() } }));
 vi.mock("@multica/core/issues/mutations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/issues/mutations")>()),
   useUpdateIssue: () => ({ mutateAsync: updateIssue }),
@@ -150,7 +152,12 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async ({ prefs }: { prefs: Record<string, unknown> }) => savedPrefs(prefs));
   apiMock.previewWorkflowHandoff.mockReset();
-  updateIssue.mockReset().mockResolvedValue(undefined);
+  workspaceUndoStack.clear();
+  apiMock.getIssue.mockReset();
+  apiMock.updateIssue.mockReset().mockImplementation(async (_id: string, patch: object) => ({
+    ...TASK_X, ...patch, revision: 7,
+  }));
+  updateIssue.mockReset().mockImplementation(async (patch: object) => ({ ...TASK_X, ...patch, revision: 6 }));
   moveProjectIssue.mockReset().mockResolvedValue(undefined);
   toastError.mockReset();
   workflowState.workflows = [];
@@ -636,6 +643,61 @@ describe("ProjectsSection dragging a task to another project", () => {
     await waitFor(() =>
       expect(updateIssue).toHaveBeenCalledWith({ id: TASK_X.id, project_id: "p2", enter_workflow_step: true }),
     );
+  });
+
+  it.each([
+    [{}, {}],
+    [{ status: "backlog" }, { status: "todo", position: 3 }],
+    [{ assignee_type: "agent", assignee_id: "a1" }, { assignee_type: null, assignee_id: null }],
+  ])("undo restores only the project and the remapped fields for %o", async (moved, patch) => {
+    const issue = { ...TASK_X, revision: 4, position: 3 };
+    updateIssue.mockResolvedValueOnce({ ...issue, project_id: "p2", revision: 5, ...moved });
+    renderSection(PROJECTS, {}, ["p9"], { p1: [issue] });
+    dropIssue(issue, "p2");
+    fireEvent.click(await screen.findByRole("button", { name: "Move to Mobile" }));
+    await waitFor(() => expect(workspaceUndoStack.hasUndo("ws-1")).toBe(true));
+    await act(async () => { await workspaceUndoStack.undoLatest("ws-1"); });
+    expect(apiMock.updateIssue).toHaveBeenCalledExactlyOnceWith(issue.id, {
+      project_id: "p1", expected_revision: 5, suppress_run: true, ...patch,
+    });
+  });
+
+  it.each([
+    { status: "in_progress" },
+    { assignee_type: "member" as const, assignee_id: "other" },
+    { project_id: "p3" },
+  ])("refuses a move when %o changed during confirmation", async (change) => {
+    const issue = { ...TASK_X, revision: 4 };
+    const qc = renderSection(PROJECTS, {}, ["p9"], { p1: [issue] });
+    dropIssue(issue, "p2");
+    const confirm = await screen.findByRole("button", { name: "Move to Mobile" });
+    qc.setQueryData(issueKeys.detail("ws-1", issue.id), { ...issue, ...change, revision: 5 });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining("changed")));
+    expect(updateIssue).not.toHaveBeenCalled();
+    expect(workspaceUndoStack.hasUndo("ws-1")).toBe(false);
+  });
+
+  it.each([true, false])("retries a conflicting move only for unrelated changes (reassigned=%s)", async (reassigned) => {
+    const issue = { ...TASK_X, revision: 4 };
+    updateIssue.mockRejectedValueOnce(new ApiError("Conflict", 409, "Conflict", { code: "revision_conflict" }));
+    apiMock.getIssue.mockResolvedValueOnce({
+      ...issue, revision: 5,
+      ...(reassigned ? { assignee_type: "member", assignee_id: "other" } : {}),
+    });
+    renderSection(PROJECTS, {}, ["p9"], { p1: [issue] });
+    dropIssue(issue, "p2");
+    fireEvent.click(await screen.findByRole("button", { name: "Move to Mobile" }));
+    await waitFor(() => expect(apiMock.getIssue).toHaveBeenCalledWith(issue.id));
+    expect(updateIssue).toHaveBeenNthCalledWith(1, { id: issue.id, project_id: "p2", expected_revision: 4 });
+    if (reassigned) {
+      await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining("changed")));
+      expect(updateIssue).toHaveBeenCalledTimes(1);
+      expect(workspaceUndoStack.hasUndo("ws-1")).toBe(false);
+    } else {
+      await waitFor(() => expect(workspaceUndoStack.hasUndo("ws-1")).toBe(true));
+      expect(updateIssue).toHaveBeenNthCalledWith(2, { id: issue.id, project_id: "p2", expected_revision: 5 });
+    }
   });
 
   it("reports a failed move and leaves the task listed where it was", async () => {

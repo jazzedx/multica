@@ -19,6 +19,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/daemon/worktreemat"
 	"github.com/multica-ai/multica/server/internal/gitenv"
+	"github.com/multica-ai/multica/server/internal/util"
 )
 
 // Local worktree mode gives every task on a local_directory resource its own
@@ -45,10 +46,11 @@ import (
 //     rather than recorded as delivered.
 
 const (
-	// localWorktreeDirName is the env-root-relative directory holding the
+	// LocalWorktreeDirName is the env-root-relative directory holding the
 	// worktree. Kept short: on Windows the worktree path plus the deepest
 	// repo path must stay under MAX_PATH for tools that predate long paths.
-	localWorktreeDirName = "worktree"
+	LocalWorktreeDirName = "worktree"
+	localWorktreeDirName = LocalWorktreeDirName
 
 	// gitTimeout bounds every git invocation this file makes. These are all
 	// local-only operations (no network), so a slow one means a wedged index
@@ -169,6 +171,10 @@ type LocalWorktree struct {
 	// WorkDir is the agent's cwd: Path, plus the offset of LocalPath inside
 	// the repo when the user pointed the resource at a subdirectory.
 	WorkDir string
+	// SourcePath is the canonicalized local_directory path this worktree was
+	// prepared from. Recorded in ManagedEnvProvenance so a follow-up run only
+	// reuses this env root when the project still targets the same directory.
+	SourcePath string `json:"source_path,omitempty"`
 	// RuntimeConfigSkipWorktree is the tracked instruction file hidden from
 	// agent commits in this worktree's private index. Exported so it survives
 	// environment serialization and can always be restored during teardown.
@@ -178,6 +184,11 @@ type LocalWorktree struct {
 	// set by the daemon after Prepare returns, so it does not cross the helper
 	// boundary. Nil removes the worktree in place, under the repository lock.
 	TrashPath func(worktreePath string) (string, error) `json:"-"`
+	// ReserveRemoval asks whether Finalize may remove the worktree, and keeps
+	// environments from starting in it until release is called. It reports false
+	// while an environment the daemon supervises runs from the worktree. Set by
+	// the daemon like TrashPath; nil always removes.
+	ReserveRemoval func(worktreePath string) (release func(), ok bool) `json:"-"`
 	// Branch is the branch created for this task, in the user's repo.
 	Branch string
 	// BaseCommit is the commit the worktree started from — this turn's baseline
@@ -323,6 +334,15 @@ type LocalWorktreeOutcome struct {
 	PreservedPath string
 }
 
+// materializeTimeout bounds how long a prepare spends reusing dependencies.
+// Reuse is an optimisation, so running out of time leaves the remaining paths
+// for the agent to install; without a bound a slow disk would run into the
+// daemon's prepare timeout and fail the task instead.
+const materializeTimeout = 60 * time.Second
+
+// Swapped by tests to observe the repository lock while dependencies are copied.
+var materializeWorktree = worktreemat.Materialize
+
 // PrepareLocalWorktree creates the task's worktree and replays the user's
 // uncommitted state into it. It never writes to the user's working tree: the
 // snapshot is built in a private index inside the task's env root, which leaves
@@ -351,10 +371,7 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 	// the configured path routinely isn't (on macOS every /tmp and /var path is
 	// a symlink into /private). Comparing the two forms directly reads a repo
 	// root as "outside itself".
-	localPath := params.LocalPath
-	if resolved, evalErr := filepath.EvalSymlinks(localPath); evalErr == nil {
-		localPath = resolved
-	}
+	localPath := canonicalRepoPath(params.LocalPath)
 	rel, err := filepath.Rel(gitRoot, localPath)
 	if err != nil {
 		return nil, fmt.Errorf("execenv: locate %q inside repo %q: %w", localPath, gitRoot, err)
@@ -371,17 +388,18 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 	// add`, and the branch decision, which has to see a branch that another task
 	// is creating at the same moment. The lock is cross-process because every
 	// prepare runs in its own helper process (#7434).
-	unlock, err := lockGitRoot(gitRoot, logger)
+	lease, err := lockGitRoot(gitRoot, gitSection{TaskID: params.TaskID, Op: "prepare"}, logger)
 	if err != nil {
 		return nil, err
 	}
-	defer unlock()
+	defer lease.unlock()
 
 	if _, statErr := os.Stat(worktreePath); statErr == nil {
 		// Prepare wipes and recreates envRoot, so an existing worktree path
 		// means a stale registration in the user's repo pointing here. Remove
 		// both rather than failing the task.
 		removeLocalWorktreeDir(gitRoot, worktreePath, logger)
+		lease.mark("remove_stale_worktree")
 	}
 
 	// Self-heal registrations orphaned by a crashed daemon: their env roots are
@@ -392,6 +410,7 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 			"git_root", gitRoot, "output", out, "error", pruneErr)
 	}
 	pruneOrphanedStateRefs(gitRoot, logger)
+	lease.mark("prune")
 
 	headSHA, err := runGitTrimmed(gitRoot, "rev-parse", "--verify", "HEAD")
 	if err != nil {
@@ -406,6 +425,7 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 	if err := checkUntrackedReplayable(gitRoot, logger); err != nil {
 		return nil, err
 	}
+	lease.mark("check_untracked")
 
 	// The commit describing the user's directory as this task sees it — their
 	// tracked edits and their untracked files in one tree. Everything below
@@ -420,17 +440,20 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 		return nil, fmt.Errorf("execenv: could not capture the uncommitted changes in %q, "+
 			"so the worktree would not match what you have on disk: %w", gitRoot, err)
 	}
+	lease.mark("snapshot")
 
 	plan := resolveTaskBranch(gitRoot, params, headSHA, logger)
 	actualBranch, createdBranch, err := addLocalWorktree(gitRoot, worktreePath, plan, params.TaskID)
 	if err != nil {
 		return nil, err
 	}
+	lease.mark("worktree_add")
 
 	wt := &LocalWorktree{
 		GitRoot:       gitRoot,
 		Path:          worktreePath,
 		WorkDir:       filepath.Join(worktreePath, rel),
+		SourcePath:    localPath,
 		Branch:        actualBranch,
 		BaseCommit:    plan.base,
 		Continued:     plan.continues,
@@ -469,6 +492,7 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 		rollback()
 		return nil, replayErr
 	}
+	lease.mark("replay")
 	wt.ReplayConflicts = replay.conflicts
 	// An unresolved merge means the branch does not carry this turn's snapshot
 	// yet; only a commit after the agent resolves can put it there.
@@ -523,6 +547,7 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 			logger.Warn("execenv: could not record the task branch before the run (non-fatal; Finalize records the delivered tip)",
 				"branch", wt.Branch, "error", err)
 		}
+		lease.mark("baseline")
 	}
 
 	// Note on keeping sidecars out of the delivered branch: we deliberately do
@@ -532,25 +557,41 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 	// status` shows in the user's checkout, which is theirs, not ours. Instead
 	// the daemon runs the existing CleanupRuntimeConfig + CleanupSidecars pass
 	// over the worktree before Finalize, so the sidecars are simply gone by the
-	// time the daemon commits. ProtectRuntimeConfig separately hides tracked
-	// instruction files from commits the agent makes while the brief is present.
+	// time the daemon commits. For commits the agent makes while they are still
+	// there, ProtectRuntimeConfig hides a tracked instruction file and
+	// RuntimeFileGitExcludes covers the untracked files.
 
 	// Materialize configured gitignored dependencies/caches (`.multica/worktree.toml`
 	// or `.worktreeinclude`) from the user's gitRoot using CoW or controlled
 	// shared links. Runs after the baseline commit so only gitignored paths are
 	// populated and git status stays clean.
-	if matRes, matErr := worktreemat.Materialize(context.Background(), worktreemat.MaterializeOptions{
+	//
+	// The repository lock is released first: this takes as long as the
+	// dependencies are big, and it writes nothing siblings share, only this
+	// worktree's own directory and its own entry under worktrees/. A sibling's
+	// prune leaves that entry alone because the directory exists. Reading the
+	// user's directory is covered by the daemon's per-path lock, which is held
+	// until this whole prepare returns.
+	lease.unlock()
+	matCtx, cancelMat := context.WithTimeout(context.Background(), materializeTimeout)
+	defer cancelMat()
+	matStart := time.Now()
+	matRes, matErr := materializeWorktree(matCtx, worktreemat.MaterializeOptions{
 		WorktreeDir:     worktreePath,
 		CowSourceDir:    gitRoot,
 		SharedSourceDir: gitRoot,
 		Logger:          logger,
-	}); matErr == nil && logger != nil && (len(matRes.Cloned) > 0 || len(matRes.Copied) > 0 || len(matRes.Linked) > 0 || len(matRes.BudgetExceeded) > 0) {
+	})
+	timedOut := matCtx.Err() != nil
+	if matErr == nil && logger != nil && (timedOut || len(matRes.Cloned) > 0 || len(matRes.Copied) > 0 || len(matRes.Linked) > 0 || len(matRes.BudgetExceeded) > 0) {
 		logger.Info("execenv: materialized worktree paths",
 			"path", worktreePath,
 			"cloned", len(matRes.Cloned),
 			"copied", len(matRes.Copied),
 			"linked", len(matRes.Linked),
 			"budget_exceeded", len(matRes.BudgetExceeded),
+			"took", time.Since(matStart).Round(time.Millisecond),
+			"timed_out", timedOut,
 		)
 	}
 
@@ -595,6 +636,10 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 // no way back, and a warning in the daemon log is not an acceptable substitute
 // for the user's changes. The surviving worktree stays registered in the
 // user's repo, so `git worktree list` points straight at it.
+//
+// A worktree a declared environment still serves from is delivered the same
+// way but stays on disk, off its branch, until ReleaseRetainedWorktree removes
+// it after that environment ends (#11153).
 func (w *LocalWorktree) Finalize(logger *slog.Logger) (LocalWorktreeOutcome, error) {
 	if w == nil {
 		return LocalWorktreeOutcome{}, nil
@@ -612,7 +657,7 @@ func (w *LocalWorktree) Finalize(logger *slog.Logger) (LocalWorktreeOutcome, err
 	var detached string
 	defer func() { deleteDetachedWorktree(detached, logger) }()
 
-	unlock, err := lockGitRoot(w.GitRoot, logger)
+	lease, err := lockGitRoot(w.GitRoot, gitSection{TaskID: w.taskID, Op: "finalize"}, logger)
 	if err != nil {
 		// Nothing has been committed or removed yet, so the agent's work is
 		// still sitting in the worktree. Report it as preserved rather than
@@ -622,7 +667,7 @@ func (w *LocalWorktree) Finalize(logger *slog.Logger) (LocalWorktreeOutcome, err
 		return outcome, fmt.Errorf("could not lock %q to finalize branch %s: %w; "+
 			"the work is preserved in the worktree at %s", w.GitRoot, w.Branch, err, w.Path)
 	}
-	defer unlock()
+	defer lease.unlock()
 
 	// Something before the commit went wrong in a way that would make the
 	// delivered branch misleading. Commit nothing and keep the worktree: the
@@ -784,17 +829,41 @@ func (w *LocalWorktree) Finalize(logger *slog.Logger) (LocalWorktreeOutcome, err
 				w.Branch, recErr, w.Path, w.GitRoot)
 		}
 	}
+	lease.mark("commit")
 
-	var removeErr error
-	if detached, removeErr = w.detachDir(logger); removeErr != nil {
-		outcome.PreservedPath = w.Path
-		return outcome, fmt.Errorf(
-			"could not remove finalized worktree for branch %s: %w; the task worktree remains at %s",
-			w.Branch, removeErr, w.Path)
+	release, removable := func() {}, true
+	if w.ReserveRemoval != nil {
+		release, removable = w.ReserveRemoval(w.Path)
+	}
+	if removable {
+		defer release()
+		var removeErr error
+		detached, removeErr = w.detachDir(logger)
+		lease.mark("detach_worktree")
+		if removeErr != nil {
+			outcome.PreservedPath = w.Path
+			return outcome, fmt.Errorf(
+				"could not remove finalized worktree for branch %s: %w; the task worktree remains at %s",
+				w.Branch, removeErr, w.Path)
+		}
+	} else {
+		retainErr := w.retain(tip, dropped)
+		lease.mark("retain_worktree")
+		if retainErr != nil {
+			outcome.PreservedPath = w.Path
+			return outcome, fmt.Errorf(
+				"could not keep the worktree of branch %s for the environment running from it: %w; the task worktree remains at %s",
+				w.Branch, retainErr, w.Path)
+		}
 	}
 
 	if dropped {
-		dropBranch(w.GitRoot, w.Branch, logger)
+		// A retained worktree keeps its path, so this branch is the only thing
+		// the conversation's next run can resume from. ReleaseRetainedWorktree
+		// drops it if that run never came.
+		if removable {
+			dropBranch(w.GitRoot, w.Branch, logger)
+		}
 		outcome.Branch = ""
 	}
 
@@ -806,6 +875,7 @@ func (w *LocalWorktree) Finalize(logger *slog.Logger) (LocalWorktreeOutcome, err
 			"leftover_ref", outcome.LeftoverRef,
 			"produced_work", producedWork,
 			"continued", w.Continued,
+			"retained_for_environment", !removable,
 		)
 	}
 	return outcome, nil
@@ -827,7 +897,7 @@ func (w *LocalWorktree) Discard(logger *slog.Logger) {
 		}
 		return
 	}
-	unlock, err := lockGitRoot(w.GitRoot, logger)
+	lease, err := lockGitRoot(w.GitRoot, gitSection{TaskID: w.taskID, Op: "discard"}, logger)
 	if err != nil {
 		// Best-effort by contract: every step below only logs on failure. The
 		// registration this leaves behind is pruned by the next prepare on
@@ -838,7 +908,7 @@ func (w *LocalWorktree) Discard(logger *slog.Logger) {
 		}
 		return
 	}
-	defer unlock()
+	defer lease.unlock()
 	removeLocalWorktreeDir(w.GitRoot, w.Path, logger)
 	// Same rule as every other teardown: a branch this prepare did not create
 	// belongs to the turns before it and outlives this task.
@@ -960,23 +1030,29 @@ func (w *LocalWorktree) leftoversStayOffBranch() bool {
 //
 // Returns "" and no error when `git add -A` would stage nothing beyond tip.
 func (w *LocalWorktree) saveLeftovers(tip string, logger *slog.Logger) (string, error) {
-	tree, err := stagedWorktreeTree(w.Path)
-	if err != nil {
-		return "", err
-	}
 	tipTree, err := runGitTrimmed(w.Path, "rev-parse", "--verify", tip+"^{tree}")
 	if err != nil {
 		return "", fmt.Errorf("resolve the tree of %s: %w", shortID(tip), err)
 	}
-	if tree == tipTree {
+	return w.saveChangesSince(tipTree, tip, leftoverCommitMessage, logger)
+}
+
+// saveChangesSince is saveLeftovers for everything beyond savedTree, which an
+// earlier commit or ref already holds.
+func (w *LocalWorktree) saveChangesSince(savedTree, tip string, message func(branch string, files []string) string, logger *slog.Logger) (string, error) {
+	tree, err := stagedWorktreeTree(w.Path)
+	if err != nil {
+		return "", err
+	}
+	if tree == savedTree {
 		return "", nil
 	}
-	changed, err := runGitTrimmed(w.Path, "diff", "--name-status", "--no-renames", tipTree, tree)
+	changed, err := runGitTrimmed(w.Path, "diff", "--name-status", "--no-renames", savedTree, tree)
 	if err != nil {
 		return "", fmt.Errorf("list the uncommitted changes: %w", err)
 	}
 	files := strings.Split(changed, "\n")
-	args := append(commitIdentityArgs(w.Path), "commit-tree", tree, "-p", tip, "-m", leftoverCommitMessage(w.Branch, files))
+	args := append(commitIdentityArgs(w.Path), "commit-tree", tree, "-p", tip, "-m", message(w.Branch, files))
 	commit, err := runGitTrimmed(w.Path, args...)
 	if err != nil {
 		return "", fmt.Errorf("git commit-tree: %w", err)
@@ -998,7 +1074,7 @@ func (w *LocalWorktree) saveLeftovers(tip string, logger *slog.Logger) (string, 
 		}
 	}
 	if logger != nil {
-		logger.Info("execenv: the agent committed its own work; kept what it left uncommitted off the branch",
+		logger.Info("execenv: saved uncommitted worktree changes off the branch",
 			"branch", w.Branch, "leftover_ref", ref, "files", len(files))
 	}
 	return ref, nil
@@ -1014,14 +1090,31 @@ func leftoverCommitMessage(branch string, files []string) string {
 	b.WriteString("commit's parent is what the run delivered: `git show --stat <this commit>`\n")
 	b.WriteString("lists the changes, and `git restore --source=<this commit> -- <path>`\n")
 	b.WriteString("brings one back.\n\n")
+	writeLeftoverPaths(&b, files)
+	return b.String()
+}
+
+// lateChangesCommitMessage is leftoverCommitMessage for what changed in a
+// retained worktree after its run had delivered.
+func lateChangesCommitMessage(branch string, files []string) string {
+	var b strings.Builder
+	b.WriteString("multica: changes made after the run was delivered\n\n")
+	fmt.Fprintf(&b, "The worktree of %s was kept for an environment running from it. These\n", branch)
+	b.WriteString("changes were made there after the run had delivered the branch, and were\n")
+	b.WriteString("saved when the worktree was removed. `git restore --source=<this commit> --\n")
+	b.WriteString("<path>` brings one back.\n\n")
+	writeLeftoverPaths(&b, files)
+	return b.String()
+}
+
+func writeLeftoverPaths(b *strings.Builder, files []string) {
 	for i, file := range files {
 		if i == maxLeftoverPathsInMessage {
-			fmt.Fprintf(&b, "…and %d more\n", len(files)-i)
+			fmt.Fprintf(b, "…and %d more\n", len(files)-i)
 			break
 		}
 		b.WriteString(file + "\n")
 	}
-	return b.String()
 }
 
 // leftoverRef is where one turn's leftovers on branch are kept.
@@ -1305,13 +1398,24 @@ func resolveGitRoot(dir string) (string, error) {
 			"but its project resource is set to execution_mode=worktree; "+
 			"initialise a repository there or switch the resource back to in_place", dir)
 	}
-	// EvalSymlinks so the root matches the path git reports from inside the
+	// Canonical so the root matches the path git reports from inside the
 	// worktree later — on macOS /tmp vs /private/tmp otherwise produce two
 	// different lock keys for one repo.
-	if resolved, evalErr := filepath.EvalSymlinks(root); evalErr == nil {
-		root = resolved
+	return canonicalRepoPath(filepath.FromSlash(root)), nil
+}
+
+// canonicalRepoPath is the one spelling repository paths are compared in. Git
+// for Windows reports a repository reached through a directory junction at the
+// junction's target, and filepath.EvalSymlinks does not follow junctions, so
+// the configured path and git's answer have to be resolved the same way.
+func canonicalRepoPath(path string) string {
+	if resolved, err := util.ResolveSymlinks(path); err == nil {
+		return resolved
 	}
-	return filepath.Clean(root), nil
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return filepath.Clean(path)
 }
 
 // captureUserSnapshot records the user's working directory as one commit: their

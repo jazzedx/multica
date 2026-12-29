@@ -52,7 +52,7 @@ export function useInboxBatchSelection(keys: readonly string[], resetKey?: unkno
   }, [keySet]);
 
   useEffect(() => {
-    setSelected(new Set());
+    setSelected((prev) => prev.size ? new Set<string>() : prev);
     anchorRef.current = null;
   }, [resetKey]);
 

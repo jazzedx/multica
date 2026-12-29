@@ -266,19 +266,45 @@ func (h *Handler) squadRunOfComment(ctx context.Context, issue db.Issue, comment
 	return task, err == nil && task.IssueID == issue.ID && task.AgentID == comment.AuthorID && task.SquadID.Valid
 }
 
-// replaysQuestionDiscussion reports whether a replayed reply was discussion
-// under an open question when it was written. The reply records only the agent
-// that asked (suppressOpenQuestionAsker), while its route leads to the
-// replier's own copy, which has to stay quiet for the same reason. A deleted
-// comment no longer says that it was a question; the reply's record does. A
-// reply that cannot be read starts nothing.
-func (h *Handler) replaysQuestionDiscussion(ctx context.Context, issue db.Issue, parent *db.Comment, opts commentTriggerComputeOptions) bool {
-	if opts.FreshReply || opts.QuestionAnswer || !opts.ExcludeTriggerCommentID.Valid ||
-		parent == nil || parent.AuthorType != "agent" || (parent.Question == nil && !parent.DeletedAt.Valid) {
+// A plain reply can continue an asking agent. A reply under another
+// person's private copy, however, is not a request to start a different
+// agent on the replier's computer. Explicit mentions still take precedence.
+func (h *Handler) otherCopyQuestion(ctx context.Context, parent *db.Comment, memberID string) bool {
+	if parent == nil || parent.AuthorType != "agent" || parent.Question == nil || parent.QuestionAnsweredAt.Valid || parent.DeletedAt.Valid {
 		return false
 	}
+	agent, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: parent.AuthorID, WorkspaceID: parent.WorkspaceID})
+	return err != nil || (agent.DefinitionSourceID.Valid && uuidToString(agent.OwnerID) != memberID)
+}
+
+func (h *Handler) suppressSharedQuestionAsker(ctx context.Context, parent *db.Comment, actorType, actorID, content string, suppress []pgtype.UUID) []pgtype.UUID {
+	if actorType == "member" && h.otherCopyQuestion(ctx, parent, actorID) && !hasAgentOrSquadMention(util.ParseMentions(content)) && !slices.Contains(suppress, parent.AuthorID) {
+		return append(suppress, parent.AuthorID)
+	}
+	return suppress
+}
+
+func (h *Handler) suppressEditedSharedQuestionAsker(ctx context.Context, existing db.Comment, actorType, actorID, content string, suppress []pgtype.UUID) []pgtype.UUID {
+	if actorType != "member" || !existing.ParentID.Valid {
+		return suppress
+	}
+	parent, err := h.Queries.GetCommentInWorkspace(ctx, db.GetCommentInWorkspaceParams{ID: existing.ParentID, WorkspaceID: existing.WorkspaceID})
+	if err != nil || parent.IssueID != existing.IssueID {
+		return existing.SuppressedAgentIds
+	}
+	return h.suppressSharedQuestionAsker(ctx, &parent, actorType, actorID, content, suppress)
+}
+
+// Replay the saved decision even after the question is closed or deleted.
+func (h *Handler) sharedQuestionDiscussion(ctx context.Context, issue db.Issue, parent *db.Comment, memberID string, opts commentTriggerComputeOptions) bool {
+	if parent == nil || parent.AuthorType != "agent" || (parent.Question == nil && !parent.DeletedAt.Valid) {
+		return false
+	}
+	if !opts.ExcludeTriggerCommentID.Valid {
+		return h.otherCopyQuestion(ctx, parent, memberID)
+	}
 	reply, err := h.Queries.GetCommentInWorkspace(ctx, db.GetCommentInWorkspaceParams{ID: opts.ExcludeTriggerCommentID, WorkspaceID: issue.WorkspaceID})
-	return err != nil || slices.Contains(reply.SuppressedAgentIds, parent.AuthorID)
+	return err != nil || reply.IssueID != issue.ID || slices.Contains(reply.SuppressedAgentIds, parent.AuthorID)
 }
 
 // addCommentTrigger keeps one trigger per agent: two owners of a thread can

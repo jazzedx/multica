@@ -100,9 +100,18 @@ func TestAgentRunsHideForeignWorkDirs(t *testing.T) {
 					continue
 				}
 				sees := user == w.owner || user == startedBy[run]
-				result, _ := row.Result.(map[string]any)
-				if (row.WorkDir != "") != sees || (row.DurableWorkDir != "") != sees || (result["work_dir"] != nil) != sees || (result["durable_work_dir"] != nil) != sees {
-					t.Errorf("%s, %s: run %s = %q, %q, %v; want the paths shown %v", path, name, run, row.WorkDir, row.DurableWorkDir, result, sees)
+				if (row.WorkDir != "") != sees || (row.DurableWorkDir != "") != sees {
+					t.Errorf("%s, %s: run %s = %q, %q; want the paths shown %v", path, name, run, row.WorkDir, row.DurableWorkDir, sees)
+				}
+				// History omits the result even for the owner. The workspace
+				// snapshot carries it and must redact both repeated paths.
+				if path == "snapshot" {
+					result, _ := row.Result.(map[string]any)
+					if (result["work_dir"] != nil) != sees || (result["durable_work_dir"] != nil) != sees {
+						t.Errorf("%s, %s: run %s result = %v; want the paths shown %v", path, name, run, result, sees)
+					}
+				} else if row.Result != nil {
+					t.Errorf("%s, %s: run %s unexpectedly included its result", path, name, run)
 				}
 				if redacted := private && run == copyRun; !redacted && row.RelativeWorkDir != "repo" {
 					t.Errorf("%s, %s: display path = %q", path, name, row.RelativeWorkDir)

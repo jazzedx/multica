@@ -47,7 +47,7 @@ export function FeedbackHandlerCell({
         title={hint}
         className={cn(
           fullCell
-            ? "flex max-w-full items-center gap-1 px-3.5 py-3"
+            ? "flex max-w-full items-center gap-1 px-4 py-3"
             : "inline-flex max-w-full items-center gap-1",
           className,
         )}
@@ -81,7 +81,7 @@ export function FeedbackHandlerCell({
           }
           className={cn(
             fullCell
-              ? "absolute inset-0 flex w-full items-center gap-1 px-3.5 text-left transition-colors hover:bg-surface-hover hover:text-foreground"
+              ? "absolute inset-0 flex w-full items-center gap-1 px-4 text-left transition-colors hover:bg-surface-hover hover:text-foreground"
               : "inline-flex max-w-full items-center gap-1 rounded-md px-1 -mx-1 text-left transition-colors hover:bg-surface-hover hover:text-foreground",
             className,
           )}

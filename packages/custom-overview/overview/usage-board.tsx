@@ -375,7 +375,7 @@ function AgentTimeCard({
         {rows.length === 0 ? (
           <div className="flex min-h-24 items-center justify-center text-body text-muted-foreground">{noData}</div>
         ) : rows.map((row) => (
-          <div key={row.agentId} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+          <div key={row.agentId} className="flex flex-wrap items-center gap-3 px-3 py-2">
             <span className="min-w-0 flex-1">
               <span className="block truncate text-body font-medium">
                 {agentLabel(row.agentId, agentNames, agentLabels)}
@@ -773,13 +773,13 @@ function RankRow({
       <span className="w-10 shrink-0 text-right text-caption tabular-nums text-muted-foreground">{share}%</span>
     </>
   );
-  if (!onSelect) return <div className="flex items-center gap-3 px-3 py-2.5">{content}</div>;
+  if (!onSelect) return <div className="flex items-center gap-3 px-3 py-2">{content}</div>;
   return (
     <button
       type="button"
       data-testid={testId}
       onClick={onSelect}
-      className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-muted/45"
+      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted/45"
     >
       {content}
     </button>
@@ -1234,7 +1234,7 @@ export function UsageBoard({ wsId, agents, squads }: {
     [runTasks, selectedRunId],
   );
   const stageMessagesQuery = useStageMessages(
-    selectedRunId ?? "",
+    selectedRun ?? { id: "", completed_at: null },
     !!selectedRun && isLiveRun(selectedRun),
   );
   const stageRows = useMemo(
@@ -1544,7 +1544,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                     const run = runTime(task);
                     return (
                       <div key={task.id} className={cn(
-                        "flex flex-wrap items-center gap-3 px-3 py-2.5",
+                        "flex flex-wrap items-center gap-3 px-3 py-2",
                         selectedRunId === task.id && "bg-muted/40",
                       )}>
                         <span className="min-w-0 flex-1">
@@ -1692,7 +1692,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                             resetStageDrill();
                             setState({ projectId: state.projectId, issueId: issue.id, showRoles: false });
                           }}
-                          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-muted/45"
+                          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted/45"
                         >
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-body font-medium">{issue.title}</span>

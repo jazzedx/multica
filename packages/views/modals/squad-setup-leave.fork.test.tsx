@@ -21,6 +21,7 @@ vi.mock("@multica/core/api", async (original) => ({
       workspace_id: "ws-1", user_id: "me", missing: [{ id: "lead", name: "Shared reviewer" }],
     }),
     createIssue: mocks.createIssue,
+    suggestIssueRelations: async () => ({ items: [], degraded: false }),
     updateIssue: mocks.updateIssue,
     listProperties: async () => ({ properties: [] }),
     listProjects: async () => ({ projects: [] }),
@@ -67,7 +68,6 @@ vi.mock("../editor", async (original) => {
   });
   return { ...(await original<typeof import("../editor")>()), ContentEditor: editor, TitleEditor: editor };
 });
-vi.mock("./limit-recovery-dialog", () => ({ LimitRecoveryDialog: () => null }));
 
 function openModal(modal: "create-issue" | "issue-run-confirm", data: Record<string, unknown>) {
   const navigation = {
@@ -91,7 +91,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useIssueDraftStore.setState({ isolatedDraftBackup: undefined });
   useIssueDraftStore.getState().clearDraft();
-  useIssueDraftStore.getState().setManual({ title: "Ship it", description: "Details" });
+  useIssueDraftStore.getState().setDraft({ title: "Ship it", description: "Details" });
 });
 afterEach(() => {
   act(() => useModalStore.getState().close());
@@ -115,7 +115,7 @@ describe("connecting a computer from the squad setup dialog", () => {
     await connect();
     expect(mocks.push).toHaveBeenCalledWith("/acme/runtimes");
     expect(useModalStore.getState().modal).toBeNull();
-    expect(useIssueDraftStore.getState().draft.manual).toMatchObject({ title: "Ship it", description: "Details" });
+    expect(useIssueDraftStore.getState().draft).toMatchObject({ title: "Ship it", description: "Details" });
     expect(mocks.createIssue).not.toHaveBeenCalled();
   });
 
@@ -126,6 +126,6 @@ describe("connecting a computer from the squad setup dialog", () => {
     expect(mocks.push).not.toHaveBeenCalled();
     expect(mocks.openInNewTab).toHaveBeenCalledWith("/acme/runtimes", undefined, { activate: true });
     expect(useModalStore.getState().modal).toBe("create-issue");
-    expect(useIssueDraftStore.getState().draft.manual.title).toBe("From a document");
+    expect(useIssueDraftStore.getState().draft.title).toBe("From a document");
   });
 });

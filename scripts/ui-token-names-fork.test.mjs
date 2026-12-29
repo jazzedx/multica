@@ -53,3 +53,11 @@ test("follows the stylesheets, so a new token needs no change to the check", () 
   assert.equal(namesUnknownToken("var(--danger-foreground)", tokens), false);
   assert.equal(namesUnknownToken("bg-hero", tokens), true);
 });
+
+test("accepts only declared custom utilities and the ring width group", () => {
+  const tokens = definedTokens("@utility text-sidebar-label { font-size: 12px; }");
+  assert.equal(namesUnknownToken("text-sidebar-label", tokens), false);
+  assert.equal(namesUnknownToken("text-sidebar-labl", tokens), true);
+  assert.equal(namesUnknownToken("ring-w", tokens), false);
+  assert.equal(namesUnknownToken("ring-undeclared", tokens), true);
+});

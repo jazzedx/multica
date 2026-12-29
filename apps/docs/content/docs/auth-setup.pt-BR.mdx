@@ -8,6 +8,8 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 O Multica autentica usuários com códigos de verificação por e-mail por padrão; o OAuth do Google pode ser adicionado em seguida. As restrições de cadastro definem apenas se novas contas podem ser criadas — usuários existentes continuam podendo entrar, a menos que você também configure uma lista de permissão de acesso para toda a instância com `ACCESS_ALLOWED_EMAILS`.
 
+Com `MULTICA_AUTH_MODE=email`, você também pode proteger sua conta com uma chave de acesso ou um aplicativo autenticador. Veja [Verificação em duas etapas](/two-step-verification).
+
 ## Senhas para membros existentes [#member-passwords]
 
 Na instância auto-hospedada, defina `MULTICA_AUTH_MODE=password` e configure `FRONTEND_ORIGIN` com a origem HTTPS exata acessada pelos membros (esquema, host e porta, se houver). Mantenha um `JWT_SECRET` forte e persistente de pelo menos 32 caracteres e remova `MULTICA_DEV_VERIFICATION_CODE` do ambiente. Aplique as migrações e recrie o backend com essa configuração. Cada membro escolhe sua senha. Os códigos por e-mail e o login com Google ficam desativados. O login funciona sem SMTP nem Resend.
@@ -107,7 +109,7 @@ SMTP_EHLO_NAME=mail.example.com
 
 ### Comportamento sem um serviço de e-mail
 
-O servidor ainda inicia, mas os códigos de verificação e links de convite são gravados apenas no log; nenhum e-mail é enviado. Esse modo serve apenas para desenvolvimento local.
+O servidor ainda inicia, mas os códigos de verificação e links de convite são gravados no log; nenhum e-mail é enviado. Esse modo serve apenas para desenvolvimento local. Proprietários e administradores também podem copiar o [link de convite](/members-roles) em Configurações → Membros.
 
 O log de inicialização informa se o modo atual é `Resend API`, `SMTP relay` ou `DEV mode`.
 

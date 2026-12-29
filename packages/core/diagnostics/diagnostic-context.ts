@@ -54,6 +54,7 @@ type RoutePattern = readonly string[];
 
 const WORKSPACE_ROUTES: readonly RoutePattern[] = [
   ["issues"],
+  ["compose", ":id"],
   ["issues", ":id"],
   ["issues", ":id", "deliverables", ":name"],
   ["projects"],
@@ -86,7 +87,11 @@ const WORKSPACE_ROUTES: readonly RoutePattern[] = [
   ["overview"],
   ["usage"],
   ["boards"],
-  ["overview"],
+  ["company-usage"],
+  ["platform", "admins"],
+  ["cockpit", "requirements"],
+  ["cockpit", "pipeline"],
+  ["cockpit", ":workbench"],
   ["repositories"],
   ["repositories", ":id"],
   ["repositories", ":id", "activity", ":activityId"],

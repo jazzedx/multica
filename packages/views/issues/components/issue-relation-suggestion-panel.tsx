@@ -101,7 +101,7 @@ export function IssueRelationSuggestionPanel({
       <div className="mb-1 flex items-center gap-1.5 text-caption text-muted-foreground">
         <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{t(($) => $.create_issue.relation_suggestions.title)}</span>
-        {loading && <Loader2Icon className="size-3 animate-spin" aria-hidden="true" />}
+        {loading && <Loader2Icon className="size-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
         <Button
           type="button"
           variant="ghost"

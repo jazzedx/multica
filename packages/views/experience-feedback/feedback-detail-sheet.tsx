@@ -544,12 +544,12 @@ export function FeedbackDetailSheet({
                 {tab === "comments" ? (
                   <section aria-label={t(($) => $.feedback_ui.detail.tab_comments)}>
                     {detail.status === "awaiting_verification" && detail.permissions.can_verify ? (
-                      <div className="mb-4 rounded-lg border border-border bg-surface p-3.5">
+                      <div className="mb-4 rounded-lg border border-border bg-surface p-4">
                         <h4 className="mb-2 text-label font-medium">{t(($) => $.feedback_board.verify)}</h4>
-                        <p className="mb-2.5 text-label text-muted-foreground">
+                        <p className="mb-2 text-label text-muted-foreground">
                           {t(($) => $.feedback_board.verify_hint)}
                         </p>
-                        <div className="mb-2.5 flex flex-wrap gap-2">
+                        <div className="mb-2 flex flex-wrap gap-2">
                           <Button
                             size="sm"
                             disabled={transitionMutation.isPending}

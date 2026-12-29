@@ -62,7 +62,7 @@ export function TaskStaleSection({
                 <li key={row.id} className="border-b border-border last:border-b-0">
                   <button
                     type="button"
-                    className="flex w-full min-h-12 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 text-left hover:bg-surface-hover"
+                    className="flex w-full min-h-12 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-left hover:bg-surface-hover"
                     onClick={() => onOpenIssue(row.id)}
                   >
                     <span className="font-mono text-caption font-medium tabular-nums text-foreground">

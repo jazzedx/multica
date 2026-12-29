@@ -395,7 +395,7 @@ function CommentInput({
       {...dropZoneProps}
       {...focusProps}
       className={cn(
-        "relative flex flex-col rounded-lg bg-card ring-1 transition-shadow",
+        "relative flex flex-col rounded-xl bg-card ring-1 transition-shadow",
         focused ? "ring-foreground/25" : "ring-border",
       )}
       ref={voice.rootRef}
@@ -487,10 +487,15 @@ function CommentInput({
       <VoiceSetupDialog voice={voice} />
       <VoiceErrorRow voice={voice} className="mx-2 mb-1" />
       {storageRefusal && (
-        <StorageLimitNotice refusal={storageRefusal} onDismiss={dismissStorageRefusal} className="mx-2 mb-1" />
+        <StorageLimitNotice
+          refusal={storageRefusal}
+          onDismiss={dismissStorageRefusal}
+          onRetry={(file) => lazy.uploadOrQueue([file])}
+          className="mx-2 mb-1"
+        />
       )}
       <ComposerToolbar
-        className="px-1.5 pb-1"
+        className="px-2 pb-2"
         voice={voice}
         hasRecipients={guest || showsTriggerChips}
         recipients={guest ? (

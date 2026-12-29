@@ -47,12 +47,14 @@ func TestIssueDeleteLookupIndexesMigrationAndPlans(t *testing.T) {
 		`CREATE TABLE issue_wakeup (id UUID PRIMARY KEY, issue_id UUID NOT NULL)`,
 		`CREATE TABLE issue_wakeup_receipt (wakeup_id UUID NOT NULL)`,
 		`CREATE TABLE issue_blocker (workspace_id UUID NOT NULL, issue_id UUID NOT NULL, blocker_issue_id UUID NOT NULL)`,
+		`CREATE TABLE issue_relation_link (workspace_id UUID NOT NULL, issue_id UUID NOT NULL, target_issue_id UUID NOT NULL)`,
 	}
 	for _, table := range []string{
 		"issue_vcs_pull_request", "issue_pr_automation", "issue_pull_request_exclusion",
-		"issue_notify_cursor", "issue_environment", "issue_environment_command",
+		"issue_notify_cursor", "issue_pending_report", "issue_environment", "issue_environment_command",
 		"issue_environment_config", "task_context_receipt",
 		"issue_description_collab_state", "issue_description_revision",
+		"task_phase_timing", "task_phase_usage",
 	} {
 		statements = append(statements, `CREATE TABLE `+table+` (issue_id UUID NOT NULL)`)
 	}

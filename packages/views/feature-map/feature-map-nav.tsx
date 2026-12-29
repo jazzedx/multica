@@ -4,6 +4,7 @@ import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import { ChevronRight, Compass } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
+import { localVoiceAPI } from "../platform/local-voice";
 import {
   FEATURE_SECTIONS,
   FEATURE_SPACES,
@@ -26,7 +27,7 @@ export type FeatureMapFlyoutPlacement = "down" | "up";
 const NAV_ROW =
   "group/nav relative flex items-center rounded-lg text-muted-foreground transition-colors duration-150 ease-ui-out hover:bg-surface-hover hover:text-foreground data-[open=true]:bg-surface-hover data-[open=true]:text-foreground data-[selected=true]:bg-surface-selected data-[selected=true]:text-foreground data-[selected=true]:hover:bg-surface-selected data-[selected=true]:data-[open=true]:bg-surface-selected";
 const NAV_MAIN =
-  "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-transparent px-2 text-left text-body focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 data-[selected=true]:font-medium";
+  "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-transparent px-2 text-left text-body focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring data-[selected=true]:font-medium";
 const NAV_TEXT = "flex min-w-0 items-center gap-1.5";
 const NAV_ISLAND =
   "relative hidden w-42 shrink-0 flex-col gap-px self-start overflow-visible rounded-lg border border-surface-border bg-surface p-1.5 shadow-menu sm:flex";
@@ -36,7 +37,7 @@ const NAV_FLYOUT =
   "absolute top-[-7px] left-full z-10 ml-2.5 flex w-40 flex-col gap-px rounded-lg border border-floating-border bg-surface-raised p-1 shadow-menu before:absolute before:inset-y-0 before:-left-3.5 before:w-3.5 before:content-['']";
 const NAV_FLYOUT_UP = "data-[placement=up]:top-auto data-[placement=up]:bottom-[-7px]";
 const FLYOUT_ITEM =
-  "flex h-8 items-center gap-2 rounded-md border border-transparent px-2 text-left text-body text-muted-foreground transition-colors duration-150 ease-ui-out hover:bg-surface-hover hover:text-foreground aria-[current=true]:bg-surface-selected aria-[current=true]:font-medium aria-[current=true]:text-foreground aria-[current=true]:hover:bg-surface-selected focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none";
+  "flex h-8 items-center gap-2 rounded-md border border-transparent px-2 text-left text-body text-muted-foreground transition-colors duration-150 ease-ui-out hover:bg-surface-hover hover:text-foreground aria-[current=true]:bg-surface-selected aria-[current=true]:font-medium aria-[current=true]:text-foreground aria-[current=true]:hover:bg-surface-selected focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none";
 
 const CLOSE_DELAY_MS = 160;
 
@@ -134,7 +135,9 @@ export function FeatureMapNav({
 
   const renderSpace = (space: FeatureSpace) => {
     const name = resolveLabel(space.label);
-    const sections = featureSectionsInSpace(space.id);
+    const sections = featureSectionsInSpace(space.id).filter(
+      (section) => section.id !== "settings_device" || localVoiceAPI() !== undefined,
+    );
     const expandable = sections.length > 1;
     const selected = scope.kind !== "all" && scope.space === space.id;
     const currentSection = scope.kind === "section" && scope.space === space.id ? scope.section : null;
@@ -329,7 +332,7 @@ export function FeatureMapTabs({
             data-selected={selected}
             tabIndex={selected ? 0 : -1}
             onClick={() => onSelect(item.id)}
-            className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-transparent px-3 text-body whitespace-nowrap text-muted-foreground transition-colors duration-150 ease-ui-out hover:bg-surface-hover hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 data-[selected=true]:bg-surface-selected data-[selected=true]:font-medium data-[selected=true]:text-foreground data-[selected=true]:hover:bg-surface-selected motion-reduce:transition-none"
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-transparent px-3 text-body whitespace-nowrap text-muted-foreground transition-colors duration-150 ease-ui-out hover:bg-surface-hover hover:text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring data-[selected=true]:bg-surface-selected data-[selected=true]:font-medium data-[selected=true]:text-foreground data-[selected=true]:hover:bg-surface-selected motion-reduce:transition-none"
           >
             <Icon className="size-4 shrink-0" aria-hidden="true" />
             <span>{item.name}</span>

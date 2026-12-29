@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { JUMP_MAX_FRAMES, useJumpToLiveEnd } from "./jump-to-live-end";
+import {
+  JUMP_HIDE_THRESHOLD_PX,
+  JUMP_MAX_FRAMES,
+  JUMP_SHOW_DEBOUNCE_MS,
+  JUMP_SHOW_THRESHOLD_PX,
+  useJumpToLiveEnd,
+} from "./jump-to-live-end";
 
 let rafCallbacks: FrameRequestCallback[] = [];
 
@@ -32,12 +38,14 @@ function defineMetrics(el: HTMLElement, metrics: Metrics) {
 function Harness({
   metrics,
   pin,
+  suppressed = false,
   tailKey = "t1",
   tailIsReply = true,
   paused = true,
 }: {
   metrics: Metrics;
   pin: (el: HTMLElement) => void;
+  suppressed?: boolean;
   tailKey?: string;
   tailIsReply?: boolean;
   paused?: boolean;
@@ -45,9 +53,9 @@ function Harness({
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const { visible, hasNewReply, jump } = useJumpToLiveEnd(el, () => el && pin(el), {
     enabled: true,
+    suppressed: suppressed || !paused,
     tailKey,
     tailIsReply,
-    paused,
   });
   return (
     <div
@@ -71,6 +79,7 @@ function scrollTo(scroller: HTMLElement, top: number) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   rafCallbacks = [];
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
     rafCallbacks.push(cb);
@@ -80,6 +89,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -89,28 +99,56 @@ const toBottom = (el: HTMLElement) => {
 };
 
 describe("useJumpToLiveEnd", () => {
-  it("shows only when the reader is more than a screen above the live end", () => {
+  it("shows past FOLLOW_EDGE_THRESHOLD after the short debounce, eliminating the 1-screen dead zone", () => {
     render(<Harness metrics={{ scrollHeight: 3000, clientHeight: 500 }} pin={toBottom} />);
     const scroller = screen.getByTestId("scroller");
-    scrollTo(scroller, 2500);
+    const bottom = 2500;
+
+    scrollTo(scroller, bottom);
     expect(screen.queryByRole("button")).toBeNull();
 
-    scrollTo(scroller, 2100); // 400px up: still within a screen
+    scrollTo(scroller, bottom - JUMP_SHOW_THRESHOLD_PX);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
     expect(screen.queryByRole("button")).toBeNull();
 
-    scrollTo(scroller, 1000);
+    // Just past 120px up (well inside 1 screen): debounced reveal.
+    scrollTo(scroller, bottom - (JUMP_SHOW_THRESHOLD_PX + 20));
+    expect(screen.queryByRole("button")).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
     expect(screen.getByRole("button", { name: "latest" })).toBeTruthy();
   });
 
-  it("once shown, stays until the reader is within half a screen of the live end", () => {
+  it("hides immediately once back within JUMP_HIDE_THRESHOLD_PX", () => {
     render(<Harness metrics={{ scrollHeight: 3000, clientHeight: 500 }} pin={toBottom} />);
     const scroller = screen.getByTestId("scroller");
-    scrollTo(scroller, 1000);
+    const bottom = 2500;
 
-    scrollTo(scroller, 2100); // 400px up
+    scrollTo(scroller, bottom - 200);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
     expect(screen.getByRole("button", { name: "latest" })).toBeTruthy();
 
-    scrollTo(scroller, 2300); // 200px up
+    scrollTo(scroller, bottom - (JUMP_HIDE_THRESHOLD_PX + 10));
+    expect(screen.getByRole("button", { name: "latest" })).toBeTruthy();
+
+    scrollTo(scroller, bottom - JUMP_HIDE_THRESHOLD_PX);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("stays hidden when suppressed during turn anchoring", () => {
+    render(
+      <Harness metrics={{ scrollHeight: 3000, clientHeight: 500 }} pin={toBottom} suppressed />,
+    );
+    const scroller = screen.getByTestId("scroller");
+    scrollTo(scroller, 1000);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 50);
+    });
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -119,12 +157,18 @@ describe("useJumpToLiveEnd", () => {
     const { rerender } = render(<Harness metrics={metrics} pin={toBottom} tailKey="t1" />);
     const scroller = screen.getByTestId("scroller");
     scrollTo(scroller, 1000);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
 
     rerender(<Harness metrics={metrics} pin={toBottom} tailKey="t2" />);
     expect(screen.getByRole("button", { name: "new reply" })).toBeTruthy();
 
     scrollTo(scroller, 2500);
     scrollTo(scroller, 1000);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
     expect(screen.getByRole("button", { name: "latest" })).toBeTruthy();
   });
 
@@ -133,6 +177,9 @@ describe("useJumpToLiveEnd", () => {
     const { rerender } = render(<Harness metrics={metrics} pin={toBottom} tailKey="t1" />);
     const scroller = screen.getByTestId("scroller");
     scrollTo(scroller, 1000);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
 
     rerender(<Harness metrics={metrics} pin={toBottom} tailKey="u1" tailIsReply={false} />);
     expect(screen.getByRole("button", { name: "latest" })).toBeTruthy();
@@ -142,6 +189,9 @@ describe("useJumpToLiveEnd", () => {
     render(<Harness metrics={{ scrollHeight: 3000, clientHeight: 500 }} pin={toBottom} paused={false} />);
     const scroller = screen.getByTestId("scroller");
     scrollTo(scroller, 1000);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -150,9 +200,15 @@ describe("useJumpToLiveEnd", () => {
     const { rerender } = render(<Harness metrics={metrics} pin={toBottom} paused={false} />);
     const scroller = screen.getByTestId("scroller");
     scrollTo(scroller, 1000);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
     expect(screen.queryByRole("button")).toBeNull();
 
     rerender(<Harness metrics={metrics} pin={toBottom} paused />);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
     expect(screen.getByRole("button", { name: "latest" })).toBeTruthy();
   });
 
@@ -161,6 +217,9 @@ describe("useJumpToLiveEnd", () => {
     const { rerender } = render(<Harness metrics={metrics} pin={toBottom} paused />);
     const scroller = screen.getByTestId("scroller");
     scrollTo(scroller, 1000);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
     expect(screen.getByRole("button", { name: "latest" })).toBeTruthy();
 
     rerender(<Harness metrics={metrics} pin={toBottom} paused={false} />);
@@ -171,12 +230,14 @@ describe("useJumpToLiveEnd", () => {
     const metrics = { scrollHeight: 3000, clientHeight: 500 };
     const pin = vi.fn((el: HTMLElement) => {
       toBottom(el);
-      // Virtuoso measures the rows it lands on: the first aim falls short.
       if (pin.mock.calls.length === 1) metrics.scrollHeight = 4000;
     });
     render(<Harness metrics={metrics} pin={pin} />);
     const scroller = screen.getByTestId("scroller");
     scrollTo(scroller, 0);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "latest" }));
     expect(scroller.scrollTop).toBe(2500);
@@ -191,6 +252,9 @@ describe("useJumpToLiveEnd", () => {
     const pin = vi.fn();
     render(<Harness metrics={{ scrollHeight: 3000, clientHeight: 500 }} pin={pin} />);
     scrollTo(screen.getByTestId("scroller"), 0);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "latest" }));
     for (let i = 0; i < JUMP_MAX_FRAMES + 5; i++) flushFrame();
@@ -202,6 +266,9 @@ describe("useJumpToLiveEnd", () => {
     render(<Harness metrics={{ scrollHeight: 3000, clientHeight: 500 }} pin={pin} />);
     const scroller = screen.getByTestId("scroller");
     scrollTo(scroller, 0);
+    act(() => {
+      vi.advanceTimersByTime(JUMP_SHOW_DEBOUNCE_MS + 10);
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "latest" }));
     fireEvent.wheel(scroller);

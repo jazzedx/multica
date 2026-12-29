@@ -178,7 +178,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
               aria-label={label + " " + (n ?? "—")}
               aria-pressed={scope === key}
               className={cn(
-                "flex min-w-0 flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left text-caption font-medium transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                "flex min-w-0 flex-col items-start gap-1 rounded-xl border px-3 py-2 text-left text-caption font-medium transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
                 scope === key
                   ? "border-brand/60 bg-brand/5 text-foreground"
                   : "bg-card text-muted-foreground",

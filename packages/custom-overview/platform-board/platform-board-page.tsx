@@ -717,7 +717,7 @@ function PlatformBoardReport({
       </dl>
 
       <section className="rounded-lg border border-border bg-card" data-testid="trend-card">
-        <div className="px-4 pt-3.5">
+        <div className="px-4 pt-4">
           <h2 className="text-body font-medium">{t(($) => $.trend.title)}</h2>
           <p className="mt-0.5 text-caption text-muted-foreground" data-testid="trend-note">
             {solo
@@ -729,7 +729,7 @@ function PlatformBoardReport({
           </p>
         </div>
         <div
-          className="flex flex-wrap gap-2 px-4 pt-2.5"
+          className="flex flex-wrap gap-2 px-4 pt-2"
           role="group"
           aria-label={t(($) => $.trend.legend_label)}
           data-testid="trend-legend"
@@ -788,7 +788,7 @@ function PlatformBoardReport({
           openRowId={openRowId}
           onOpenRow={onOpenRow}
         />
-        <p className="mt-2.5 text-caption text-muted-foreground" data-testid="activity-footnote">
+        <p className="mt-2 text-caption text-muted-foreground" data-testid="activity-footnote">
           {t(($) => $.as_of, { time: data.generated_at, timezone: data.timezone })}
           {" · "}
           {t(($) => $.partial_note)}
@@ -996,7 +996,7 @@ function SectionKpi({
   warn?: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-1 border-border px-3 py-2.5 md:border-l md:first:border-l-0">
+    <div className="flex flex-col gap-1 border-border px-3 py-2 md:border-l md:first:border-l-0">
       <dt className="flex items-center gap-1 text-caption text-muted-foreground">
         {label}
         {help ? <HelpTip text={help} /> : null}
@@ -1266,7 +1266,7 @@ function ActivityRanking({
                 aria-expanded={open}
                 data-testid={`ws-row-${row.id}`}
                 onClick={() => onOpenRow(row.id)}
-                className="grid w-full grid-cols-[20px_minmax(0,1fr)_auto_16px] grid-rows-[auto_auto] items-center gap-x-2.5 gap-y-1.5 rounded-md px-1.5 py-2 text-left text-caption transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring @xl:grid-cols-[20px_minmax(0,1fr)_minmax(0,2fr)_auto_16px] @xl:grid-rows-[auto] @xl:gap-y-0"
+                className="grid w-full grid-cols-[20px_minmax(0,1fr)_auto_16px] grid-rows-[auto_auto] items-center gap-x-2 gap-y-1.5 rounded-md px-1.5 py-2 text-left text-caption transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring @xl:grid-cols-[20px_minmax(0,1fr)_minmax(0,2fr)_auto_16px] @xl:grid-rows-[auto] @xl:gap-y-0"
               >
                 <span className="col-start-1 row-start-1 tabular-nums text-muted-foreground">{index + 1}</span>
                 <span className="col-start-2 row-start-1 flex min-w-0 items-center gap-1.5">
@@ -1298,7 +1298,7 @@ function ActivityRanking({
               </button>
               {open ? (
                 <div
-                  className="grid grid-cols-2 gap-2 px-8 py-2.5 md:grid-cols-4"
+                  className="grid grid-cols-2 gap-2 px-8 py-2 md:grid-cols-4"
                   data-testid={`ws-detail-${row.id}`}
                 >
                   {(
@@ -1410,7 +1410,7 @@ function AgentsBody({
                 { key: t(($) => $.agents.outcome.cancelled, { n: "" }).trim(), value: cancelled, color: "var(--muted-foreground)" },
               ]}
             />
-            <div className="flex flex-wrap gap-3.5 pt-2 text-caption text-muted-foreground">
+            <div className="flex flex-wrap gap-4 pt-2 text-caption text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <span aria-hidden="true" className="size-2 rounded-full bg-success" />
                 {t(($) => $.agents.outcome.succeeded, { n: succeeded.toLocaleString(locale) })}
@@ -1560,7 +1560,7 @@ function TasksBody({
           warn
         />
       </SectionKpis>
-      <div className="mt-2 flex flex-wrap gap-3.5 px-1.5 pb-1.5 text-caption text-muted-foreground">
+      <div className="mt-2 flex flex-wrap gap-4 px-1.5 pb-1.5 text-caption text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden="true" className="size-2 rounded-full bg-info" />
           {t(($) => $.tasks.legend_created)}
@@ -1571,7 +1571,7 @@ function TasksBody({
         </span>
       </div>
       <TaskCompletionChart points={trend} />
-      <div className="mt-3 mb-1.5 flex flex-wrap items-center gap-3.5 text-caption text-muted-foreground">
+      <div className="mt-3 mb-1.5 flex flex-wrap items-center gap-4 text-caption text-muted-foreground">
         <span>{t(($) => $.tasks.by_workspace)}</span>
         {(
           [
@@ -1637,7 +1637,7 @@ function TasksBody({
           ) : null}
         </tbody>
       </DataTable>
-      <p className="mt-2.5 text-caption text-muted-foreground">{t(($) => $.tasks.note)}</p>
+      <p className="mt-2 text-caption text-muted-foreground">{t(($) => $.tasks.note)}</p>
     </>
   );
 }
@@ -1732,7 +1732,7 @@ function ProjectsBody({
           ) : null}
         </tbody>
       </DataTable>
-      <p className="mt-2.5 text-caption text-muted-foreground">{t(($) => $.projects.note)}</p>
+      <p className="mt-2 text-caption text-muted-foreground">{t(($) => $.projects.note)}</p>
     </>
   );
 }
@@ -2135,7 +2135,7 @@ function MembersBody({
           </div>
         </>
       )}
-      <p className="mt-2.5 text-caption text-muted-foreground">{t(($) => $.members.note)}</p>
+      <p className="mt-2 text-caption text-muted-foreground">{t(($) => $.members.note)}</p>
     </>
   );
 }
@@ -2308,7 +2308,7 @@ function ModelsBody({
                       color: item.color,
                     }))}
                   />
-                  <div className="flex flex-wrap gap-3.5 pt-2 text-caption text-muted-foreground">
+                  <div className="flex flex-wrap gap-4 pt-2 text-caption text-muted-foreground">
                     {legend.map((item) => (
                       <span key={item.label} className="inline-flex items-center gap-1.5">
                         <span aria-hidden="true" className="size-2 rounded-full" style={{ background: item.color }} />
@@ -2812,7 +2812,7 @@ function CodeBody({
           help={t(($) => $.code.kpi.lines_help)}
         />
       </SectionKpis>
-      <div className="mt-3 mb-1.5 flex flex-wrap items-center gap-3.5 text-caption text-muted-foreground">
+      <div className="mt-3 mb-1.5 flex flex-wrap items-center gap-4 text-caption text-muted-foreground">
         <span>{t(($) => $.code.by_workspace)}</span>
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden="true" className="inline-block h-2 w-2.5 rounded-sm bg-chart-1" />
@@ -2862,7 +2862,7 @@ function CodeBody({
           ) : null}
         </DataTable>
       </div>
-      <p className="mt-2.5 text-caption text-muted-foreground">{t(($) => $.code.note)}</p>
+      <p className="mt-2 text-caption text-muted-foreground">{t(($) => $.code.note)}</p>
     </>
   );
 }

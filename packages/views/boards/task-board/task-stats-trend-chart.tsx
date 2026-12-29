@@ -89,7 +89,7 @@ export function TaskStatsTrendChart({
                 )}
               </div>
               <div
-                className="relative grid items-end gap-2.5"
+                className="relative grid items-end gap-2"
                 style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}
               >
                 {buckets.map((bucket, index) => {
@@ -136,7 +136,7 @@ export function TaskStatsTrendChart({
               </div>
             </div>
           </div>
-          <ul className="m-0 flex list-none flex-wrap gap-3.5 px-4 pb-3 pt-1 text-caption text-muted-foreground">
+          <ul className="m-0 flex list-none flex-wrap gap-4 px-4 pb-3 pt-1 text-caption text-muted-foreground">
             <li className="inline-flex items-center gap-1.5">
               <span className="inline-block size-2.5 rounded-xs bg-brand" />
               {t(($) => $.task.stats.legend_completed)}

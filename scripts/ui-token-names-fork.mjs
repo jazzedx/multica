@@ -33,6 +33,7 @@ export function definedTokens(css) {
   return {
     colors: names(/--color-([a-z0-9-]+)\s*:/g),
     textSizes: names(/--text-([a-z0-9-]+)\s*:/g),
+    utilities: names(/@utility\s+([a-z0-9-]+)\s*\{/g),
     variables: names(/(--[a-zA-Z0-9-]+)\s*:/g),
   };
 }
@@ -70,6 +71,7 @@ const notClasses = new Set([
   "border-beam-light",
   "border-beam-ring",
   "border-top-left-radius",
+  "ring-w", // tailwind-merge class group in packages/ui/lib/utils.ts
   "text-avatar-input",
   "text-overflow",
 ]);
@@ -87,7 +89,7 @@ export function namesUnknownToken(utility, tokens = repoTokens()) {
     if (!paletteVariableRe.test(name) || inlineVariables.has(name)) continue;
     if (!tokens.variables.has(name)) return true;
   }
-  if (notClasses.has(utility)) return false;
+  if (notClasses.has(utility) || tokens.utilities?.has(utility)) return false;
   const match = colorUtilityRe.exec(utility);
   if (!match) return false;
   const [, prefix, value] = match;

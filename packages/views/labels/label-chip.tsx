@@ -3,10 +3,8 @@
 import type { CSSProperties } from "react";
 import type { Label } from "@multica/core/types";
 import { labelTextColor, paletteColor, paletteSlot } from "@multica/core/appearance";
-import { X } from "@multica/ui/icons";
-import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
-import { useT } from "../i18n";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
+import { cn } from "@multica/ui/lib/utils";
 
 /**
  * How a chip paints. `color` (default) is the label's own palette color;
@@ -23,10 +21,14 @@ const TONE_CLASS: Record<Exclude<LabelChipTone, "color">, string> = {
 
 interface LabelChipProps {
   label: Label;
-  onRemove?: () => void;
   className?: string;
   /** @default "color" */
   tone?: LabelChipTone;
+  /**
+   * `outline` is a quiet chip with a colored dot, matching the options of a
+   * custom property. Use it where labels sit in a column of other values.
+   */
+  variant?: "fill" | "outline";
   /**
    * When true, show the full label name without truncation. Use this in
    * management/edit surfaces where users need to see or verify the exact
@@ -37,9 +39,7 @@ interface LabelChipProps {
 }
 
 /**
- * Renders a single label as a colored pill. If `onRemove` is provided, shows
- * an × button that calls it. Used in the issue-detail sidebar, the picker,
- * and the management dialog.
+ * Renders a single label as a colored pill, or as an outlined one with a dot.
  *
  * SECURITY INVARIANT: `LabelChip` sets the color as the `--label-color`
  * custom property (`paletteColor` passes anything that is not a hex through)
@@ -50,8 +50,7 @@ interface LabelChipProps {
  * loosens (named colors, `url(...)`, etc.) this becomes an injection vector
  * into every rule that uses the variable.
  */
-export function LabelChip({ label, onRemove, className, fullName, tone = "color" }: LabelChipProps) {
-  const { t } = useT("labels");
+export function LabelChip({ label, className, variant = "fill", fullName, tone = "color" }: LabelChipProps) {
   const usesPalette = tone === "color";
   const textColor = usesPalette ? labelTextColor(label.color) : null;
   const nameClass = fullName ? "break-all" : "truncate max-w-48";
@@ -63,6 +62,7 @@ export function LabelChip({ label, onRemove, className, fullName, tone = "color"
       data-slot="label-chip"
       data-mc="label-chip"
       data-tone={tone}
+      data-variant={variant}
       data-color={usesPalette ? label.color : undefined}
       data-palette={usesPalette ? (paletteSlot(label.color) ?? undefined) : undefined}
       // `min-w-0` lets the chip shrink when it is a flex item in a width-capped
@@ -71,7 +71,13 @@ export function LabelChip({ label, onRemove, className, fullName, tone = "color"
       // name truncates and the chip keeps its rounded ends.
       // Custom properties rather than inline colors, so a theme can restyle the
       // chip from `var(--label-color)` without `!important`.
-      className={`inline-flex min-w-0 items-center gap-1 rounded-label px-2 py-0.5 text-caption font-medium ${paintClass} ${className ?? ""}`}
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1",
+        variant === "outline"
+          ? "max-w-full rounded-full border border-surface-border px-1.5 py-px text-micro"
+          : cn("rounded-label px-2 py-0.5 text-caption font-medium", paintClass),
+        className,
+      )}
       style={
         usesPalette
           ? ({
@@ -85,28 +91,10 @@ export function LabelChip({ label, onRemove, className, fullName, tone = "color"
       // which only opens when the name is actually cut off.
       aria-label={label.name}
     >
+      {variant === "outline" && <span aria-hidden className="size-2 shrink-0 rounded-full bg-(--label-color)" />}
       <TruncatedTooltip content={fullName ? null : label.name}>
         <span className={nameClass}>{label.name}</span>
       </TruncatedTooltip>
-      {onRemove && (
-        <TooltipHint label={t(($) => $.remove_label, { name: label.name })}>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemove();
-            }}
-            // bg-current/20 uses the computed text color so the hover state is
-            // visible on both light and dark chip backgrounds. hover:bg-black/10
-            // was invisible on darker chips (anything requiring light text).
-            // eslint-disable-next-line no-restricted-syntax -- clear button inside a round label tag
-            className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full hover:bg-current/20 focus:outline-none focus:ring-1 focus:ring-current"
-            aria-label={t(($) => $.remove_label, { name: label.name })}
-          >
-            <X className="h-2.5 w-2.5" strokeWidth={2.5} />
-          </button>
-        </TooltipHint>
-      )}
     </span>
   );
 }

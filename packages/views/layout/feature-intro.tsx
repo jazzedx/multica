@@ -225,7 +225,7 @@ export function FeatureIntroCarousel({
               aria-hidden={!active}
               inert={!active}
               className={cn(
-                "pointer-events-auto w-full shrink-0 transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
+                "pointer-events-auto w-full shrink-0 transition-opacity duration-200 ease-ui-out motion-reduce:transition-none",
                 active ? "opacity-100" : i === index + 1 ? "opacity-40" : "opacity-0",
               )}
             >
@@ -306,7 +306,7 @@ export function IntroArtCard({
   return (
     <div
       className={cn(
-        "w-full rounded-lg bg-surface p-2.5 text-caption shadow-menu ring-1",
+        "w-full rounded-lg bg-surface p-3 text-caption shadow-menu ring-1",
         highlighted ? "ring-brand" : "ring-surface-border",
         className,
       )}

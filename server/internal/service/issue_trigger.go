@@ -264,7 +264,9 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		if err != nil {
 			return declineRun(dispatch.ReasonInternalError)
 		}
-		if !verdict.Ready() && (in.EnteredHandoffStep || !copyWaitsForComputer(leader, verdict)) {
+		// As for a direct agent: only a blocked leader starts no run. An offline
+		// one queues, and the run waits for its machine.
+		if verdict.Blocked() || (in.EnteredHandoffStep && in.WorkflowSquadExecutor.Valid && !verdict.Ready()) {
 			return declineRun(verdict.Reason)
 		}
 		if source == RunSourceStatus && probe.IsSelfLoop != nil && probe.IsSelfLoop(leader.ID) {

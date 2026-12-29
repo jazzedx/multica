@@ -300,7 +300,7 @@ export function IssueWorkflowBar({
             // reads as part of the content frame; the expanded panel scrolls
             // inside the card's max height.
             "gap-0 bg-card py-0 data-[size=sm]:gap-0 data-[size=sm]:py-0",
-            stuck ? "shadow-[var(--surface-shadow)]" : "shadow-none",
+            stuck ? "shadow-surface" : "shadow-none",
           )}
         >
           <CardHeader className="block p-0 px-0 group-data-[size=sm]/card:px-0">
@@ -310,7 +310,7 @@ export function IssueWorkflowBar({
               aria-expanded={open}
               aria-controls={bodyId}
               onClick={() => setOpen(!open)}
-              className="flex w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg px-3 py-3 text-left outline-none transition-colors hover:bg-surface-selected focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50"
+              className="flex w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg px-3 py-3 text-left outline-none transition-colors hover:bg-surface-selected focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:ring-inset focus-visible:outline-ring"
             >
               <Badge
                 variant={stagePlan?.waiting ? "default" : "outline"}

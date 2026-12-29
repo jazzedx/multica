@@ -348,6 +348,10 @@ export function splitTabUrl(url: string): { pathname: string; suffix: string } {
   return { pathname: url.slice(0, cut), suffix: url.slice(cut) };
 }
 
+export function isIssueDraftPath(url: string): boolean {
+  return /^\/[^/]+\/compose\/[^/?#]+$/.test(url);
+}
+
 /**
  * Dedup identity of a tab URL: its pathname (search/hash are view state),
  * plus the list it opens — `?view=` names a saved view and `?scope=` a
@@ -520,33 +524,6 @@ export function sanitizeTabPath(path: string, savedGroupSlug?: string): string |
   if (segments.length === 1) {
     return `/${firstSegment}/issues${suffix}`;
   }
-  // FDE workbench shell: old tab paths normalize to one of the three
-  // workbench subpaths. Only the shared project/req context survives.
-  const params = searchParamsOfSuffix(suffix);
-  const sharedSearch = () => {
-    const next = new URLSearchParams();
-    const project = params.get("project");
-    const req = params.get("req");
-    if (project) next.set("project", project);
-    if (req) next.set("req", req);
-    const qs = next.toString();
-    return qs ? `?${qs}` : "";
-  };
-  if (segments.length === 2 && segments[1] === "omac") {
-    return `/${firstSegment}/cockpit/dev${sharedSearch()}`;
-  }
-  if (segments.length === 2 && segments[1] === "delivery") {
-    return `/${firstSegment}/cockpit/research${sharedSearch()}`;
-  }
-  if (segments.length === 3 && segments[1] === "requirements" && segments[2] === "new") {
-    return `/${firstSegment}/cockpit/research${sharedSearch()}`;
-  }
-  if (segments[1] === "cockpit") {
-    const sub = segments[2];
-    if (sub === "research" || sub === "docs" || sub === "dev" || sub === "requirements") return path;
-    const workbench = params.get("view") === "engineering" ? "dev" : "research";
-    return `/${firstSegment}/cockpit/${workbench}${sharedSearch()}`;
-  }
   return path;
 }
 
@@ -630,7 +607,7 @@ function withBrowsingVisit(
   options: BrowsingVisitOptions = {},
 ): WorkspaceTabGroup {
   const clean = sanitizeTabPath(url);
-  if (!clean || workspaceSlugForPath(clean) !== slug) return group;
+  if (!clean || workspaceSlugForPath(clean) !== slug || isIssueDraftPath(clean)) return group;
   const historyKey = browsingHistoryKeyForUrl(clean);
   const replacedHistoryKey = options.replacedUrl
     ? browsingHistoryKeyForUrl(options.replacedUrl)

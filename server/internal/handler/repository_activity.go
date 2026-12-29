@@ -284,7 +284,7 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		return hist, nil
 	}
 	if a.openOnly {
-		open, err := h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "open", func() (repoactivity.History, error) {
+		open, err := h.cachedRepositoryActivity(ctx, ws, member, repoID, c, a, "open", func() (repoactivity.History, error) {
 			return loadOpen(ctx)
 		})
 		if err != nil {
@@ -298,7 +298,7 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		// The prior-window comparison reads merge timings only, so it skips the
 		// commit sweep and the provenance query; the merges still carry their
 		// origin, from the landing hash alone.
-		hist, err := h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "merges", func() (repoactivity.History, error) {
+		hist, err := h.cachedRepositoryActivity(ctx, ws, member, repoID, c, a, "merges", func() (repoactivity.History, error) {
 			merges, partial, err := c.MergedPulls(ctx, a.since, a.until)
 			hist := repoactivity.History{Merges: merges, Partial: partial}
 			if err != nil {
@@ -330,19 +330,19 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		reads.Add(2)
 		go func() {
 			defer reads.Done()
-			hist, err = h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "history", func() (repoactivity.History, error) {
+			hist, err = h.cachedRepositoryActivity(ctx, ws, member, repoID, c, a, "history", func() (repoactivity.History, error) {
 				return loadHistory(ctx)
 			})
 		}()
 		go func() {
 			defer reads.Done()
-			open, openErr = h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "open", func() (repoactivity.History, error) {
+			open, openErr = h.cachedRepositoryActivity(ctx, ws, member, repoID, c, a, "open", func() (repoactivity.History, error) {
 				return loadOpen(ctx)
 			})
 		}()
 		reads.Wait()
 	} else {
-		hist, err = h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "history", func() (repoactivity.History, error) {
+		hist, err = h.cachedRepositoryActivity(ctx, ws, member, repoID, c, a, "history", func() (repoactivity.History, error) {
 			return loadHistory(ctx)
 		})
 	}

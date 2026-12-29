@@ -81,20 +81,93 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	if task.PriorSessionResumeUnavailable {
 		b.WriteString(sessionContinuityNoticeFor(task))
 	}
-	b.WriteString(execenv.BuildOnBehalfOfBlock(task.InitiatorName, task.InitiatorEmail))
+	resuming := task.PriorSessionID != "" && !opts.forFreshFallback
+	var prior *sessionContextSnapshot
+	if resuming && !task.PriorSessionResumeUnavailable && opts.priorContext != nil {
+		prior = opts.priorContext
+	}
+
+	const (
+		clearOnBehalfOfBlock   = "## On Behalf Of\n\nThis turn has no specific triggering user; apply default workspace and runtime-owner rules.\n\n"
+		clearMemberLocaleBlock = "## Member UI Language\n\nNo saved UI language is set for this member; follow their explicit language instruction or current conversation language.\n\n"
+		clearGitIdentityBlock  = "## Managed Git Identity\n\nManaged Bot Git identity is no longer active for this turn; follow the default checkout Git identity rules.\n\n"
+		clearConnectedApps     = "## Connected Apps\n\nUpdated: no external apps are attached to this run.\n\n"
+	)
+
+	onBehalfOf := execenv.BuildOnBehalfOfBlock(task.InitiatorName, task.InitiatorEmail)
+	onBehalfOfHash := hashNonEmptyContext(onBehalfOf)
+	switch {
+	case prior == nil:
+		if onBehalfOf != "" {
+			b.WriteString(onBehalfOf)
+		} else if resuming {
+			b.WriteString(clearOnBehalfOfBlock)
+		}
+	case onBehalfOfHash != prior.OnBehalfOfHash:
+		if onBehalfOf != "" {
+			b.WriteString(onBehalfOf)
+		} else {
+			b.WriteString(clearOnBehalfOfBlock)
+		}
+	}
+
+	if task.IsProjectMainChat {
+		memberLocale := execenv.BuildProjectChatMemberLanguageBlock(task.ProjectChatMemberLocale)
+		memberLocaleHash := hashNonEmptyContext(memberLocale)
+		switch {
+		case prior == nil:
+			if memberLocale != "" {
+				b.WriteString(memberLocale)
+			}
+		case memberLocaleHash != prior.MemberLocaleHash:
+			if memberLocale != "" {
+				b.WriteString(memberLocale)
+			} else {
+				b.WriteString(clearMemberLocaleBlock)
+			}
+		}
+	}
+
 	agentName := ""
 	if task.Agent != nil {
 		agentName = task.Agent.Name
 	}
-	b.WriteString(execenv.BuildGitIdentityBlock(
+	gitIdentity := execenv.BuildGitIdentityBlockWithAuth(
 		task.AgentGitIdentityMode,
 		agentName,
 		task.InitiatorName,
 		task.InitiatorGitHubLogin,
 		task.IssueIdentifier,
 		task.AutopilotTitle,
-	))
-	b.WriteString(execenv.BuildConnectedAppsBlock(task.ConnectedApps))
+		opts.gitHubCLIAuthMode,
+	)
+	gitIdentityHash := hashNonEmptyContext(gitIdentity)
+	switch {
+	case prior == nil:
+		if gitIdentity != "" {
+			b.WriteString(gitIdentity)
+		} else if resuming {
+			b.WriteString(clearGitIdentityBlock)
+		}
+	case gitIdentityHash != prior.GitIdentityHash:
+		if gitIdentity != "" {
+			b.WriteString(gitIdentity)
+		} else {
+			b.WriteString(clearGitIdentityBlock)
+		}
+	}
+
+	connectedAppsHash := canonicalConnectedAppsHash(task.ConnectedApps)
+	switch {
+	case prior == nil:
+		if block := execenv.BuildConnectedAppsBlock(task.ConnectedApps); block != "" {
+			b.WriteString(block)
+		} else if resuming {
+			b.WriteString(clearConnectedApps)
+		}
+	case connectedAppsHash != prior.ConnectedAppsHash:
+		b.WriteString(execenv.BuildConnectedAppsDeltaBlock(prior.ConnectedApps, task.ConnectedApps))
+	}
 	b.WriteString(buildJoinedWakeupsBlock(task.WakeupJoined))
 	b.WriteString(buildProjectWorkflowBlock(task))
 	b.WriteString(buildParentIssueBlock(task))
@@ -128,7 +201,13 @@ func buildParentIssueBlock(task Task) string {
 	b.WriteString("[Parent issue]\n")
 	fmt.Fprintf(&b, "This issue is a sub-issue of %s \"%s\" (status: %s).", name, p.Title, p.Status)
 	b.WriteString(" The discussion that produced this sub-issue — decisions, trade-offs, mockups — lives on the parent; this issue's description is only the part handed to you.\n")
-	fmt.Fprintf(&b, "Read the parent in the same turn as the reads above: %s, %s, and `multica issue children %s --output json` (what your sibling sub-issues cover). Then expand the parent threads that shaped this sub-issue.\n", getCmd, scanCmd, p.ID)
+	// A first-turn issue record replaces this issue's own reads, not the
+	// parent's (MUL-11514).
+	when := "in the same turn as the reads above"
+	if len(task.FirstTurnIssue) > 0 {
+		when = "in your first turn"
+	}
+	fmt.Fprintf(&b, "Read the parent %s: %s, %s, and `multica issue children %s --output json` (what your sibling sub-issues cover). Then expand the parent threads that shaped this sub-issue.\n", when, getCmd, scanCmd, p.ID)
 	b.WriteString("This issue's description defines your scope; the parent is context. If they conflict, ask on this issue instead of picking one.\n\n")
 	return b.String()
 }
@@ -193,6 +272,7 @@ type promptOpts struct {
 	// Zero means "use time.Now()"; tests inject a fixed instant.
 	now                         time.Time
 	requestDraft                string
+	inPlaceLocalDirectory       bool
 	sharedLocalDirectory        bool
 	skillDirectories            map[string]string
 	omitChatMessage             bool
@@ -203,6 +283,9 @@ type promptOpts struct {
 	worktreeBranch              string
 	worktreeBase                string
 	worktreeCommitsAllLeftovers bool
+	priorContext                *sessionContextSnapshot
+	forFreshFallback            bool
+	gitHubCLIAuthMode           execenv.GitHubCLIAuthMode
 }
 
 // PromptOption tunes per-turn prompt copy with run-scoped context.
@@ -256,6 +339,15 @@ func chatTimeContextBlock(task Task, now time.Time) string {
 	return b.String()
 }
 
+// WithInPlaceLocalDirectory marks a turn running directly inside a user's
+// existing local repository directory (as opposed to an isolated checkout or
+// local worktree). Unlike WithSharedLocalDirectory, it applies to locked
+// turns (such as issues) too and suppresses isolated-checkout guidance without
+// altering shared-directory lock warnings.
+func WithInPlaceLocalDirectory() PromptOption {
+	return func(o *promptOpts) { o.inPlaceLocalDirectory = true }
+}
+
 // WithSharedLocalDirectory marks a turn that runs inside the user's own
 // directory WITHOUT holding its path mutex — today, a chat turn on an in_place
 // local_directory resource (see localDirectoryLockExempt). Such a turn may
@@ -295,6 +387,29 @@ func WithWorktreeBranch(branch, base string) PromptOption {
 // to clear out what it does not want delivered (#9788 review).
 func WithWorktreeCommitsAllLeftovers() PromptOption {
 	return func(o *promptOpts) { o.worktreeCommitsAllLeftovers = true }
+}
+
+// WithPriorContextSnapshot supplies the per-turn dynamic context snapshot that
+// was already delivered to a resumed provider session so unchanged On Behalf Of,
+// Managed Git Identity, and Connected Apps blocks are omitted on follow-up turns
+// (MUL-11662). Ignored automatically on fresh or resume-fallback turns.
+func WithPriorContextSnapshot(snap *sessionContextSnapshot) PromptOption {
+	return func(o *promptOpts) { o.priorContext = snap }
+}
+
+// WithFreshFallbackContext marks a prompt built specifically as
+// ExecOptions.FreshFallbackPrompt for a brand-new thread created after a live
+// resume RPC fails. It emits non-empty Turn-1 baselines without emitting
+// resumed-session "no longer active" clear notices for empty fields.
+func WithFreshFallbackContext() PromptOption {
+	return func(o *promptOpts) { o.forFreshFallback = true }
+}
+
+// WithGitHubCLIAuthMode records the turn's effective GitHub CLI authentication
+// mechanism so the Managed Git Identity prompt instructions match the exact
+// entrypoint wired into the child process.
+func WithGitHubCLIAuthMode(mode execenv.GitHubCLIAuthMode) PromptOption {
+	return func(o *promptOpts) { o.gitHubCLIAuthMode = mode }
 }
 
 // buildWorktreeBranchBlock states the delivery contract of a worktree turn.
@@ -461,6 +576,14 @@ func BuildPrompt(task Task, provider string, options ...PromptOption) string {
 		apply(&opts)
 	}
 	body := buildPromptBodyWithOptions(task, provider, opts)
+	if isFreshOpeningGuidanceEligible(task, opts) {
+		if len(task.Repos) > 0 {
+			body += "\nFor repository work, use the listed checkout command directly with --ref for a requested revision. Check the returned path and revision before reading it. Batch independent source searches in the first available turn.\n"
+		}
+		if provider == "antigravity" {
+			body += "\nGroup related, independent file reads and searches in one bounded foreground run_command where permitted. Use targeted ranges and follow up on missing evidence.\n"
+		}
+	}
 	// Run-scoped context is appended, never prepended: everything ahead of it
 	// is stable across runs of a resumed session, and appending keeps it after
 	// the cached prefix (MUL-5377).
@@ -471,6 +594,25 @@ func BuildPrompt(task Task, provider string, options ...PromptOption) string {
 		body += blocks
 	}
 	return body
+}
+
+// isFreshOpeningGuidanceEligible reports whether a turn starts a brand-new
+// task or chat session in an isolated checkout (not a resume, cross-runtime
+// PriorWorkDir continuation, wakeup, comment trigger, shared local directory,
+// or local worktree), so it can safely receive fresh-opening repo/search
+// batching guidance without altering resumed prompt prefixes.
+func isFreshOpeningGuidanceEligible(task Task, opts promptOpts) bool {
+	if task.PriorSessionID != "" || task.PriorSessionResumeUnavailable || task.PriorWorkDir != "" ||
+		task.WakeupID != "" || task.TriggerCommentID != "" {
+		return false
+	}
+	if opts.inPlaceLocalDirectory || opts.sharedLocalDirectory || opts.worktreeBranch != "" {
+		return false
+	}
+	if task.ChatSessionID != "" {
+		return true
+	}
+	return task.IssueID != "" && task.DocID == "" && task.AutopilotRunID == "" && task.QuickCreatePrompt == ""
 }
 
 func buildPromptBody(task Task, provider string) string {
@@ -529,6 +671,17 @@ func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) str
 			fmt.Fprintf(&b, "> %s\n", line)
 		}
 		b.WriteString("\n")
+	}
+	// The claim already answered both opening reads (MUL-11514): the server
+	// rendered the issue as this agent would read it and found no comments.
+	// Workflow steps 1 and 2 name this record as their answer. The compact
+	// record is one line of JSON, so nothing in it can close the fence.
+	if len(task.FirstTurnIssue) > 0 {
+		fmt.Fprintf(&b, "The server read this issue when it handed you this run, which answers workflow steps 1 and 2: the issue has no comments yet, and this is its record as `multica issue get %s --compact --output json` prints it:\n\n", task.IssueID)
+		b.WriteString("```json\n")
+		b.Write(task.FirstTurnIssue)
+		b.WriteString("\n```\n\nDo NOT run `multica issue get` or `multica issue comment list` for this issue unless new activity arrives; start directly at step 3 with the normal status, work and delivery rules.\n")
+		return b.String()
 	}
 	// The issue read and the comment scan are independent, so this line asks
 	// for them in one turn rather than ordering them (MUL-9919, MUL-10028).
@@ -1118,7 +1271,11 @@ func buildChatPromptWithOptions(task Task, opts promptOpts) string {
 			}
 		}
 		b.WriteString("Use `multica attachment download <id>` to fetch each file locally before referring to it.\n")
-		b.WriteString("When creating an issue that should preserve one of these attachments, pass `--attachment-id <id>` to `multica issue create` in addition to keeping the attachment markdown inline.\n")
+		if task.IsProjectMainChat {
+			b.WriteString("These files are private to this chat, so `--attachment-id` cannot move them to an issue and a link to them does not open for others. When the user wants one on an issue, pass the downloaded copy with `--attachment <path>` to `multica issue create`.\n")
+		} else {
+			b.WriteString("When creating an issue that should preserve one of these attachments, pass `--attachment-id <id>` to `multica issue create` in addition to keeping the attachment markdown inline.\n")
+		}
 	}
 	// Outbound attachments: how the agent puts an image/file INTO its reply.
 	// This is the DELIVERY layer of the channel policy, and it has three

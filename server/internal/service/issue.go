@@ -552,6 +552,21 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 		})
 	}
 	if err != nil {
+		// The insert writes nothing when its workspace, project or the parent
+		// checked above was deleted in the meantime (CreateIssue's FOR KEY SHARE
+		// on each). A parent that is gone is reported as one first: a sub-issue
+		// takes its parent's project, so the project check below would
+		// otherwise claim it.
+		if errors.Is(err, pgx.ErrNoRows) && p.ParentIssueID.Valid {
+			if _, parentErr := qtx.GetIssue(ctx, p.ParentIssueID); errors.Is(parentErr, pgx.ErrNoRows) {
+				return IssueCreateResult{}, ErrParentIssueNotFound
+			}
+		}
+		// The insert locks the project row and writes nothing when the project
+		// was deleted after the check above (MUL-11572).
+		if projectID.Valid && errors.Is(err, pgx.ErrNoRows) {
+			return IssueCreateResult{}, ErrProjectNotFound
+		}
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.ConstraintName == "issue_properties_size_limit" {
 			return IssueCreateResult{}, ErrIssuePropertiesTooLarge
@@ -1184,7 +1199,7 @@ func (s *IssueService) shouldEnqueueSquadLeaderOnAssign(ctx context.Context, iss
 	if err != nil || blocked {
 		return false
 	}
-	return issue.AssigneeType.String == "squad" && issue.AssigneeID.Valid
+	return issue.AssigneeType.Valid && issue.AssigneeType.String == "squad" && issue.AssigneeID.Valid
 }
 
 // A newly created issue can carry the creator's own assignment or the
@@ -1222,7 +1237,7 @@ func (s *IssueService) createdIssueLeader(ctx context.Context, issue db.Issue, s
 		return own, false
 	}
 	verdict, err := AgentReadiness(ctx, s.runtimeLookup(s.Queries), leader)
-	return leader, err == nil && (verdict.Ready() || copyWaitsForComputer(leader, verdict))
+	return leader, err == nil && !verdict.Blocked()
 }
 
 func (s *IssueService) enqueueSquadLeaderTask(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID, authorType, authorID string) pgtype.UUID {

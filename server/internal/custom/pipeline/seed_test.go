@@ -97,7 +97,7 @@ func (f *fakeStore) CreateAgent(_ context.Context, arg db.CreateAgentParams) (db
 			return db.Agent{}, errors.New("duplicate agent name")
 		}
 	}
-	permissionMode, _ := arg.PermissionMode.(string)
+	permissionMode := arg.PermissionMode.String
 	created := db.Agent{
 		ID:                 newUUID(),
 		WorkspaceID:        arg.WorkspaceID,

@@ -68,7 +68,7 @@ export function TaskKpiStrip({
     >
       {kpis.map((k) => (
         <TruncatedTooltip key={k.key} content={k.tip}>
-          <div role="listitem" className="flex min-w-0 flex-col gap-0.5 bg-card px-3 py-2.5" tabIndex={0}>
+          <div role="listitem" className="flex min-w-0 flex-col gap-0.5 bg-card px-3 py-2" tabIndex={0}>
             <span className="text-caption text-muted-foreground">{t(($) => $.task.kpi[k.key])}</span>
             <span className="flex flex-wrap items-baseline gap-x-2">
               <span

@@ -7,9 +7,9 @@ import { AppLink } from "../navigation";
 import type { ResolvedFeatureEntry } from "./use-feature-entries";
 
 const ROW_CLASS =
-  "group/row flex w-full items-start gap-3 rounded-menu-item border border-transparent p-3 text-left outline-none transition-colors duration-150 ease-ui-out motion-reduce:transition-none hover:bg-surface-hover focus-visible:border-ring focus-visible:bg-surface-selected focus-visible:ring-3 focus-visible:ring-ring/50";
+  "group/row flex w-full items-start gap-3 rounded-menu-item border border-transparent p-3 text-left outline-none transition-colors duration-150 ease-ui-out motion-reduce:transition-none hover:bg-surface-hover focus-visible:border-ring focus-visible:bg-surface-selected focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring";
 const ROW_DISABLED_CLASS =
-  "group/row flex w-full cursor-not-allowed items-start gap-3 rounded-menu-item border border-transparent p-3 text-left outline-none transition-colors duration-150 ease-ui-out motion-reduce:transition-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+  "group/row flex w-full cursor-not-allowed items-start gap-3 rounded-menu-item border border-transparent p-3 text-left outline-none transition-colors duration-150 ease-ui-out motion-reduce:transition-none focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring";
 const ICON_CLASS =
   "mt-0.5 size-4 shrink-0 text-muted-foreground transition-colors group-hover/row:text-foreground group-focus-visible/row:text-foreground";
 const ICON_DISABLED_CLASS = "mt-0.5 size-4 shrink-0 text-muted-foreground";

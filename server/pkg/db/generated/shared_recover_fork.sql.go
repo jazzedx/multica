@@ -167,7 +167,7 @@ func (q *Queries) HandOverSquadIssues(ctx context.Context, arg HandOverSquadIssu
 }
 
 const lockSquadIssuesForArchive = `-- name: LockSquadIssuesForArchive :many
-SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, stage, properties, revision, last_activity_at, triage_state, duplicate_of_issue_id, requester_user_id, description_revision FROM issue
+SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, stage, properties, revision, last_activity_at, triage_state, duplicate_of_issue_id, requester_user_id, description_revision, status_changed_at FROM issue
 WHERE workspace_id = $1 AND assignee_type = 'squad' AND assignee_id = $2
 ORDER BY id
 FOR NO KEY UPDATE
@@ -222,6 +222,7 @@ func (q *Queries) LockSquadIssuesForArchive(ctx context.Context, arg LockSquadIs
 			&i.DuplicateOfIssueID,
 			&i.RequesterUserID,
 			&i.DescriptionRevision,
+			&i.StatusChangedAt,
 		); err != nil {
 			return nil, err
 		}

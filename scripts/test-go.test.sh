@@ -61,8 +61,8 @@ regular_call='test -race -p 1 github.com/multica-ai/multica/server github.com/mu
 regular_only_call='test -race -p 1 github.com/multica-ai/multica/server github.com/multica-ai/multica/server/internal/daemon'
 lark_call='test -race -p 1 -parallel 2 ./internal/integrations/lark'
 service_call='test -race -p 1 -parallel 2 -timeout 20m ./internal/service'
-handler_call='test -race -timeout 20m ./internal/handler'
-migration_call='test -race -p 1 -parallel 2 ./internal/migrations ./cmd/migrate'
+handler_call='test -race -timeout 40m ./internal/handler'
+migration_call='test -race -p 1 -parallel 2 -timeout 40m ./internal/migrations ./cmd/migrate'
 agent_call='test -race -p 2 -parallel 2 ./pkg/agent/...'
 
 # $1: case label; $2: expected go calls, one per line. Clears both logs after.
@@ -112,7 +112,7 @@ expect_usage_failure() {
     cat "$CALLS_FILE" >&2
     exit 1
   fi
-  if ! grep -q '^usage: .*test-go.sh \[--race\] \[--only regular|handler|migrate|agent\]$' "$OUTPUT_FILE"; then
+  if ! grep -q '^usage: .*test-go.sh \[--race\] \[--only regular|handler|migrate|agent\] \[--packages-file <path>\]$' "$OUTPUT_FILE"; then
     echo "$label did not print usage" >&2
     cat "$OUTPUT_FILE" >&2
     exit 1
@@ -176,5 +176,32 @@ $migration_call"
 expect_usage_failure "unknown option" --unknown
 expect_usage_failure "unknown --only scope" --only everything
 expect_usage_failure "missing --only scope" --only
+expect_usage_failure "missing --packages-file path" --packages-file
+
+# --packages-file containing ALL runs the full group unchanged.
+printf 'ALL\n' >"$TEST_DIR/all.txt"
+PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only regular --packages-file "$TEST_DIR/all.txt"
+expect_calls "--packages-file ALL" "$regular_only_call
+$lark_call
+$service_call"
+
+# --packages-file with a subset narrows regular/agent, skips unaffected migrate,
+# and keeps the repo-wide SQL fence guard on handler.
+printf '%s\n' \
+  github.com/multica-ai/multica/server/internal/daemon \
+  github.com/multica-ai/multica/server/pkg/agent \
+  >"$TEST_DIR/subset.txt"
+
+PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only regular --packages-file "$TEST_DIR/subset.txt"
+expect_calls "--packages-file subset regular" "test -race -p 1 github.com/multica-ai/multica/server/internal/daemon"
+
+PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only agent --packages-file "$TEST_DIR/subset.txt"
+expect_calls "--packages-file subset agent" "test -race -p 2 -parallel 2 github.com/multica-ai/multica/server/pkg/agent"
+
+PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only handler --packages-file "$TEST_DIR/subset.txt"
+expect_calls "--packages-file subset unaffected handler" "test -race -run ^TestWorkspaceScopedTablesHaveNoRawInserts$ ./internal/handler"
+
+PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only migrate --packages-file "$TEST_DIR/subset.txt"
+expect_calls "--packages-file subset unaffected migrate" ""
 
 echo "test-go.test.sh: PASS"

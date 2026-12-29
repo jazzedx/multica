@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Save } from "@multica/ui/icons";
-import type { Agent } from "@multica/core/types";
+import type { AgentDetail } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { ReadonlyContent } from "../../../editor/readonly-content";
@@ -17,7 +17,7 @@ export function InstructionsTab({
   onSaved,
   onDirtyChange,
 }: {
-  agent: Agent;
+  agent: AgentDetail;
   onSave: (updates: { instructions: string }) => Promise<void>;
   onSaved?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
@@ -110,7 +110,7 @@ export function InstructionsTab({
 
       {hasSystemLayer && (
         <div className="rounded-lg border bg-muted/30">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
             <span className="text-body font-medium">
               {t(($) => $.tab_body.instructions.system_layer_label)}
             </span>
@@ -130,7 +130,7 @@ export function InstructionsTab({
             </Button>
           </div>
           {systemOpen && (
-            <pre className="max-h-80 overflow-auto border-t px-3 py-2.5 text-caption leading-6 whitespace-pre-wrap text-muted-foreground">
+            <pre className="max-h-80 overflow-auto border-t p-3 text-caption leading-6 whitespace-pre-wrap text-muted-foreground">
               {systemInstructions}
             </pre>
           )}
@@ -187,7 +187,7 @@ export function InstructionsTab({
           </div>
         )}
 
-        <div className="sticky bottom-0 flex min-h-12 items-center gap-2 rounded-b-xl border-t bg-card py-2 pr-2 pl-4">
+        <div className="sticky bottom-0 z-10 flex min-h-12 items-center gap-2 rounded-b-xl border-t bg-card py-2 pr-2 pl-4">
           {isDirty ? (
             <span className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
               <span

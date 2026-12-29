@@ -1,8 +1,5 @@
 {
   "nav": {
-    "overview": "Overview",
-    "repositories": "Code activity",
-    "servers": "Servers",
     "inbox": "Inbox",
     "chat": "Chat",
     "my_issues": "My issues",
@@ -11,14 +8,18 @@
     "autopilots": "Autopilots",
     "agents": "Agents",
     "squads": "Squads",
+    "agents_and_squads": "Agents & squads",
     "usage": "Analytics",
-    "boards": "Delivery efficiency",
     "runtimes": "Runtimes",
     "skills": "Skills",
     "apps": "Apps",
     "settings": "Settings",
     "views": "Views",
     "docs": "Docs",
+    "overview": "Overview",
+    "repositories": "Code activity",
+    "servers": "Servers",
+    "boards": "Delivery efficiency",
     "cockpit": "FDE 工作台"
   },
   "tab": {
@@ -40,8 +41,6 @@
     "docFolder": "Folder"
   },
   "help": {
-    "feature_map": "Feature map",
-    "feedback_hub": "Send to Feedback hub",
     "trigger": "Help",
     "download_desktop": "Desktop app",
     "docs": "Documentation",
@@ -50,7 +49,9 @@
     "star_on_github": "Star on GitHub",
     "starred_on_github": "Starred on GitHub",
     "feedback": "Feedback",
-    "server_version": "Server version {{version}}"
+    "server_version": "Server version {{version}}",
+    "feature_map": "Feature map",
+    "feedback_hub": "Send to Feedback hub"
   },
   "whats_new": {
     "trigger": "What's new",
@@ -71,6 +72,59 @@
       "next": "Next",
       "done": "Got it",
       "page": "Update {{current}} of {{total}}"
+    }
+  },
+  "layout_tour": {
+    "skip": "Skip",
+    "next": "Next",
+    "go_to_project": "Show me in a project",
+    "done": "Got it",
+    "progress": "Step {{current}} of {{total}}",
+    "top": {
+      "title": "Start here every day",
+      "new_issue": "Works from any page",
+      "new_issue_collapsed": "Expand the sidebar, at the top",
+      "inbox": "Clear Needs me first",
+      "chat": "Your past conversations"
+    },
+    "dock": {
+      "title": "Everything else is down here",
+      "agents": "Create agents here",
+      "runtimes": "See what's online",
+      "usage": "Tokens and cost",
+      "quota": "See what's left",
+      "settings": "Members, preferences, skills"
+    },
+    "lead": {
+      "title": "Pick a Lead Agent first",
+      "title_chosen": "Tell {{agent}} your goal",
+      "title_on_board": "Talk to your Lead Agent",
+      "body": "Tell it your goal. It splits the work and follows up.",
+      "body_chosen": "It splits the work and follows up. Select its name to switch.",
+      "body_on_board": "Select {{chat}} and tell it your goal. It splits the work and follows up."
+    },
+    "create": {
+      "title": "Start with a project",
+      "body": "Create a project, pick a Lead Agent, and tell it your goal."
+    },
+    "board": {
+      "title": "{{view}} is here",
+      "body": "Switch between it and {{chat}} any time. This device remembers your choice."
+    },
+    "classic_note": "Prefer the classic layout? Switch back from your avatar. This device only. Projects keep the new layout, and classic will be removed later.",
+    "card": {
+      "title": "A new look",
+      "close": "Close",
+      "open_sidebar": "Select {{icon}} at the top left to open the sidebar",
+      "new_issue": "Top of the sidebar",
+      "inbox": "Clear Needs me first",
+      "agents": "Bottom of the sidebar, create agents",
+      "board": "Switch at the top of a project"
+    },
+    "replay": {
+      "title": "Tour of the new layout",
+      "body": "Where chat, agents, your inbox, and the board are now.",
+      "action": "Show me again"
     }
   },
   "star_prompt": {
@@ -115,19 +169,13 @@
     "show_fewer_pins": "Show fewer"
   },
   "spaces": {
-    "boards": "Boards",
     "work": "Work",
-    "team": "Team"
+    "team": "Team",
+    "boards": "Boards"
   },
   "rail": {
-    "boards": "Boards",
+    "cockpit": "FDE",
     "label": "App navigation",
-    "resize_width": "Resize navigation rail",
-    "width_menu": "Navigation width",
-    "width_compact": "Compact",
-    "width_standard": "Standard",
-    "width_wide": "Wide",
-    "width_reset": "Restore default width",
     "sheet_description": "Switch views and workspaces.",
     "work": "Work",
     "team": "Team",
@@ -150,7 +198,14 @@
     "copy_workspace_link": "Copy workspace link",
     "workspace_meta_one": "{{slug}} · {{count}} member",
     "workspace_meta_other": "{{slug}} · {{count}} members",
-    "docs": "Docs"
+    "docs": "Docs",
+    "boards": "Boards",
+    "resize_width": "Resize navigation rail",
+    "width_menu": "Navigation width",
+    "width_compact": "Compact",
+    "width_standard": "Standard",
+    "width_wide": "Wide",
+    "width_reset": "Restore default width"
   },
   "bottom_bar": {
     "label": "Status bar",
@@ -174,19 +229,6 @@
       "project_issues_empty": "No issues",
       "project_issues_error": "Couldn't load issues",
       "project_issues_retry": "Retry",
-      "issue_move_title": "Move {{issue}} to “{{project}}”?",
-      "issue_move_title_no_project": "Remove {{issue}} from its project?",
-      "issue_move_description": "Project changes from “{{from}}” to “{{to}}”.",
-      "issue_move_description_no_project": "It will no longer belong to “{{from}}”.",
-      "issue_move_confirm": "Move to {{project}}",
-      "issue_move_confirm_no_project": "Remove from project",
-      "issue_drag_blocked": "Can't drop here",
-      "issue_move_failed": "Couldn't move the issue. Try again.",
-      "issue_pin_project": "Pin in project",
-      "issue_unpin_project": "Unpin from project",
-      "issue_pinned_project": "Pinned in project",
-      "issue_order_failed": "Couldn't change the project order. Try again.",
-      "issue_reorder": "Reorder",
       "project_issues_settings": "Issues in projects",
       "settings_status": "Status",
       "settings_assignee": "Assignee",
@@ -238,18 +280,34 @@
       "guest_badge": "Guest",
       "guest_badge_hint": "You can view and comment on the projects shared with you.",
       "involved": "Involved",
-      "shared_projects": "Shared with you"
+      "shared_projects": "Shared with you",
+      "issue_move_title": "Move {{issue}} to “{{project}}”?",
+      "issue_move_title_no_project": "Remove {{issue}} from its project?",
+      "issue_move_description": "Project changes from “{{from}}” to “{{to}}”.",
+      "issue_move_description_no_project": "It will no longer belong to “{{from}}”.",
+      "issue_move_confirm": "Move to {{project}}",
+      "issue_move_confirm_no_project": "Remove from project",
+      "issue_drag_blocked": "Can't drop here",
+      "issue_move_failed": "Couldn't move the issue. Try again.",
+      "issue_pin_project": "Pin in project",
+      "issue_unpin_project": "Unpin from project",
+      "issue_pinned_project": "Pinned in project",
+      "issue_order_failed": "Couldn't change the project order. Try again.",
+      "issue_reorder": "Reorder"
     },
     "team": {
       "new_agent": "New agent",
       "needs_attention": "Needs attention",
       "stuck_one": "{{count}} run waiting on an offline runtime",
       "stuck_other": "{{count}} runs waiting on an offline runtime",
+      "machine_offline_one": "{{machine}} offline · {{count}} run waiting",
+      "machine_offline_other": "{{machine}} offline · {{count}} runs waiting",
       "working_now": "Working now",
       "show_more_agents": "Show {{count}} more...",
       "show_fewer_agents": "Show fewer",
       "running_tasks_one": "{{count}} run in progress",
       "running_tasks_other": "{{count}} runs in progress",
+      "running_and_waiting_tasks": "{{running}} running · {{waiting}} waiting",
       "all_agents": "All agents",
       "my_agents": "My agents",
       "squads_and_members": "Squads & members",
@@ -269,9 +327,21 @@
   },
   "account": {
     "trigger": "Account",
-    "personal_settings": "Personal settings",
+    "profile": "Profile",
     "theme": "Theme",
-    "mode": "Mode"
+    "themes": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "mode": "Mode",
+    "get_more_themes": "Get more themes...",
+    "appearance_settings": "Appearance settings",
+    "language": "Language",
+    "shortcuts": "Keyboard shortcuts",
+    "switch_to_classic_layout": "Switch to classic layout",
+    "switch_to_new_layout": "Switch to new layout",
+    "personal_settings": "Personal settings"
   },
   "collection": {
     "filter": "Filter",
@@ -322,5 +392,60 @@
     "copy_table": "Copy table",
     "copied": "Copied",
     "copy_failed": "Couldn't copy"
+  },
+  "v1": {
+    "search_placeholder": "Search or jump...",
+    "workbench": "Workbench",
+    "automation": "Automation",
+    "all_agents": "All agents",
+    "all_projects": "All projects",
+    "squad_badge": "Squad",
+    "back_to_workspace": "Back to workspace",
+    "settings_capabilities": "Capabilities & infra",
+    "pin_to_sidebar": "Pin to sidebar",
+    "unpin_from_sidebar": "Unpin from sidebar",
+    "hide_from_sidebar": "Hide from sidebar",
+    "show_in_sidebar": "Show in sidebar",
+    "customize_agents": "Customize agents",
+    "customize_projects": "Customize projects",
+    "visible_count": "Shown by default",
+    "open_profile": "Open profile",
+    "open_chat": "Open chat",
+    "no_agents": "No agents yet",
+    "no_projects": "No projects yet",
+    "issues_all": "All issues",
+    "issues_mine": "My issues",
+    "issues_views": "Views",
+    "collapse_sidebar": "Collapse sidebar",
+    "directory_all": "All",
+    "open_squad": "Open squad",
+    "quota_attention": "Runtime quota low",
+    "add_to_sidebar": "Add to sidebar",
+    "remove_from_sidebar": "Remove from sidebar",
+    "sidebar_not_loaded": "The sidebar hadn't loaded, so your change wasn't saved. Try again.",
+    "open_project": "Open project",
+    "create_first_agent": "Create first agent",
+    "create_first_project": "Create first project",
+    "no_sidebar_agents": "No agents in sidebar yet",
+    "browse_agents": "Browse all agents ({{count}})",
+    "no_sidebar_projects": "No projects in sidebar yet",
+    "browse_projects": "Browse all projects ({{count}})",
+    "customize_sidebar": "Customize sidebar...",
+    "customize_sidebar_title": "Customize sidebar",
+    "reset_sidebar_layout": "Reset",
+    "top_entries_label": "Top navigation",
+    "always_shown": "Always shown",
+    "sidebar_sections_label": "Sidebar sections",
+    "drag_to_reorder": "Drag to reorder",
+    "section_sub_pinned": "Shown when pinned",
+    "section_sub_agents": "Agents & squads",
+    "section_sub_projects": "Manual list",
+    "section_sub_issues": "Quick views",
+    "customize_sync_hint": "Synced across devices · Hidden items remain in ⌘K",
+    "hide_section": "Hide {{section}} section",
+    "hide_entry": "Hide {{name}} from sidebar",
+    "toggle_item_visibility": "Toggle {{name}}",
+    "drag_section_handle": "Reorder {{section}}",
+    "save_failed": "Couldn't save the layout change"
   }
 }

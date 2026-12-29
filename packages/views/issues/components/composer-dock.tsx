@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { ArrowDown, ArrowUp } from "@multica/ui/icons";
+import { Button } from "@multica/ui/components/ui/button";
 import { UI_EASE_IN, UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
@@ -14,9 +15,14 @@ import { useT } from "../../i18n";
  * reading column never shifts when it appears or leaves.
  */
 export function ComposerDock({
+  question,
+  questionSlot,
   jump,
   className,
 }: {
+  question?: ReactNode;
+  /** Self-contained animated question pill slot that owns its own `AnimatePresence`. */
+  questionSlot?: ReactNode;
   jump: ReactNode;
   /** Where the row sits: over the sticky composer, or pinned to the viewport bottom. */
   className: string;
@@ -25,11 +31,15 @@ export function ComposerDock({
     <div
       data-composer-dock=""
       className={cn(
-        "pointer-events-none absolute inset-x-0 flex min-h-8 items-center justify-center px-4",
+        "pointer-events-none absolute inset-x-0 flex min-h-8 items-center justify-center gap-2 px-4",
         className,
       )}
     >
-      <AnimatePresence initial={false}>{jump}</AnimatePresence>
+      {questionSlot}
+      <AnimatePresence initial={false}>
+        {question}
+        {jump}
+      </AnimatePresence>
     </div>
   );
 }
@@ -250,5 +260,75 @@ export function JumpToLatestButton({
       unreadCount={unreadCount}
       animateEnter={animateEnter}
     />
+  );
+}
+
+/**
+ * Offscreen open agent question jump pill (MUL-11773). Appears in the composer
+ * dock only while an unanswered question card is scrolled out of the viewport,
+ * keeping the issue header uncluttered and staying hidden while the card is on
+ * screen.
+ */
+export function OpenQuestionDockPill({
+  direction,
+  label,
+  actionLabel,
+  onClick,
+  animateEnter = true,
+}: {
+  direction: "above" | "below";
+  label: string;
+  actionLabel: string;
+  onClick: () => void;
+  /** Skip entrance slide/fade when appearing from initial mount layout measurement. */
+  animateEnter?: boolean;
+}) {
+  const reduceMotion = useReducedMotion();
+  const isPresent = useIsPresent();
+  const skipEnter = reduceMotion || !animateEnter;
+  const DirectionIcon = direction === "above" ? ArrowUp : ArrowDown;
+
+  return (
+    <motion.div
+      data-question-animate-enter={animateEnter ? "true" : "false"}
+      inert={!isPresent || undefined}
+      initial={skipEnter ? false : { opacity: 0, y: 8, scale: 0.92 }}
+      animate={{
+        opacity: 1,
+        y: 0,
+        scale: 1,
+        transition: { duration: skipEnter ? 0 : UI_MOTION_DURATION.fast, ease: UI_EASE_OUT },
+      }}
+      exit={
+        reduceMotion
+          ? { opacity: 0, transition: { duration: 0 } }
+          : {
+              opacity: 0,
+              y: 6,
+              scale: 0.92,
+              transition: { duration: UI_MOTION_DURATION.micro, ease: UI_EASE_IN },
+            }
+      }
+      className="pointer-events-none min-w-0 max-w-full"
+    >
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-testid="issue-question-dock-pill"
+        data-direction={direction}
+        onClick={onClick}
+        className={cn(
+          "rounded-lg bg-background shadow-menu dark:bg-background dark:hover:bg-muted",
+          "pointer-events-auto h-8 max-w-full gap-2 px-3 text-caption font-normal text-muted-foreground",
+        )}
+      >
+        <DirectionIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-brand" />
+        <span className="min-w-0 truncate text-foreground">{label}</span>
+        <span aria-hidden="true" className="hidden shrink-0 text-faint-foreground sm:inline">·</span>
+        <span className="hidden shrink-0 font-medium text-brand sm:inline">{actionLabel}</span>
+      </Button>
+    </motion.div>
   );
 }

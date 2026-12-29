@@ -178,7 +178,7 @@ describe("FeatureMapDialog", () => {
     typeQuery("token usage");
     expect(rowNames()).toEqual(["boards_usage"]);
     typeQuery("labels");
-    expect(rowNames()).toContain("settings_labels");
+    expect(rowNames()).toContain("settings_taxonomy");
     typeQuery("sub-tasks");
     expect(rowNames()).toContain("boards_missions");
     typeQuery("zzzz");

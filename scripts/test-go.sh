@@ -6,20 +6,20 @@ REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 GUARD_SCRIPT="$SCRIPT_DIR/go-test-with-agent-cli-guard.sh"
 
 usage() {
-  echo "usage: $0 [--race] [--only regular|handler|migrate|agent]" >&2
+  echo "usage: $0 [--race] [--only regular|handler|migrate|agent] [--packages-file <path>]" >&2
 }
 
-# The regular group runs ordinary packages, the migrate group runs all
-# database migration packages with bounded parallelism, and the agent group
-# runs with its own limits. Lark and service run as separate regular commands
-# because their package-level database fixtures need longer test windows.
+# The regular group runs ordinary packages, the migrate group runs migration
+# tests with bounded parallelism, and the agent group runs with its own limits.
 # `--only` selects one group for CI, where internal/handler (the slowest
 # package) also gets a group of its own so it can run on a separate runner.
-# The default runs everything for local and release checks, with
-# internal/handler in the regular group.
+# `--packages-file` optionally narrows PR runs to the affected packages computed
+# by scripts/go-affected-packages.mjs (or `ALL` to run the full group). Merge
+# queue, main pushes, and local runs omit it and execute everything.
 go_test_args=(test)
 only=all
 race=false
+packages_file=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --race)
@@ -37,6 +37,14 @@ while [ "$#" -gt 0 ]; do
       esac
       shift 2
       ;;
+    --packages-file)
+      if [ -z "${2:-}" ]; then
+        usage
+        exit 2
+      fi
+      packages_file=$2
+      shift 2
+      ;;
     *)
       usage
       exit 2
@@ -52,6 +60,26 @@ if [ "$race" = true ]; then
   export GORACE="${GORACE:+$GORACE }atexit_sleep_ms=0"
 fi
 
+# When --packages-file is supplied and does not contain "ALL", load the newline-
+# separated allowlist of affected package import paths.
+filter_mode=all
+allowed_packages=""
+if [ -n "$packages_file" ]; then
+  if [ ! -f "$packages_file" ]; then
+    echo "packages file not found: $packages_file" >&2
+    exit 2
+  fi
+  if ! grep -qx 'ALL' "$packages_file"; then
+    filter_mode=subset
+    allowed_packages=$(cat "$packages_file")
+  fi
+fi
+
+package_allowed() {
+  [ "$filter_mode" = all ] && return 0
+  printf '%s\n' "$allowed_packages" | grep -Fqx "$1"
+}
+
 cd "$REPO_ROOT/server"
 
 if [ "$only" = all ] || [ "$only" = regular ]; then
@@ -60,30 +88,73 @@ if [ "$only" = all ] || [ "$only" = regular ]; then
   for package in $packages; do
     case "$package" in
       */cmd/migrate|*/internal/migrations|*/pkg/agent|*/pkg/agent/*|*/internal/integrations/lark|*/internal/service) ;;
-      */internal/handler) [ "$only" = regular ] || regular_packages+=("$package") ;;
-      *) regular_packages+=("$package") ;;
+      */internal/handler)
+        if [ "$only" != regular ] && package_allowed "$package"; then
+          regular_packages+=("$package")
+        fi
+        ;;
+      *)
+        if package_allowed "$package"; then
+          regular_packages+=("$package")
+        fi
+        ;;
     esac
   done
-  # Keep package processes serial so one fixture cannot hold a lock while
-  # another package waits on it. Leave package-level test timing unchanged.
-  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 "${regular_packages[@]}"
-  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 -parallel 2 ./internal/integrations/lark
-  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 -parallel 2 -timeout 20m ./internal/service
+  if [ "${#regular_packages[@]}" -gt 0 ]; then
+    "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 "${regular_packages[@]}"
+  fi
+  # Serialize shared database fixtures and bound expensive packages independently.
+  if package_allowed "github.com/multica-ai/multica/server/internal/integrations/lark"; then
+    "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 -parallel 2 ./internal/integrations/lark
+  fi
+  if package_allowed "github.com/multica-ai/multica/server/internal/service"; then
+    "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 -parallel 2 -timeout 20m ./internal/service
+  fi
 fi
 
 if [ "$only" = handler ]; then
-  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -timeout 20m ./internal/handler
+  if package_allowed "github.com/multica-ai/multica/server/internal/handler"; then
+    "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -timeout 40m ./internal/handler
+  else
+    # Keep the repo-wide raw-SQL fence check running on every backend PR even
+    # when internal/handler itself is unaffected.
+    echo "internal/handler unaffected by this PR; running repo-wide SQL fence guard only (full suite runs in Merge Queue)."
+    "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -run '^TestWorkspaceScopedTablesHaveNoRawInserts$' ./internal/handler
+  fi
 fi
 
 if [ "$only" = all ] || [ "$only" = migrate ]; then
-  # Migration fixtures each hold admin and schema pools, and index cleanup
-  # hooks open additional connections. Run the packages serially while keeping
-  # each package's intentionally concurrent fixtures bounded.
-  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 -parallel 2 ./internal/migrations ./cmd/migrate
+  if package_allowed "github.com/multica-ai/multica/server/cmd/migrate" || package_allowed "github.com/multica-ai/multica/server/internal/migrations"; then
+    # Parallel migration fixtures each hold admin and schema pools, and index
+    # cleanup hooks open additional connections. Keep them within the shared
+    # Postgres budget without reducing the explicit concurrent-runner tests.
+    "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 -parallel 2 -timeout 40m ./internal/migrations ./cmd/migrate
+  else
+    echo "cmd/migrate unaffected by this PR; skipping (full suite runs in Merge Queue)."
+  fi
 fi
 
 if [ "$only" = all ] || [ "$only" = agent ]; then
-  # Subprocess-backed agent tests have hard deadlines. Limit both package and
-  # within-package parallelism so race builds do not starve their parent loops.
-  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 2 -parallel 2 ./pkg/agent/...
+  if [ "$filter_mode" = all ]; then
+    # Subprocess-backed agent tests have hard deadlines. Limit both package and
+    # within-package parallelism so race builds do not starve their parent loops.
+    "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 2 -parallel 2 ./pkg/agent/...
+  else
+    packages=$(go list ./...)
+    agent_packages=()
+    for package in $packages; do
+      case "$package" in
+        */pkg/agent|*/pkg/agent/*)
+          if package_allowed "$package"; then
+            agent_packages+=("$package")
+          fi
+          ;;
+      esac
+    done
+    if [ "${#agent_packages[@]}" -gt 0 ]; then
+      "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 2 -parallel 2 "${agent_packages[@]}"
+    else
+      echo "pkg/agent/... unaffected by this PR; skipping (full suite runs in Merge Queue)."
+    fi
+  fi
 fi

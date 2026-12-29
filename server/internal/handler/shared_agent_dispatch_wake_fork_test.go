@@ -25,8 +25,10 @@ func TestSharedAgentWakeMatrix(t *testing.T) {
 		{childDoneSquad, definitionArchived, matrixWant{}},
 		{childDoneSquad, definitionUnshared, matrixWant{}},
 		{childDoneSquad, definitionUnsharedCopyArchived, matrixWant{}},
-		{childDoneSquadByOwner, copyReady, asLeader},
-		{childDoneSquadByOwner, initiatorGuest, matrixWant{}},
+		// Closing another member's sub-issue is allowed. Having access to
+		// the shared leader does not let the closer run that member's copy.
+		{childDoneSquadByOwner, copyReady, matrixWant{status: http.StatusOK}},
+		{childDoneSquadByOwner, initiatorGuest, matrixWant{status: http.StatusOK}},
 		{childDoneOwnCopy, twoCopies, matrixWant{}},
 		{childDoneOwnCopy, grantRevoked, matrixWant{}},
 		{childDoneOwnCopy, definitionUnshared, matrixWant{}},
@@ -183,6 +185,28 @@ func TestSharedAgentWakeRecordsWhyNobodyWoke(t *testing.T) {
 				t.Fatalf("recorded %q (%q), want none (%q)", outcome, reason, tc.want)
 			}
 		})
+	}
+}
+
+// A change may wake a private leader only if the person making that
+// change can invoke the copy chosen for this stage.
+func closeSharedLeaderStageAs(t *testing.T, user, child string) {
+	t.Helper()
+	req := newRequestAs(user, http.MethodPut, "/api/issues/"+child, map[string]any{"status": "done"})
+	testutil.Call(t, testHandler.UpdateIssue, withURLParam(req, "id", child)).Want(http.StatusOK)
+}
+
+func TestSharedAgentWakeNotifiesCopyOwnerWhenCloserCannotInvoke(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	parent, child := m.parentAndChild(t, "squad", m.squad)
+	dbfx.Cleanup(t, "DELETE FROM inbox_item WHERE issue_id=$1", parent)
+	closeSharedLeaderStageAs(t, testUserID, child)
+	if n := dbfx.Count(t, "SELECT count(*) FROM agent_task_queue WHERE issue_id=$1", parent); n != 0 {
+		t.Fatalf("a different member's action started %d private runs", n)
+	}
+	if n := dbfx.Count(t, `SELECT count(*) FROM inbox_item WHERE issue_id=$1 AND recipient_id=$2 AND recipient_type='member'
+		AND details->>'outcome'='notified' AND details->>'reason'=$3`, parent, m.user, string(ReasonInvocationNotAllowed)); n != 1 {
+		t.Fatalf("the member whose private copy could not run got %d explanations, want one", n)
 	}
 }
 
@@ -380,20 +404,19 @@ func TestSharedLeaderWakeStaysWithItsPerson(t *testing.T) {
 			WHERE agent_id=$1 AND issue_id=$2 AND status='queued'`, agent, parent).Scan(&n)
 		return n
 	}
-	closeStage := func(i int) { m.update(t, children[i], map[string]any{"status": "done"}) }
 
-	closeStage(0)
+	closeSharedLeaderStageAs(t, m.user, children[0])
 	if got := facts(m.leader); got != 1 {
 		t.Fatalf("stage 1: %d facts on the initiator's run, want 1", got)
 	}
 	// The workspace owner's leader run on the issue makes the next event theirs.
 	dbfx.Task(t, m.personal, testutil.Cols{"issue_id": parent, "runtime_id": m.runtime, "status": "completed", "is_leader_task": true, "squad_id": m.squad,
 		"originator_user_id": testUserID, "accountable_user_id": testUserID, "completed_at": testutil.Raw("now()"), "created_at": testutil.Raw("now()+interval '1 second'")})
-	closeStage(1)
+	closeSharedLeaderStageAs(t, testUserID, children[1])
 	if mine, theirs := facts(m.leader), facts(m.personal); mine != 1 || theirs != 1 {
 		t.Fatalf("stage 2: %d facts on the initiator's run and %d on the owner's, want 1 and 1", mine, theirs)
 	}
-	closeStage(2)
+	closeSharedLeaderStageAs(t, testUserID, children[2])
 	if mine, theirs := facts(m.leader), facts(m.personal); mine != 1 || theirs != 2 {
 		t.Fatalf("stage 3: %d facts on the initiator's run and %d on the owner's, want 1 and 2", mine, theirs)
 	}

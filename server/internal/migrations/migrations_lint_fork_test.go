@@ -21,16 +21,23 @@ const (
 )
 
 // lastMergedUpstreamNumber is the highest migration number of the upstream
-// version this fork has merged, v0.17.0. Numbers of three and four digits are
+// version this fork has merged, v0.18.0. Numbers of three and four digits are
 // upstream's, so a higher one is either a fork migration that took the next
 // number or part of an upstream merge that has yet to raise this constant.
-const lastMergedUpstreamNumber = 857
+const lastMergedUpstreamNumber = 1062
 
 // shippedPairs lists the numbers two parallel branches both used and that were
 // deployed before anyone noticed. Each entry allows exactly these two stems to
 // share a number; a further file with the same number still fails. Do not add
 // entries: a new migration takes a timestamp of its own.
 var shippedPairs = [][2]string{
+	// Both sets were already present before the v0.18.0 merge.
+	{"783_project_folder_parent", "783_task_phase_timing"},
+	{"784_project_folder_parent_name_idx", "784_task_phase_timing_workspace_idx"},
+	{"785_project_folder_drop_workspace_name_idx", "785_task_phase_usage_workspace_idx"},
+	{"786_issue_notify_cursor", "786_task_phase_timing_issue_idx"},
+	{"787_issue_notify_cursor_pending_idx", "787_task_phase_usage_issue_idx"},
+	{"788_issue_notify_cursor_workspace_idx", "788_wakeup_comment_marker_filter"},
 	{"90949_repository_watch", "90949_site_app_connection"},
 	{"90950_feedback_event_change_details", "90950_site_app_connection_owner_idx"},
 	{"90951_chat_share", "90951_site_app_connection_workspace_idx"},

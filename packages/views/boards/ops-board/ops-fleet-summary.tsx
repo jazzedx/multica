@@ -50,7 +50,7 @@ export function OpsFleetSummary({ assessed, total }: { assessed: AssessedOpsServ
         <div
           key={cell.label}
           className={cn(
-            "flex gap-3 rounded-lg border border-border bg-surface px-3 py-2.5",
+            "flex gap-3 rounded-lg border border-border bg-surface px-3 py-2",
             cell.warn && "border-warning/30",
           )}
         >

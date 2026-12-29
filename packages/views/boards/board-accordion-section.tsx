@@ -69,7 +69,7 @@ export function BoardAccordionSection({
         <div className="flex items-center">
           <CollapsibleTrigger
             data-testid={testId ? `section-toggle-${testId}` : undefined}
-            className="flex min-w-0 flex-1 items-center gap-2.5 px-4 py-3 text-left transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            className="flex min-w-0 flex-1 items-center gap-2 px-4 py-3 text-left transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           >
             {icon ? <span className="shrink-0 text-muted-foreground">{icon}</span> : null}
             <span className="shrink-0 text-label font-medium">{title}</span>

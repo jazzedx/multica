@@ -14,6 +14,7 @@ import {
  * editor-bearing form; the hook debounces the lookup.
  */
 export function CreateIssueRelationSuggestions({
+  useDraft = useIssueDraftStore,
   workspaceId,
   projectId,
   parentIssueId,
@@ -25,6 +26,7 @@ export function CreateIssueRelationSuggestions({
   onView,
   onAppend,
 }: {
+  useDraft?: typeof useIssueDraftStore;
   workspaceId: string;
   projectId?: string | null;
   parentIssueId?: string | null;
@@ -36,8 +38,8 @@ export function CreateIssueRelationSuggestions({
   onView: (item: IssueRelationSuggestion) => void;
   onAppend: (item: IssueRelationSuggestion) => void;
 }) {
-  const title = useIssueDraftStore((s) => s.draft.manual.title);
-  const description = useIssueDraftStore((s) => s.draft.manual.description);
+  const title = useDraft((s) => s.draft.title);
+  const description = useDraft((s) => s.draft.description);
   const suggestions = useIssueRelationSuggestions({
     workspaceId,
     input: { title, description, attachmentIds, projectId, parentIssueId },

@@ -37,10 +37,12 @@ const toPosix = (path) => path.split(sep).join("/");
 function workspaceDirs() {
   const manifest = readFileSync(join(repoRoot, "pnpm-workspace.yaml"), "utf8");
   const groups = [...manifest.matchAll(/^\s+-\s+['"]?([^'"\s]+)\/\*['"]?\s*$/gm)].map((m) => m[1]);
+  const excluded = new Set([...manifest.matchAll(/^\s+-\s+["']?!([^"'\s]+)["']?\s*$/gm)].map((m) => m[1]));
   const dirs = [];
   for (const group of groups) {
     if (!existsSync(join(repoRoot, group))) continue;
     for (const entry of readdirSync(join(repoRoot, group)).sort()) {
+      if (excluded.has(`${group}/${entry}`)) continue;
       if (existsSync(join(repoRoot, group, entry, "package.json"))) dirs.push(`${group}/${entry}`);
     }
   }

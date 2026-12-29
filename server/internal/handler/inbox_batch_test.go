@@ -177,7 +177,7 @@ func TestBatchInboxItemsValidationAndPermissions(t *testing.T) {
 	// Another recipient's and another workspace's rows are reported per id and
 	// do not block the caller's own row.
 	var out struct {
-		Count  int64 `json:"count"`
+		Count  int64                 `json:"count"`
 		Items  []struct{ ID string } `json:"items"`
 		Failed []struct {
 			ID    string `json:"id"`
@@ -238,7 +238,7 @@ func TestBatchInboxItemsHonorGuestVisibility(t *testing.T) {
 	})
 	req = testutil.WithHeaders(req, "X-User-ID", guest, "X-Workspace-ID", f.workspaceID)
 	var out struct {
-		Count  int64 `json:"count"`
+		Count  int64                 `json:"count"`
 		Items  []struct{ ID string } `json:"items"`
 		Failed []struct {
 			ID    string `json:"id"`
@@ -269,7 +269,11 @@ func TestBatchInboxItemsPublishesOneEventPerBatch(t *testing.T) {
 		protocol.EventInboxUnsnoozed,
 	}
 	for _, typ := range types {
-		testHandler.Bus.Subscribe(typ, func(e events.Event) { mu <- e.Type })
+		testHandler.Bus.Subscribe(typ, func(e events.Event) {
+			if e.WorkspaceID == f.workspaceID {
+				mu <- e.Type
+			}
+		})
 	}
 	collect := func() []string {
 		var got []string

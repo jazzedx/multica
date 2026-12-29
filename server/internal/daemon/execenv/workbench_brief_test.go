@@ -32,7 +32,6 @@ func TestWorkbenchAssistantTaskKind(t *testing.T) {
 		"one-shot workbench assistant turn",
 		"captured directly as the workbench reply",
 		"## Output",
-		"## Skills",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("workbench brief missing %q\n---\n%s", want, out)
@@ -43,6 +42,8 @@ func TestWorkbenchAssistantTaskKind(t *testing.T) {
 		"Post your final results as a comment",
 		"Final results MUST be delivered via `multica issue comment add`",
 		"## Issue Body Formatting",
+		"## Skills",
+		"skill-x",
 		"## Comment Formatting",
 		"## Repositories",
 		"## Sub-issue Creation",

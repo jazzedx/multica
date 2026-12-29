@@ -1,6 +1,6 @@
 "use client";
 
-import { Crown, LayoutTemplate, Plus, Users } from "@multica/ui/icons";
+import { Crown, LayoutTemplate, Plus, Upload, Users } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
 import { formatAvatarEmoji } from "@multica/ui/lib/avatar-emoji";
@@ -25,10 +25,12 @@ const ISSUE_ID = "MUL-128";
 export function SquadsIntro({
   onCreate,
   onUseTemplate,
+  onImport,
 }: {
   onCreate: () => void;
   /** Present when the viewer may install a squad template. */
   onUseTemplate?: () => void;
+  onImport?: () => void;
 }) {
   const { t } = useT("squads");
 
@@ -47,10 +49,18 @@ export function SquadsIntro({
         t(($) => $.page.table.created),
       ]}
       action={
-        <Button onClick={onCreate}>
-          <Plus aria-hidden="true" />
-          {t(($) => $.page.new_button)}
-        </Button>
+        <>
+          <Button onClick={onCreate}>
+            <Plus aria-hidden="true" />
+            {t(($) => $.page.new_button)}
+          </Button>
+          {onImport ? (
+            <Button variant="outline" onClick={onImport}>
+              <Upload aria-hidden="true" />
+              {t(($) => $.page.import_action)}
+            </Button>
+          ) : null}
+        </>
       }
       secondaryAction={
         onUseTemplate ? (

@@ -154,13 +154,13 @@ func (h *Handler) issueContextComments(r *http.Request, issue db.Issue, limit in
 
 	roots := make([]runfast.ContextCommentRoot, 0, len(rows))
 	for _, row := range rows {
-		excerpt, excerptTruncated := runfast.Excerpt(row.Content, runfast.DefaultExcerptBytes)
-		rootID := uuidToString(row.ID)
+		excerpt, excerptTruncated := runfast.Excerpt(row.Comment.Content, runfast.DefaultExcerptBytes)
+		rootID := uuidToString(row.Comment.ID)
 		roots = append(roots, runfast.ContextCommentRoot{
 			ID:               rootID,
-			AuthorType:       row.AuthorType,
-			AuthorID:         uuidToString(row.AuthorID),
-			CreatedAt:        timestampToString(row.CreatedAt),
+			AuthorType:       row.Comment.AuthorType,
+			AuthorID:         uuidToString(row.Comment.AuthorID),
+			CreatedAt:        timestampToString(row.Comment.CreatedAt),
 			LastActivityAt:   timestampToString(row.LastActivityAt),
 			ReplyCount:       row.ReplyCount,
 			Pinned:           pinnedIDs[rootID],

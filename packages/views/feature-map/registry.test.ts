@@ -276,6 +276,10 @@ describe("feature registry", () => {
     expect(at(`${ws.boards()}?view=agents`)).toBe("boards_efficiency");
     expect(at(`${ws.boards()}?tab=list`)).toBe("boards_efficiency");
     expect(at(`${ws.settings()}/servers`)).toBe("settings_servers");
+    expect(at(`${ws.settings()}?tab=tokens`)).toBe("settings_access");
+    expect(at(`${ws.settings()}?tab=multica-mcp`)).toBe("settings_access");
+    expect(at(`${ws.settings()}?tab=labels`)).toBe("settings_taxonomy");
+    expect(at(`${ws.settings()}?tab=properties`)).toBe("settings_taxonomy");
     expect(at(ws.chatHistory())).toBe("chat_history");
     expect(at(ws.chatSession("c1"))).toBe("chat");
     expect(at(`${ws.issues()}/MUL-1`)).toBeNull();
@@ -288,14 +292,15 @@ describe("feature registry", () => {
       resolve("zh-Hans", section.label),
       ids(featureEntriesInSection(section.id)),
     ]);
-    expect(sections.slice(-2)).toEqual([
+    expect(sections.slice(-3)).toEqual([
       [
         "settings_integrations",
         "Integrations",
         "集成",
-        ["settings_code", "settings_channels", "settings_welink_notify", "settings_mcp", "settings_multica_mcp", "settings_plugins"],
+        ["settings_code", "settings_channels", "settings_welink_notify", "settings_mcp", "settings_plugins"],
       ],
       ["settings_infrastructure", "Infrastructure", "基础设施", ["settings_self_hosted", "settings_relays", "settings_servers"]],
+      ["settings_device", "This device", "本设备", ["settings_voice_input"]],
     ]);
   });
 

@@ -8,7 +8,7 @@ import { useT } from "../i18n";
 import { AppLink } from "../navigation";
 
 const STEP_CLASS =
-  "group/step flex w-full items-start gap-2 rounded-md border border-transparent p-2 text-left no-underline outline-none transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none";
+  "group/step flex w-full items-start gap-2 rounded-md border border-transparent p-2 text-left no-underline outline-none transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none";
 
 function StepBody({ step, title, body }: { step: number; title: string; body: string }) {
   return (
@@ -59,7 +59,7 @@ export function FeatureMapOnboarding({
       data-testid="feature-map-first-use"
       aria-labelledby="fm-first-use"
       data-collapsed={!open}
-      className="mx-3 mt-2.5 shrink-0 rounded-lg border border-brand/16 bg-brand/5 p-2.5 shadow-surface data-[collapsed=true]:pb-2 sm:mx-5 sm:mt-3 sm:p-3 sm:data-[collapsed=true]:pb-2"
+      className="mx-3 mt-2 shrink-0 rounded-lg border border-brand/16 bg-brand/5 p-2 shadow-surface data-[collapsed=true]:pb-2 sm:mx-5 sm:mt-3 sm:p-3 sm:data-[collapsed=true]:pb-2"
     >
       <div className={cn("flex min-w-0 items-center gap-2 px-1", open ? "pb-1.5 sm:pb-2" : "pb-0")}>
         <span className="shrink-0 text-caption font-medium text-muted-foreground">
@@ -73,7 +73,7 @@ export function FeatureMapOnboarding({
           aria-expanded={open}
           aria-controls="fm-guide-steps"
           onClick={onToggle}
-          className="ml-auto h-7 shrink-0 rounded-md border border-transparent px-2 text-caption text-muted-foreground transition-colors duration-150 ease-ui-out hover:bg-surface-hover hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
+          className="ml-auto h-7 shrink-0 rounded-md border border-transparent px-2 text-caption text-muted-foreground transition-colors duration-150 ease-ui-out hover:bg-surface-hover hover:text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
         >
           {open ? t(($) => $.dialog.first_use.collapse) : t(($) => $.dialog.first_use.expand)}
         </button>

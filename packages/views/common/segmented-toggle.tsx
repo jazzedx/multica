@@ -70,6 +70,7 @@ export function SegmentedToggle<T extends string>({
             layoutId={indicatorId}
             transition={transition}
             aria-hidden="true"
+            data-mc="segmented-toggle-indicator"
             data-slot="segmented-toggle-indicator"
             className={cn(
               "pointer-events-none absolute inset-0 bg-background shadow-surface",
@@ -87,6 +88,7 @@ export function SegmentedToggle<T extends string>({
   if (isBoard) {
     const track = (
       <div
+        data-mc="segmented-toggle"
         className={cn(
           "inline-flex max-w-full min-w-0 flex-1 items-center gap-0.5 rounded-lg border border-border bg-muted p-0.5",
         )}
@@ -120,6 +122,7 @@ export function SegmentedToggle<T extends string>({
 
   return (
     <div
+      data-mc="segmented-toggle"
       className={cn("grid auto-cols-fr grid-flow-col gap-1 rounded-md bg-muted p-1", className)}
       role="group"
       aria-label={ariaLabel}

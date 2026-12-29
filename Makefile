@@ -238,8 +238,11 @@ web-prod: ## Serve this environment's web port from a production build, then res
 # check here would make each component slower to restart on its own.
 # The commit ldflag is what makes /health's identity useful: without it every
 # environment reports "unknown" and cannot prove which revision it is serving.
+# Built, then exec'd, never `go run`: stopping a `go run` with SIGTERM leaves its
+# work directory behind, and it keeps a copy of every binary it links in the
+# Go build cache.
 api-dev: ## Run only the Go backend for the current env file
-	cd server && go run -ldflags "-X main.commit=$(COMMIT)" ./cmd/server
+	cd server && go build -ldflags "-X main.commit=$(COMMIT)" -o bin/server ./cmd/server && exec ./bin/server
 
 web-dev: ## Run only the Next.js dev server for the current env file
 	pnpm dev:web
@@ -384,7 +387,7 @@ multica: ## Run the multica CLI entrypoint directly from the Go source tree
 
 # CLI_VERSION is what the daemon registers as cli_version. It stays a semver
 # so quick-create does not treat an unstamped build as a missing version.
-CLI_VERSION ?= 0.17.0
+CLI_VERSION ?= 0.18.0
 VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)

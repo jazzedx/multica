@@ -30,8 +30,8 @@ import {
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
-import { projectMoveMayHandOff, resolveProjectWorkflow, useIssueWorkflows } from "@multica/core/issue-workflows";
-import { useMoveProjectIssue, useUpdateIssue } from "@multica/core/issues/mutations";
+import { useMoveIssueToProject } from "./sidebar-issue-drag";
+import { useMoveProjectIssue } from "@multica/core/issues/mutations";
 import { issueKeys, issueTableFacetsOptions, sidebarIssuesOptions } from "@multica/core/issues/queries";
 import { filterDependencyState, statusCatalogSource } from "@multica/core/issues/surface/filter-dependency";
 import {
@@ -193,14 +193,6 @@ function findListedIssue(qc: QueryClient, wsId: string, issueId: string): Issue 
   return undefined;
 }
 
-interface PendingMove {
-  issue: Issue;
-  /** The target project; null when the move clears the project. */
-  project: Project | null;
-  /** The target project's workflow may hand the issue off, so that dialog confirms. */
-  handoff: boolean;
-}
-
 interface ProjectsSectionProps {
   wsId: string;
   userId: string | undefined;
@@ -246,12 +238,10 @@ export function ProjectsSection({
   const foldersExtension = getProjectFoldersExtension();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const { arm: armClickGuard, release: releaseClickGuard } = useDragClickGuard();
-  const { workflows } = useIssueWorkflows(wsId);
-  const { mutateAsync: updateIssue } = useUpdateIssue();
+  const { move, pendingMove, confirmMove, cancelMove } = useMoveIssueToProject(wsId, projects);
   const { mutateAsync: moveProjectIssue } = useMoveProjectIssue();
   const [draggedIssue, setDraggedIssue] = useState<Issue | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
-  const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
   const rows = useMemo(
     () => sidebarProjectRows(projects, folders.folders, folders.folderOf, projectSettings, projectOrder),
     [projects, folders.folders, folders.folderOf, projectSettings, projectOrder],
@@ -295,17 +285,12 @@ export function ProjectsSection({
   const dropIssue = useCallback(
     (issueId: string, overId: string | null) => {
       if (!overId) return;
-      const project = overId === NO_PROJECT_ORDER_ID ? null : (projects.find((row) => row.id === overId) ?? undefined);
-      if (project === undefined) return;
       // Read the issue as the sidebar lists it now: a refresh that dropped or
       // moved the row mid-drag leaves nothing to move.
       const issue = findListedIssue(qc, wsId, issueId);
-      if (!issue) return;
-      if ((issue.project_id ?? null) === (project?.id ?? null)) return;
-      const handoff = !!project && projectMoveMayHandOff(resolveProjectWorkflow(workflows, project), issue.status);
-      setPendingMove({ issue, project, handoff });
+      if (issue) move(issue, overId === NO_PROJECT_ORDER_ID ? null : overId);
     },
-    [projects, workflows, qc, wsId],
+    [move, qc, wsId],
   );
 
   const finishIssueDrag = useCallback(() => {
@@ -331,29 +316,6 @@ export function ProjectsSection({
     setDraggedIssue(null);
     setDragOverId(null);
   }, [releaseClickGuard]);
-
-  const applyMove = useCallback(
-    (move: PendingMove, stopPreviousRuns = false) => {
-      setPendingMove(null);
-      const updates = move.project
-        ? {
-            project_id: move.project.id,
-            ...(move.handoff
-              ? {
-                  enter_workflow_step: true,
-                  ...(stopPreviousRuns ? { stop_previous_assignee_runs: true } : {}),
-                }
-              : {}),
-          }
-        : { project_id: null };
-      // The dialog closes before the request settles, so the toast follows the promise.
-      void updateIssue({ id: move.issue.id, ...updates }).then(
-        () => {},
-        () => toast.error(t(($) => $.panels.work.issue_move_failed)),
-      );
-    },
-    [updateIssue, t],
-  );
 
   const dragTargetLabel = useMemo(() => {
     if (!draggedIssue || dragOverId === null) return null;
@@ -600,15 +562,15 @@ export function ProjectsSection({
         return from ? { title: from.title } : null;
       })() : null}
       toProject={pendingMove && !pendingMove.handoff && pendingMove.project ? { title: pendingMove.project.title } : null}
-      onCancel={() => setPendingMove(null)}
-      onConfirm={() => pendingMove && applyMove(pendingMove)}
+      onCancel={cancelMove}
+      onConfirm={() => confirmMove()}
     />
     <WorkflowHandoffConfirmDialog
       issue={pendingMove?.handoff && pendingMove.project ? { id: pendingMove.issue.id, identifier: pendingMove.issue.identifier } : null}
       toStatus=""
       toProject={pendingMove?.handoff ? pendingMove.project : null}
-      onCancel={() => setPendingMove(null)}
-      onConfirm={({ stopPreviousRuns }) => pendingMove && applyMove(pendingMove, stopPreviousRuns)}
+      onCancel={cancelMove}
+      onConfirm={confirmMove}
     />
     </>
   );

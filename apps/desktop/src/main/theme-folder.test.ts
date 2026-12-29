@@ -114,17 +114,9 @@ describe("watchThemeFolder", () => {
   });
 
   it("reports a theme added to the folder", async () => {
-    const onChange = vi.fn();
-    const stop = watchThemeFolder(root, onChange);
-    try {
-      await new Promise((r) => setTimeout(r, 200));
-      theme(join(root, "paper"));
-      // fs.watch dispatch latency scales with machine load — about 400ms idle, up to
-      // ~2.8s when every package's suite runs in parallel — so poll for the report
-      // instead of asserting how long it took.
-      await vi.waitFor(() => expect(onChange).toHaveBeenCalled(), { timeout: 10_000 });
-    } finally {
-      stop();
-    }
-  }, 15_000);
+    const settled = changed(() => {});
+    await new Promise((r) => setTimeout(r, 200));
+    theme(join(root, "paper"));
+    expect(await settled).toBeLessThan(1000);
+  });
 });

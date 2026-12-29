@@ -58,13 +58,13 @@ export function TaskStageMatrix({
           }
           headerRow={
             <>
-              <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.stats.col_stage)}</th>
+              <th className="px-3 py-2 text-left font-medium">{t(($) => $.task.stats.col_stage)}</th>
               {REASONS.map((reason) => (
-                <th key={reason} className="px-3 py-2.5 text-right font-medium">
+                <th key={reason} className="px-3 py-2 text-right font-medium">
                   {t(($) => $.task.stats[`legend_${reason}`])}
                 </th>
               ))}
-              <th className="px-3 py-2.5 text-right font-medium">{t(($) => $.task.stats.matrix_col_total)}</th>
+              <th className="px-3 py-2 text-right font-medium">{t(($) => $.task.stats.matrix_col_total)}</th>
             </>
           }
         >
@@ -72,7 +72,7 @@ export function TaskStageMatrix({
             const share = shares.get(row.statusKey);
             return (
               <tr key={row.statusKey} className="border-b last:border-b-0">
-                <td className="px-3 py-2.5">
+                <td className="px-3 py-2">
                   <span className="text-body font-medium">{stageLabel(row.statusKey)}</span>
                   {row.bottleneck ? (
                     <StageTag>{t(($) => $.task.stats.bottleneck)}</StageTag>
@@ -81,7 +81,7 @@ export function TaskStageMatrix({
                 {columns.map(({ reason, average }) => {
                   const percent = share?.[reason] ?? 0;
                   return (
-                    <td key={reason} className="px-3 py-2.5 text-right text-muted-foreground">
+                    <td key={reason} className="px-3 py-2 text-right text-muted-foreground">
                       {percent > 0 ? (
                         <ToneValue tone={valueTone(percent, average)} className="tabular-nums">
                           {percent}%
@@ -92,18 +92,18 @@ export function TaskStageMatrix({
                     </td>
                   );
                 })}
-                <td className="px-3 py-2.5 text-right font-mono tabular-nums text-foreground">
+                <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">
                   {formatWaitSpan(row.durationMs)}
                 </td>
               </tr>
             );
           })}
           <tr className="border-t bg-muted/40 font-medium">
-            <td className="px-3 py-2.5">{t(($) => $.task.stats.total)}</td>
+            <td className="px-3 py-2">{t(($) => $.task.stats.total)}</td>
             {REASONS.map((reason) => (
-              <td key={reason} className="px-3 py-2.5 text-right text-muted-foreground">—</td>
+              <td key={reason} className="px-3 py-2 text-right text-muted-foreground">—</td>
             ))}
-            <td className={cn("px-3 py-2.5 text-right font-mono tabular-nums")}>
+            <td className={cn("px-3 py-2 text-right font-mono tabular-nums")}>
               {formatWaitSpan(totalMs)}
             </td>
           </tr>

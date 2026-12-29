@@ -630,6 +630,23 @@ done
 run_recipe selfhost-build-mirror 's/^PORT=8080/PORT=9450/' '' '' >/dev/null
 require_consistent 'selfhost-build-mirror with PORT edited' 9450
 
+# Exercise both Alpine repository layouts with the script the images run.
+apk_repos="$tmp_dir/apk-repositories"
+cat > "$apk_repos" <<'REPOS'
+https://dl-cdn.alpinelinux.org/alpine/v3.24/main
+https://cdn.alpinelinux.org/v3.25/community
+https://private.example/v3.25/main
+REPOS
+cp "$apk_repos" "$apk_repos.default"
+env -u ALPINE_MIRROR sh docker/alpine-mirror.sh "$apk_repos"
+cmp "$apk_repos.default" "$apk_repos"
+ALPINE_MIRROR=https://mirror.example/ sh docker/alpine-mirror.sh "$apk_repos"
+diff -u - "$apk_repos" <<'REPOS'
+https://mirror.example/alpine/v3.24/main
+https://mirror.example/alpine/v3.25/community
+https://private.example/v3.25/main
+REPOS
+
 # The mirror override file sets a default for every mirror, an environment
 # variable of the same name replaces one, and the build args from build.yml stay
 # as they are.

@@ -15,6 +15,7 @@ import {
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { PageHeader } from "../../layout/page-header";
+import { useV1DocsTreeVisible } from "../../layout/v1-docs-tree-column";
 import { CollectionPageState } from "../../layout/collection-page";
 import { AppLink } from "../../navigation";
 import { useT } from "../../i18n";
@@ -36,6 +37,7 @@ export function DocsHomePage({
   const { t: forkT } = useDocsForkT();
   const wsId = useWorkspaceId();
   const p = useWorkspacePaths();
+  const docsTreeVisible = useV1DocsTreeVisible();
   const tree = useQuery(docTreeOptions(wsId));
   const prefetchDoc = usePrefetchDoc();
   const { newDoc, pending: creatingDoc } = useNewDoc();
@@ -212,7 +214,7 @@ export function DocsHomePage({
       destination={destination}
       className="flex h-full min-h-0 flex-col"
     >
-      <PageHeader>
+      <PageHeader leading={docsTreeVisible ? false : undefined}>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {folder?.visibility === "private" && (
             <Lock className="size-3.5 shrink-0 text-faint-foreground" />

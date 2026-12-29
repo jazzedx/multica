@@ -29,11 +29,9 @@ import {
   History,
   Inbox,
   Keyboard,
-  KeyRound,
   Layers,
   LayoutDashboard,
   ListChecks,
-  ListPlus,
   ListTodo,
   Lock,
   Megaphone,
@@ -45,7 +43,6 @@ import {
   Package,
   Palette,
   Plug,
-  PlugZap,
   Server,
   Settings,
   Shield,
@@ -55,7 +52,6 @@ import {
   User,
   Users,
   Workflow,
-  Wrench,
   Zap,
   type IconComponent,
 } from "@multica/ui/icons";
@@ -155,7 +151,8 @@ export type FeatureSectionId =
   | "settings_workspace"
   | "settings_issues"
   | "settings_integrations"
-  | "settings_infrastructure";
+  | "settings_infrastructure"
+  | "settings_device";
 
 export interface FeatureSection {
   id: FeatureSectionId;
@@ -193,13 +190,14 @@ export const FEATURE_SECTIONS: readonly FeatureSection[] = [
   {
     id: "settings_integrations",
     space: "settings",
-    label: label("settings", ($) => $.page.groups.integrations),
+    label: label("settings", ($) => $.page.groups.connections),
   },
   {
     id: "settings_infrastructure",
     space: "settings",
     label: label("settings", ($) => $.page.groups.infrastructure),
   },
+  { id: "settings_device", space: "settings", label: label("settings", ($) => $.page.groups.device) },
 ];
 
 // ---------------------------------------------------------------------------
@@ -280,25 +278,23 @@ export type FeatureId =
   | "settings_appearance"
   | "settings_notifications"
   | "settings_shortcuts"
-  | "settings_voice_input"
   | "settings_change_password"
-  | "settings_tokens"
+  | "settings_access"
   | "settings_workspace"
   | "settings_members"
   | "settings_billing"
   | "settings_workflows"
-  | "settings_labels"
-  | "settings_properties"
+  | "settings_taxonomy"
   | "settings_quick_actions"
   | "settings_code"
   | "settings_channels"
   | "settings_welink_notify"
   | "settings_mcp"
-  | "settings_multica_mcp"
   | "settings_plugins"
   | "settings_self_hosted"
   | "settings_relays"
-  | "settings_servers";
+  | "settings_servers"
+  | "settings_voice_input";
 
 export interface FeatureEntry {
   /** Stable id; also the key of its copy under `feature-map:entries`. */
@@ -473,14 +469,6 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     { guest: true },
   ),
   entry(
-    "settings_voice_input",
-    "settings_personal",
-    settingsTab("voice-input"),
-    Mic,
-    label("settings", ($) => $.page.tabs.voice_input),
-    { guest: true, requires: "voice-input" },
-  ),
-  entry(
     "settings_change_password",
     "settings_personal",
     settingsTab("change-password"),
@@ -488,7 +476,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     label("auth", ($) => $.member.change),
     { guest: true, requires: "password-auth" },
   ),
-  entry("settings_tokens", "settings_personal", settingsTab("tokens"), KeyRound, label("settings", ($) => $.page.tabs.tokens), {
+  entry("settings_access", "settings_personal", settingsTab("access"), Plug, label("settings", ($) => $.page.tabs.access), {
     guest: true,
   }),
 
@@ -520,15 +508,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
 
   // Settings: issues
   entry("settings_workflows", "settings_issues", settingsTab("workflows"), Workflow, label("settings", ($) => $.page.tabs.workflows)),
-  entry("settings_labels", "settings_issues", settingsTab("labels"), Tags, label("settings", ($) => $.page.tabs.labels)),
-  entry(
-    "settings_properties",
-    "settings_issues",
-    settingsTab("properties"),
-    ListPlus,
-    label("settings", ($) => $.page.tabs.properties),
-    ADMIN_MANAGED,
-  ),
+  entry("settings_taxonomy", "settings_issues", settingsTab("taxonomy"), Tags, label("settings", ($) => $.page.tabs.taxonomy)),
   entry(
     "settings_quick_actions",
     "settings_issues",
@@ -563,14 +543,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     label("settings", ($) => $.page.tabs.welink_notify),
     { audience: "admin" },
   ),
-  entry("settings_mcp", "settings_integrations", settingsTab("mcp"), Wrench, label("settings", ($) => $.page.tabs.mcp), ADMIN_MANAGED),
-  entry(
-    "settings_multica_mcp",
-    "settings_integrations",
-    settingsTab("multica-mcp"),
-    PlugZap,
-    label("settings", ($) => $.page.tabs.multica_mcp),
-  ),
+  entry("settings_mcp", "settings_integrations", settingsTab("mcp"), Server, label("settings", ($) => $.page.tabs.mcp), ADMIN_MANAGED),
   entry("settings_plugins", "settings_integrations", settingsTab("plugins"), Blocks, label("settings", ($) => $.page.tabs.plugins), {
     flag: PLUGINS_V1_FLAG,
     adminManaged: true,
@@ -600,6 +573,16 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     SquareTerminal,
     label("settings", ($) => $.page.tabs.servers),
     ADMIN_MANAGED,
+  ),
+
+  // Settings: this device
+  entry(
+    "settings_voice_input",
+    "settings_device",
+    settingsTab("voice-input"),
+    Mic,
+    label("settings", ($) => $.page.tabs.voice_input),
+    { guest: true, requires: "voice-input" },
   ),
 ];
 

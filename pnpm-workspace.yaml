@@ -18,6 +18,7 @@ catalog:
   '@fontsource-variable/inter': ^5.2.5
   '@formatjs/intl-localematcher': ^0.8.4
   '@hocuspocus/provider': ^4.9.0
+  '@simplewebauthn/browser': ^14.2.0
   '@tailwindcss/postcss': ^4
   '@tailwindcss/vite': ^4
   '@tanstack/react-query': ^5.96.2
@@ -34,6 +35,7 @@ catalog:
   '@typescript-eslint/parser': ^8.35.0
   '@typescript/native': npm:typescript@7.0.2
   '@vitejs/plugin-react': ^6.0.1
+  chrono-node: ^2.10.3
   class-variance-authority: ^0.7.1
   clsx: ^2.1.1
   cmdk: ^1.1.1

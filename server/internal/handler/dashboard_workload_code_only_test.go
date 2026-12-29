@@ -99,7 +99,14 @@ func TestGetDashboardWorkloadCodeOnly(t *testing.T) {
 	})
 
 	log := &queryLogDB{DBTX: testPool}
-	h := &Handler{DB: log, Queries: db.New(log), VCSSecretBox: box, cfg: Config{VCSIntegrationEnabled: true}}
+	h := &Handler{DB: testPool, Queries: db.New(log), VCSSecretBox: box, cfg: Config{VCSIntegrationEnabled: true}, ActivityHistoryCache: NewActivityHistoryCache(1)}
+	// The repository snapshot also classifies commit origins. Warm its
+	// independent evidence cache so we can detect any workload task reads.
+	start, end := activityCacheWindow(since, until, time.UTC)
+	if _, err := h.cachedOriginEvidence(t.Context(), parseUUID(ws), start, end); err != nil {
+		t.Fatal(err)
+	}
+	h.DB = log
 	request := func(mode string) *http.Request {
 		q := url.Values{"from": {since.Format(time.RFC3339)}, "to": {until.Format(time.RFC3339)}, "tz": {"UTC"}}
 		if mode != "" {

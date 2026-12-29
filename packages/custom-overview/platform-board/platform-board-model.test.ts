@@ -252,7 +252,7 @@ describe("models and people", () => {
           { ...model({ model: "c", input_tokens: 50, output_tokens: 0, uncosted_input_tokens: 50, uncosted_output_tokens: 0 }), user_id: "", user_name: "" },
         ],
         member_stats: [
-          { user_id: "u1", user_name: "Alice", issues_created: 0, issues_done: 0, issues_completed: 0, priority_score: 0, priority_score_completed: 0, comments: 0, runs: 7, runs_succeeded: 7, runs_failed: 0 },
+          { user_id: "u1", user_name: "Alice", name: "Alice", email: "", issues_created: 0, issues_done: 0, issues_completed: 0, priority_score: 0, priority_score_completed: 0, comments: 0, runs: 7, runs_succeeded: 7, runs_failed: 0 },
         ],
       }),
     );
@@ -363,8 +363,8 @@ describe("retired overview measures (VTX-416)", () => {
     const rows = memberDetailRows(
       workspace({
         member_stats: [
-          { user_id: "u1", user_name: "Alice", issues_created: 3, issues_done: 2, issues_completed: 2, priority_score: 1, priority_score_completed: 1, comments: 1, runs: 12, runs_succeeded: 11, runs_failed: 1 },
-          { user_id: "u2", user_name: "Bob", issues_created: 1, issues_done: 1, issues_completed: 1, priority_score: 1, priority_score_completed: 1, comments: 0, runs: 5, runs_succeeded: 5, runs_failed: 0 },
+          { user_id: "u1", user_name: "Alice", name: "Alice", email: "", issues_created: 3, issues_done: 2, issues_completed: 2, priority_score: 1, priority_score_completed: 1, comments: 1, runs: 12, runs_succeeded: 11, runs_failed: 1 },
+          { user_id: "u2", user_name: "Bob", name: "Bob", email: "", issues_created: 1, issues_done: 1, issues_completed: 1, priority_score: 1, priority_score_completed: 1, comments: 0, runs: 5, runs_succeeded: 5, runs_failed: 0 },
         ],
         member_code: [
           { user_id: "u1", commits: 4, additions: 100, deletions: 10, repositories: 2 },

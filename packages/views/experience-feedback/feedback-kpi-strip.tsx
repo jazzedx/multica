@@ -47,7 +47,7 @@ export function FeedbackKpiStrip({
             aria-pressed={active}
             onClick={() => onSelect(key)}
             className={cn(
-              "flex min-w-0 flex-col gap-1 rounded-xl border px-3 py-2.5 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring",
+              "flex min-w-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring",
               active ? "border-brand/60 bg-brand/5" : "bg-card",
             )}
           >

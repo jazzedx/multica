@@ -200,7 +200,7 @@ func TestBuildMetaSkillContentSlimKindMatrix(t *testing.T) {
 		kindIssue: true, kindAutopilotRunOnly: true,
 		kindQuickCreate: true, kindChat: true, kindWorkbench: true,
 	}
-	nonQuickCreateKinds := map[taskKind]bool{
+	executionKinds := map[taskKind]bool{
 		kindIssue: true, kindAutopilotRunOnly: true, kindChat: true,
 	}
 	issueKinds := map[taskKind]bool{kindIssue: true}
@@ -210,21 +210,21 @@ func TestBuildMetaSkillContentSlimKindMatrix(t *testing.T) {
 	}
 	checks := []sectionCheck{
 		{"# Multica Agent Runtime", allKinds},
-		{"## Background Task Safety", nonQuickCreateKinds},
-		{"## Agent Identity", nonQuickCreateKinds},
+		{"## Background Task Safety", executionKinds},
+		{"## Agent Identity", executionKinds},
 		{"## Available Commands", allKinds},
 		{"## Issue Body Formatting", issueBodyKinds},
 		{"### Workflow", allKinds},
 		{"## Important: Always Use the `multica` CLI", allKinds},
 		{"## Output", allKinds},
 		{"## Comment Formatting", issueKinds},
-		{"## Repositories", nonQuickCreateKinds},
-		{"## Project Context", nonQuickCreateKinds},
+		{"## Repositories", executionKinds},
+		{"## Project Context", executionKinds},
 		{"## Instruction Precedence", issueKinds},
 		{"## Sub-issue Creation", issueKinds},
-		// Quick-create skips execution-time skills (MUL-11485); all other kinds
+		// Quick-create and workbench skip execution-time skills. Other kinds
 		// use the brief as their single skill index (MUL-6984).
-		{"## Skills", nonQuickCreateKinds},
+		{"## Skills", executionKinds},
 		{"## Mentions", issueKinds},
 		{"## Attachments", issueKinds},
 	}
@@ -457,11 +457,11 @@ func TestBackgroundTaskSafetySlimHardPins(t *testing.T) {
 		"ONE foreground blocking call (`gh pr checks <pr> --watch`)",
 		"persistent service handoff",
 		"running service itself is the requested deliverable",
-		"durable logs",
-		"cleanup handle such as PID/profile",
+		"stops every process it started",
+		"`multica env start <name>`",
 		"verify readiness",
 		"URL, logs, and stop instructions",
-		"survival as best-effort, not guaranteed",
+		"service stops when the run ends",
 		"Never terminate `multica` or `multica.exe` by executable name",
 		"exact child PID you started",
 		"`multica daemon status --output json`",
