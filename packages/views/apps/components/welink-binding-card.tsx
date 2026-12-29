@@ -185,7 +185,14 @@ export function WelinkBindingCard() {
         }
         action={
           !data.available ? undefined : data.status === "bound" ? (
-            <Button variant="ghost" size="sm" onClick={() => void unbind()} disabled={busy} data-testid="welink-bind-unbind">
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-destructive hover:text-destructive"
+              onClick={() => void unbind()}
+              disabled={busy}
+              data-testid="welink-bind-unbind"
+            >
               {t(($) => $.bind_card.unbind)}
             </Button>
           ) : data.status === "needs_follow" ? (
