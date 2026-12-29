@@ -2077,7 +2077,7 @@ describe("CreateIssueModal", () => {
       "relative",
       "flex",
       "flex-1",
-      "min-h-0",
+      "min-h-24",
       "overflow-y-auto",
       "px-4",
     );

@@ -94,7 +94,7 @@ export function IssueRelationSuggestionPanel({
       aria-live="polite"
       data-testid="issue-relation-suggestions"
       className={cn(
-        "mx-5 mb-2 max-h-64 shrink-0 overflow-y-auto rounded-lg border bg-muted/30 p-2",
+        "mx-5 mb-2 max-h-64 min-h-0 shrink overflow-y-auto rounded-lg border bg-muted/30 p-2",
         className,
       )}
     >
