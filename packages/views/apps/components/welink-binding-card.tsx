@@ -187,7 +187,7 @@ export function WelinkBindingCard() {
           !data.available ? undefined : data.status === "bound" ? (
             <Button
               variant="outline"
-              size="sm"
+              size="xs"
               className="text-destructive hover:text-destructive"
               onClick={() => void unbind()}
               disabled={busy}
@@ -196,12 +196,12 @@ export function WelinkBindingCard() {
               {t(($) => $.bind_card.unbind)}
             </Button>
           ) : data.status === "needs_follow" ? (
-            <Button variant="outline" size="sm" onClick={() => void begin()} disabled={busy} data-testid="welink-bind-reconnect">
+            <Button variant="outline" size="xs" onClick={() => void begin()} disabled={busy} data-testid="welink-bind-reconnect">
               <RefreshCw aria-hidden="true" className="size-3.5" />
               {t(($) => $.bind_card.reconnect)}
             </Button>
           ) : (
-            <Button variant="outline" size="sm" onClick={() => void begin()} disabled={busy} data-testid="welink-bind-connect">
+            <Button variant="outline" size="xs" onClick={() => void begin()} disabled={busy} data-testid="welink-bind-connect">
               {t(($) => $.bind_card.connect_card)}
             </Button>
           )
