@@ -17,6 +17,7 @@ import { MaterialExtractionStatus } from "./material-extraction-status";
 import type { MaterialRefinementState } from "./extraction-model";
 import { pageState } from "./knowledge-model";
 import { createEvidenceIo } from "./evidence-io";
+import { formatExtractionTime, type ExtractionBatchSummary } from "./review-model";
 
 function focusRing() {
   return "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -99,6 +100,12 @@ export interface MaterialDetailProps {
   onLiveStateReset?: () => void;
   onOpenKnowledgeEntry: (entryId: string) => void;
   highlightAnchor?: string | null;
+  /** Latest extraction batch of this material (memory batch first, else store-derived). */
+  extractionBatch?: ExtractionBatchSummary | null;
+  /** Jump from the extraction summary to the review queue for this material. */
+  onOpenReviewQueue?: (materialId: string) => void;
+  /** Retry a failed / unavailable / canceled extraction. */
+  onRetryExtract?: () => void;
 }
 
 export function MaterialDetail({
@@ -114,6 +121,9 @@ export function MaterialDetail({
   onLiveStateReset,
   onOpenKnowledgeEntry,
   highlightAnchor,
+  extractionBatch,
+  onOpenReviewQueue,
+  onRetryExtract,
 }: MaterialDetailProps) {
   const updateDoc = useUpdateDoc();
   const docId = material.docId;
@@ -149,6 +159,10 @@ export function MaterialDetail({
   const parsingKind = attachmentMediaKind(extractionAttachments[0]?.name ?? "");
   const originalAttachment = extractionAttachments[0] ?? null;
   const parseReady = isMaterialParseReady(material);
+  const batchOutcomeError =
+    extractionBatch?.outcome === "failed" ||
+    extractionBatch?.outcome === "unavailable" ||
+    extractionBatch?.outcome === "canceled";
   const canExtract =
     Boolean(docId) &&
     parseReady &&
@@ -634,6 +648,64 @@ export function MaterialDetail({
           </ul>
         )}
       </section>
+      {extractionBatch ? (
+        <section
+          aria-label={RESEARCH_COPY.materialExtractionSummaryTitle}
+          data-material-extraction-summary={extractionBatch.id}
+          className="grid min-w-0 grid-cols-1 gap-1.5 rounded-lg border border-surface-border bg-background p-2.5"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <h4 className="min-w-0 break-words text-label font-semibold">
+              {RESEARCH_COPY.materialExtractionSummaryHeading}
+            </h4>
+            <span data-material-extraction-time className="shrink-0 text-caption text-muted-foreground">
+              {RESEARCH_COPY.materialExtractionRecorded(formatExtractionTime(extractionBatch.at))}
+            </span>
+          </div>
+          {batchOutcomeError ? (
+            <p role="alert" data-material-extraction-notice className="min-w-0 break-words text-caption text-destructive">
+              {extractionBatch.notice}
+            </p>
+          ) : null}
+          <p data-material-extraction-stats className="min-w-0 break-words text-caption text-muted-foreground">
+            {RESEARCH_COPY.materialExtractionStats(
+              extractionBatch.addedCandidates,
+              extractionBatch.addedProposals,
+              extractionBatch.skipped,
+            )}
+          </p>
+          {extractionBatch.outcome === "empty" ? (
+            <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialExtractionNoNew}</p>
+          ) : null}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {batchOutcomeError && onRetryExtract ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-material-extraction-retry
+                disabled={extracting}
+                onClick={onRetryExtract}
+              >
+                {RESEARCH_COPY.materialExtractionRetry}
+              </Button>
+            ) : null}
+            {!batchOutcomeError && onOpenReviewQueue ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-material-open-review
+                onClick={() => onOpenReviewQueue(extractionBatch.materialId)}
+              >
+                {extractionBatch.outcome === "applied"
+                  ? RESEARCH_COPY.materialExtractionOpenReview
+                  : RESEARCH_COPY.materialExtractionViewBatch}
+              </Button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
     </section>
   );
 }

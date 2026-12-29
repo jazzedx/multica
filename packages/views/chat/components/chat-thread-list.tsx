@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock,
@@ -101,6 +101,7 @@ export function ChatThreadList({
   onSelectSession,
   onArchive,
   onPrefetchSession,
+  renderRowMeta,
 }: {
   sessions: ChatSession[];
   agents: Agent[];
@@ -112,6 +113,8 @@ export function ChatThreadList({
   onArchive: (session: ChatSession) => void;
   /** Warm a session's messages and context on pointer hover or keyboard focus. */
   onPrefetchSession?: (sessionId: string) => void;
+  /** Optional per-row tag (e.g. a scenario badge) rendered at the start of the meta line; omitted rows render as before. */
+  renderRowMeta?: (session: ChatSession) => ReactNode;
 }) {
   const { t } = useT("chat");
   const { t: tLayout } = useT("layout");
@@ -541,6 +544,7 @@ export function ChatThreadList({
               ) : (
                 <>
                   <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-caption">
+                    {renderRowMeta ? <span className="shrink-0">{renderRowMeta(session)}</span> : null}
                     {agentName && (
                       <>
                         <span className="max-w-[40%] shrink-0 truncate font-medium text-muted-foreground">

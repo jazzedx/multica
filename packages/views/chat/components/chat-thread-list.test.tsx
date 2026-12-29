@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VirtuosoMockContext } from "react-virtuoso";
 import { I18nProvider } from "@multica/core/i18n/react";
@@ -100,6 +100,7 @@ function renderList(
     onPrefetchSession = vi.fn(),
     renderedSessions = sessions,
     renderedAgents = [agent],
+    renderRowMeta = undefined as ((session: ChatSession) => React.ReactNode) | undefined,
   } = {},
 ) {
   const makeUi = (list: ChatSession[], activeId: string | null) => (
@@ -112,6 +113,7 @@ function renderList(
           onSelectSession={onSelectSession}
           onArchive={onArchive}
           onPrefetchSession={onPrefetchSession}
+          renderRowMeta={renderRowMeta}
         />
       </I18nProvider>
     </VirtuosoMockContext.Provider>
@@ -149,6 +151,36 @@ describe("ChatThreadList windowing", () => {
     expect(screen.getByText("Chat archived-0")).toBeInTheDocument();
     expect(screen.getAllByTestId("avatar-agent-1").length).toBeLessThan(30);
     expect(screen.queryByText("Chat archived-199")).not.toBeInTheDocument();
+  });
+});
+
+describe("ChatThreadList optional row meta (MULT-291)", () => {
+  it("renders the provided tag inside each row's meta line without changing the default output", () => {
+    renderList(null);
+    const baseRow = document.querySelector('[data-chat-thread-row="s1"]') as HTMLElement;
+    expect(baseRow.querySelector("[data-test-row-meta]")).toBeNull();
+    expect(baseRow.textContent).toContain("Chat s1");
+    expect(baseRow.textContent).toContain("Alpha");
+    cleanup();
+
+    renderList(null, {
+      renderRowMeta: (session) => (
+        <span data-test-row-meta={session.id}>tag-{session.id}</span>
+      ),
+    });
+    const row = document.querySelector('[data-chat-thread-row="s1"]') as HTMLElement;
+    expect(row.querySelector('[data-test-row-meta="s1"]')?.textContent).toBe("tag-s1");
+    expect(row.textContent).toContain("Chat s1");
+    expect(row.textContent).toContain("Alpha");
+    expect(document.querySelector('[data-test-row-meta="s2"]')?.textContent).toBe("tag-s2");
+  });
+
+  it("keeps rows unchanged when renderRowMeta is omitted", () => {
+    renderList(null);
+    expect(document.querySelector("[data-test-row-meta]")).toBeNull();
+    const row = document.querySelector('[data-chat-thread-row="s1"]') as HTMLElement;
+    expect(row.querySelector("[data-test-row-meta]")).toBeNull();
+    expect(row.textContent).toContain("Chat s1");
   });
 });
 

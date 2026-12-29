@@ -227,23 +227,29 @@ func (m *fakeModel) ResolveAssistant(_ context.Context, _ Actor, _ string, _ str
 	return AgentRef{}, nil
 }
 
-func (m *fakeModel) EnqueueTask(ctx context.Context, req TaskEnqueue) (string, error) {
+func (m *fakeModel) EnqueueWorkbenchChat(ctx context.Context, req ChatTurnEnqueue) (ChatTurnReceipt, error) {
 	m.calls++
-	m.systemPrompt = req.SystemPrompt
-	m.userPrompt = req.UserPrompt
+	m.systemPrompt = req.Context.SystemPrompt
+	m.userPrompt = req.Context.UserPrompt
 	if m.block {
 		<-ctx.Done()
-		return "", ctx.Err()
+		return ChatTurnReceipt{}, ctx.Err()
 	}
 	if m.err != nil {
-		return "", m.err
+		return ChatTurnReceipt{}, m.err
 	}
 	if m.tasks == nil {
 		m.tasks = map[string]TaskState{}
 	}
 	result, _ := json.Marshal(map[string]string{"output": m.raw})
-	m.tasks[req.ID] = TaskState{ID: req.ID, Status: "completed", Context: req.Context, Result: result}
-	return req.ID, nil
+	tc := req.Context
+	tc.CarrierChatSessionID = testCarrierChatSessionID
+	raw, err := MarshalChatTurnContext(tc)
+	if err != nil {
+		return ChatTurnReceipt{}, err
+	}
+	m.tasks[req.TaskID] = TaskState{ID: req.TaskID, Status: "completed", Context: raw, Result: result}
+	return ChatTurnReceipt{TaskID: req.TaskID, ChatSessionID: testCarrierChatSessionID}, nil
 }
 
 func (m *fakeModel) LoadTask(_ context.Context, taskID string) (TaskState, error) {

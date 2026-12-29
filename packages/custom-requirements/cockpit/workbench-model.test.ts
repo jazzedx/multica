@@ -169,6 +169,25 @@ describe("workbench URLs and legacy redirects", () => {
     ).toBe("/acme/cockpit/research?project=p1");
   });
 
+  it("writes the normalized extraction batch param and drops invalid values", () => {
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "knowledge",
+        knowledgeView: "review",
+        extract: " mat-001 ",
+      }),
+    ).toBe(
+      "/acme/cockpit/research?project=p1&zone=knowledge&knowledgeView=review&extract=MAT-001",
+    );
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", extract: "MAT-1x" }),
+    ).toBe("/acme/cockpit/research?project=p1");
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", knowledgeView: "review", extract: null }),
+    ).toBe("/acme/cockpit/research?project=p1&knowledgeView=review");
+  });
+
   it("passes intake and knowledge filter params through with whitelist validation", () => {
     expect(
       workbenchUrl("acme", "research", {

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import type { ChatSession } from "@multica/core/types";
 import { Plus, Search } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
@@ -38,6 +39,8 @@ export interface DocsShellSidebarProps {
   onOpenNewCandidate: () => void;
   /** 旧壳追加 L0→L1 拆分树；聊天壳不传 */
   extra?: ReactNode;
+  /** 可选：会话行所属场景标注（如「写需求文档」/「其他」），不传时列表保持原样。 */
+  sessionLabel?: (session: ChatSession) => ReactNode;
   /** 移动端抽屉 */
   open?: boolean;
   onClose?: () => void;
@@ -76,6 +79,7 @@ export function DocsShellSidebar({
   onReplayTour,
   onOpenNewCandidate,
   extra,
+  sessionLabel,
   open = false,
   onClose,
 }: DocsShellSidebarProps) {
@@ -134,7 +138,7 @@ export function DocsShellSidebar({
           </Button>
         ) : null}
         <section aria-label={DOCS_COPY.shell.recentChatsTitle} className="grid gap-1">
-          <ChatSessionsRail />
+          <ChatSessionsRail renderSessionMeta={sessionLabel} />
         </section>
 
         <section aria-label={DOCS_COPY.shell.resourcesTitle} className="mt-3 grid gap-0.5">

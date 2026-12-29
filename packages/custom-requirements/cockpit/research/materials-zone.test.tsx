@@ -199,7 +199,7 @@ describe("MaterialsZone", () => {
     render(<Harness />);
     const zone = document.querySelector("[data-materials-zone]") as HTMLElement;
     expect(zone).toBeTruthy();
-    expect(document.querySelector("[data-material-count]")?.textContent).toContain("证据层 · 2 份材料");
+    expect(document.querySelector("[data-material-count]")?.textContent).toContain("共 2 份材料");
     expect(screen.getByRole("navigation", { name: RESEARCH_COPY.evidence.materialListTitle })).toBeTruthy();
     expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
     expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();

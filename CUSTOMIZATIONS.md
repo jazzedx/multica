@@ -449,8 +449,9 @@ workbench can import files from them as `MAT-NNN` materials.
   assistant agent with a fixed import prompt (`attach_project_resources`) and
   validates the returned `{"materials":[{path,title,materialType,content}]}`
   (max 8, deduped, normalized paths, content capped at 6000 runes, title at
-  120, enum fallback). `outdated.go` reports `reasonAssistantRuntimeOutdated`
-  for this intent because the direct model has no filesystem access.
+  120, enum fallback). Legacy `outdated.go` server-model fallback was retired
+  in MULT-287; `import_resources` now runs as an ordinary chat task like the
+  other intents.
 - `cockpit/research/{model,api,copy,index,research-workbench}.ts(x)` and the
   new `import-resources-dialog.tsx` add `fetchProjectResources` /
   `importProjectResources`, the cold-start and material-header import entries,
@@ -470,6 +471,45 @@ The workbench package tests for this live in
 `assistant_test.go` (`fakeStore.ListProjectResourcesInWorkspace`), and the
 frontend tests in
 `packages/custom-requirements/cockpit/research/{model,import-resources-dialog,research-workbench}.test.*`.
+
+### Workbench assistant rides the ordinary chat chain (MULT-287)
+
+Workbench assistant requests (research Q&A, knowledge drafts, gap scan, spec draft, project import, auto chain)
+are now executed as ordinary chat tasks on hidden `chat_session.origin = 'workbench'` sessions instead of
+quick-create workbench tasks gated by the `workbench-assistant-v1` runtime capability. The server-built prompt
+is written as the task's `role='user'` chat message; the client contract, Poll/Cancel protocol and JSON
+parsing stay unchanged. `h.LLM` remains only as the optional direct parser for attachment-only materials
+without locally extracted text; text materials never require `MULTICA_LLM_*`.
+
+- New `server/internal/custom/workbench` logic: `runner.go` dual-format `TaskContext` (legacy top-level
+  `workbench_assistant` vs nested `workbench` envelope with `type=workbench_chat_turn`),
+  `IsChatCarrierTaskContext`, `MarshalChatTurnContext`, `AgentRunner.EnqueueWorkbenchChat`;
+  `async.go` builds the chat-turn context and enqueues through `EnqueueWorkbenchChat`; `outdated.go` and the
+  runtime-capability / outdated fallback branches are removed; `drafts.go` only uses the direct model for
+  attachment-only materials (returns `reasonModelUnconfigured` when `h.LLM` is absent).
+- `server/internal/handler/workbench_agent.go`: `ResolveAssistant` no longer inspects `runtime.Metadata`;
+  `EnqueueWorkbenchChat` resolves the agent row and delegates to `TaskService.SendWorkbenchChatTurn`;
+  the enqueue log carries `request_id/task_id/carrier_chat_session_id/transcript_chat_session_id/agent_id/kind/step`.
+- `server/internal/service/task_workbench.go`: `SendWorkbenchChatTurn` creates the hidden
+  `origin='workbench'` session, chat task, input owner and prompt user message in one transaction with
+  direct-human attribution, requester timezone, fresh-session pin and post-commit runtime wakeup.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/migrations/20261228080023_chat_session_origin.{up,down}.sql` | add `chat_session.origin` (`'chat'` default, CHECK `chat`/`workbench`); down deletes workbench sessions then drops the constraint/column | Low. Additive column, old code ignores it; down removes only hidden rows. |
+| `server/pkg/db/queries/chat.sql` | add `CreateWorkbenchChatSession`; add `AND cs.origin = 'chat'` to `ListChatSessionsByCreator`, `ListAllChatSessionsByCreator`, `GetPublicChatSessionInWorkspace` | Low. One filter per user-facing chat query; hidden sessions stay invisible. |
+| `server/pkg/db/generated/{chat,account_deletion}.sql.go`, `models.go` | sqlc regeneration for `origin` column and the new query (hand-trimmed to the chat-related diff) | Low. Generated code only. |
+| `server/internal/handler/workbench_agent.go` | remove `runtimeHasCapability` gate; replace `EnqueueTask` with `EnqueueWorkbenchChat` via `SendWorkbenchChatTurn` | Low. Adapter only; no workbench logic in handler. |
+| `server/internal/service/task.go` | gate chat completion/failure/cancel/retry side effects on `IsWorkbenchCarrierTask`: skip resume pointer updates, assistant message writes, `chat:done` broadcast, quick actions and auto-retry; add carrier terminal log | **Medium.** In-body hooks in `CompleteTaskWithTransition`, `failTaskWithTransition`, `CancelTaskWithResult`; additive guards around existing chat side effects, re-apply if upstream rewrites these terminal paths. Legacy `workbench_assistant` tasks are unaffected because `IsWorkbenchCarrierTask` only matches the new chat-turn envelope. |
+| `server/internal/handler/daemon.go` | inside the chat claim branch, parse `workbench.ParseTaskContext(task.Context)` and, when `attach_project_resources` is set with a project id in the same workspace, use that project id for `resolveClaimProjectContext` (the hidden carrier session itself has no `project_id`) | **Medium.** In-body hook in the chat claim branch beside the existing `chatRunProjectID` call; workspace equality is checked before mounting project resources, and ordinary chat tasks without workbench metadata are unchanged. |
+
+Tests for this live in `server/internal/custom/workbench/{chat_runner,async,assistant,drafts,chat_session}_test.go`,
+`server/internal/service/task_workbench_test.go` (carrier enqueue, hidden-session filtering, silent completion/failure/cancel,
+visible transcript idempotency) and `server/internal/handler/workbench_agent_test.go` (runtime without `workbench-assistant-v1`,
+HTTP `/api/workbench/assistant` + `/knowledge-drafts` enqueue, carrier claim project resources); docs in
+`docs/workbench-assistant-agent.md`.
 
 ## server/internal/custom/stationflow retired (CUST-7, nine-station pipeline)
 
@@ -1880,3 +1920,23 @@ and `POST /api/workbench/knowledge-drafts` are unchanged.
 | `packages/custom-requirements/cockpit/docs/{docs-chat-shell.tsx,scenario-model.ts,scenario-switcher.tsx,copy.ts}` | view state machine, promoted shell header, scenario-aware placeholder/hint, aligned starter/empty/sidebar/replay copy | Low. Own custom package. |
 
 Known difference (not implemented this round): the prototype note 「智能体决定可用场景与产物形态」 has no backend capability matrix (`/api/workbench/assistant/config` only exposes agents and per-kind bindings), so all five scenarios remain selectable for every agent; no misleading footnote is shown in the scenario menu.
+
+## 文档工作台进入默认新会话 + 其他场景分类（MULT-291）
+
+文档工作台主聊天视图进入/刷新时默认落到新对话空态（清共享 `activeSessionId` 与 `DRAFT_NEW_SESSION` 草稿槽，`?view=review` 专注审阅入口除外；内部二级视图与对话往返不重置，显式 `?scenario=` / `?req=` / `?reqs=` / `?reqPending=` 入口语义保持）。会话场景增加只读分类「其他」：仅显式绑定五个写作场景的会话归属对应场景，无绑定/非法/跨项目会话归入「其他」；侧栏「最近对话」标注会话所属场景，选中「其他」会话时场景区显示「其他」，右侧渲染专用面板（来源说明、会话概要、新开文档场景/转为写作场景），不渲染 PRD / session-transcript / 拆分产物与生成中/旧错误条；输入区拦截发送、不调用 `/api/workbench/assistant`、不写绑定。场景绑定本轮保留浏览器 `localStorage`，不做服务端持久化（无后端/表/迁移/API 改动）。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/chat/components/chat-thread-list.tsx` | 可选 prop `renderRowMeta?: (session: ChatSession) => ReactNode`，在行第二行元信息区开头渲染附加标记；不传时行渲染与现状完全一致 | Low. 上游可选接缝，默认 undefined 行为不变；无自定义逻辑进入上游。 |
+| `packages/views/chat/components/chat-thread-list.test.tsx` | 新增 `renderRowMeta` 有/无对照测试 | Low. 仅测试。 |
+| `packages/custom-requirements/pipeline-console/chat-surface.tsx` | `ChatSessionsRail` 新增可选 `renderSessionMeta` 并透传为 `ChatThreadList` 的 `renderRowMeta`；消息列表快捷操作改走组件内 `handleSend`，使 `sendOverride` 生效 | Low. 自有定制包薄适配，既有调用方零影响。 |
+| `packages/custom-requirements/cockpit/docs/docs-shell-sidebar.tsx` | 新增可选 `sessionLabel?: (session: ChatSession) => ReactNode` 并传给 `ChatSessionsRail` | Low. 自有定制包。 |
+| `packages/custom-requirements/cockpit/docs/docs-entry-session.ts`、`docs-entry-session.test.ts` | 新增 `resetDocsChatEntryState(store?)` 幂等复位 helper 及单测 | Low. 自有定制包。 |
+| `packages/custom-requirements/cockpit/docs/docs-workbench.tsx` | 挂载一次性会话复位（`initialView !== "review"`）；二级壳侧栏传入同一会话标注函数 | Medium. 入口行为变更（跨入口取舍见交付说明）。 |
+| `packages/custom-requirements/cockpit/docs/scenario-model.ts`、`scenario-model.test.ts` | 新增 `DOCS_OTHER_CATEGORY_ID` / `DocsSessionCategoryId` / `DocsSessionCategoryMeta` / `DOCS_OTHER_CATEGORY` / `isDocsSessionCategoryId` / `resolveDocsSessionCategory` / `docsSessionCategoryLabel`；composer placeholder 支持 `otherSession`；绑定写入仍只接受五个写作场景 | Low. 纯模型，兼容既有存储键与旧纯字符串绑定。 |
+| `packages/custom-requirements/cockpit/docs/scenario-chat.ts` | 新建会话时先写场景绑定再 `setActiveSession`；新增 `onScenarioBound` 回调与 `otherSession` 发送兜底拦截 | Medium. 发送链路顺序调整与双重守卫。 |
+| `packages/custom-requirements/cockpit/docs/docs-chat-shell.tsx` | 其他分类派生、场景区/菜单/切换弹窗、右侧其他面板分支、generating/error 抑制、发送拦截、侧栏场景标注、绑定回调刷新 | Medium. 自有定制包核心壳逻辑。 |
+| `packages/custom-requirements/cockpit/docs/docs-other-session-panel.tsx`、`docs-other-session-panel.test.tsx` | 新增「其他」专用右侧面板纯展示组件（`data-other-session-*` 钩子）及单测 | Low. 自有定制包。 |
+| `packages/custom-requirements/cockpit/docs/scenario-switcher.tsx` | `ScenarioMenu` `currentId` 支持 null + 可选 `otherNote`；`pendingSwitchNames` 可选 `fromLabel` | Low. 自有定制包。 |
+| `packages/custom-requirements/cockpit/docs/copy.ts` | 新增 `DOCS_COPY.otherSession` 中文常量 | Low. 仅文案常量。 |
+| `packages/custom-requirements/cockpit/docs/docs-chat-shell.test.tsx`、`docs-workbench.test.tsx` | 其他会话渲染/拦截/转换/新开/侧栏标注用例；入口复位/刷新/专注审阅/二级视图往返/显式参数回归；调整预置会话用例 | Low. 仅测试。 |

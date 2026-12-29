@@ -473,7 +473,7 @@ func TestExtractDraftsReportModelTimeoutAsStructuredUnavailable(t *testing.T) {
 	}
 }
 
-func TestExtractDraftsFallsBackToServerModelOnOutdatedRuntime(t *testing.T) {
+func TestExtractDraftsReportsOutdatedRuntimeWithoutServerFallback(t *testing.T) {
 	store := projectWorkbenchStore(t)
 	model := &fakeModel{
 		enabled: true,
@@ -481,22 +481,22 @@ func TestExtractDraftsFallsBackToServerModelOnOutdatedRuntime(t *testing.T) {
 	}
 	runner := &pendingRunner{unavailable: &Unavailable{Reason: ReasonAssistantRuntimeOutdated}}
 
-	var out draftsAvailableReply
+	var out unavailableReply
 	callDrafts(t, Endpoint{Store: store, Runner: runner, Model: model}, draftQuestion()).
 		Want(http.StatusOK).
 		JSON(&out)
-	if !out.Available || len(out.Entries) != 1 || out.Entries[0].Source != "MAT-001" {
-		t.Fatalf("response = %+v, want one server-side extracted draft", out)
+	if out.Available || out.Reason != ReasonAssistantRuntimeOutdated || out.Retryable {
+		t.Fatalf("response = %+v, want non-retryable outdated runtime reason", out)
 	}
 	if len(runner.enqueued) != 0 {
-		t.Fatalf("enqueued = %d, want none for an outdated runtime", len(runner.enqueued))
+		t.Fatalf("enqueued = %d, want none for an unavailable runtime", len(runner.enqueued))
 	}
-	if model.calls != 1 {
-		t.Fatalf("model calls = %d, want 1 server-side extraction", model.calls)
+	if model.calls != 0 {
+		t.Fatalf("model calls = %d, want 0: text materials must not fall back to the server model", model.calls)
 	}
 }
 
-func TestExtractDraftsReportsOutdatedWhenRuntimeAndModelCannotServe(t *testing.T) {
+func TestExtractDraftsReportsOutdatedWhenRuntimeUnavailableAndModelDisabled(t *testing.T) {
 	store := projectWorkbenchStore(t)
 	model := &fakeModel{enabled: false}
 	runner := &pendingRunner{unavailable: &Unavailable{Reason: ReasonAssistantRuntimeOutdated}}
