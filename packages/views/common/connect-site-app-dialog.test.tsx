@@ -170,12 +170,12 @@ describe("ConnectSiteAppDialog", () => {
     });
   });
 
-  it("submits only the ONES token from an explicit option", async () => {
+  it("submits only the ONES MCP token from an explicit option", async () => {
     setup({ saved: { ...info(), existing: null, personal_account: { configured: true, username: "alice" } }, relays: [relay("a")] });
     renderDialog();
     await modeSelect();
     fireEvent.click(screen.getByRole("switch", { name: enApps.site.ones_token_mode }));
-    const token = screen.getByLabelText(enApps.site.ones_token_label);
+    const token = screen.getByLabelText(enApps.site.ones_mcp_token_label);
     expect(token).toHaveAttribute("type", "password");
     fireEvent.change(token, { target: { value: "fixture-grant" } });
     fireEvent.click(screen.getByRole("button", { name: copy.connect }));
@@ -185,12 +185,40 @@ describe("ConnectSiteAppDialog", () => {
     }));
   });
 
+  it("submits a personal API key without the MCP token", async () => {
+    setup({ saved: { ...info(), existing: null }, relays: [relay("a")] });
+    renderDialog();
+    await modeSelect();
+    fireEvent.click(screen.getByRole("switch", { name: enApps.site.ones_token_mode }));
+    fireEvent.change(screen.getByLabelText(enApps.site.ones_api_key_label), { target: { value: "fixture-api-key" } });
+    fireEvent.click(screen.getByRole("button", { name: copy.connect }));
+    await waitFor(() => expect(mockApi.connectSiteApp).toHaveBeenCalledWith("ones", {
+      site_url: info().default_site, username: "", password: "", ones_api_key: "fixture-api-key",
+      connection_mode: "relay", relay_id: "a",
+    }));
+  });
+
+  it("submits both personal tokens when both are filled", async () => {
+    setup({ saved: { ...info(), existing: null }, relays: [relay("a")] });
+    renderDialog();
+    await modeSelect();
+    fireEvent.click(screen.getByRole("switch", { name: enApps.site.ones_token_mode }));
+    fireEvent.change(screen.getByLabelText(enApps.site.ones_mcp_token_label), { target: { value: "fixture-grant" } });
+    fireEvent.change(screen.getByLabelText(enApps.site.ones_api_key_label), { target: { value: "fixture-api-key" } });
+    fireEvent.click(screen.getByRole("button", { name: copy.connect }));
+    await waitFor(() => expect(mockApi.connectSiteApp).toHaveBeenCalledWith("ones", {
+      site_url: info().default_site, username: "", password: "",
+      ones_mcp_token: "fixture-grant", ones_api_key: "fixture-api-key",
+      connection_mode: "relay", relay_id: "a",
+    }));
+  });
+
   it("forces relay mode for a token connection", async () => {
     setup({ saved: info("a", "direct"), relays: [relay("a")] });
     renderDialog();
     await modeSelect();
     fireEvent.click(screen.getByRole("switch", { name: enApps.site.ones_token_mode }));
-    fireEvent.change(screen.getByLabelText(enApps.site.ones_token_label), { target: { value: "fixture-grant" } });
+    fireEvent.change(screen.getByLabelText(enApps.site.ones_mcp_token_label), { target: { value: "fixture-grant" } });
     fireEvent.click(screen.getByRole("button", { name: copy.reauthorize }));
     await waitFor(() => expect(mockApi.connectSiteApp).toHaveBeenCalledWith("ones", expect.objectContaining({ connection_mode: "relay" })));
   });

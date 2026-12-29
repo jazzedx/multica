@@ -119,12 +119,10 @@ def _builtin(name, args, username, secret, pat=None):
 def call(tool, args, username, secret, pat=None):
     name = tool['name']
     if pat:
-        # A personal access token cannot open the web session the native
-        # extension needs, so every tool stays on the openapi path.
+        # A personal API key authenticates the OpenAPI directly and never opens
+        # a web session. Tools that need one report that through _pat_call.
         if name in NEW_TOOLS:
             _validate(tool, args)
-            if name != 'wiki_read_page_tree':
-                raise query_tools.ToolInputError('A personal access token can read and sync the wiki only. Use a domain account to edit pages.')
             return _builtin(name, args, '', '', pat)
         return query_tools.call_tool(name, args, '', '', pat)
     native = extension()

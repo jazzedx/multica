@@ -1,9 +1,11 @@
 {
   "site": {
-    "ones_description": "使用域账号或个人 ONES MCP 令牌连接。Multica 会在服务器上加密保存登录凭据，断开连接后删除。",
-    "ones_token_mode": "使用个人 ONES MCP 令牌",
-    "ones_token_label": "ONES MCP 令牌",
-    "ones_token_hint": "前往 ONES 的个人中心 › 已授权 MCP 客户端获取令牌。账号邮箱需与 Multica 一致。此方式仅提供 ONES 官方工具。",
+    "ones_description": "使用域账号或个人 ONES 令牌连接。Multica 会在服务器上加密保存登录凭据，断开连接后删除。",
+    "ones_token_mode": "使用个人令牌",
+    "ones_mcp_token_label": "ONES MCP 令牌",
+    "ones_mcp_token_hint": "前往 ONES 的个人中心 › 已授权 MCP 客户端获取令牌。账号邮箱需与 Multica 一致，用于 ONES 官方工具。",
+    "ones_api_key_label": "个人 API Key",
+    "ones_api_key_hint": "前往 ONES 个人设置获取个人 API Key，用于 ONES Wiki 工具。两个令牌可只填一个，也可都填。",
     "ones_relay_hint": "所选中转站会收到你的令牌，请选择你信任的中转站。",
     "description": "使用域账号登录。Multica 会把账号、密码以及 {{app}} 签发的令牌加密保存在服务器上，智能体使用该应用时用它们登录。断开连接后会从服务器删除。",
     "relay_hint": "服务器无法直接访问站点时使用。中转站代你登录时会收到你的域账号密码，请选择你信任的中转站。",
@@ -22,8 +24,9 @@
       "unknown": "状态未知"
     },
     "errors": {
-      "ones_captcha_required": "ONES 要求本次登录输入验证码。你可以在上方选择使用个人 ONES MCP 令牌。",
-      "ones_token_invalid": "请填写有效的 ONES MCP 令牌，所属账号邮箱需与 Multica 一致。",
+      "ones_captcha_required": "ONES 要求本次登录输入验证码。你可以在上方选择使用个人令牌。",
+      "ones_token_invalid": "请至少填写一个有效的个人 ONES 令牌（MCP 令牌或个人 API Key）。",
+      "ones_api_key_invalid": "请填写有效的个人 ONES API Key，并确保它有 Wiki 访问权限。",
       "ones_browser_required": "请在浏览器中登录 Multica 后再连接个人 ONES 令牌。",
       "site_address_invalid": "{{app}} 只能连接 {{site}}，请填写这个地址。",
       "username_invalid": "请填写域账号，账号中不能有冒号。",

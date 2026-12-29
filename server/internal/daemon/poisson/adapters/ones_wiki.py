@@ -187,29 +187,55 @@ def call(name, arguments, username, passphrase, pat=None):
         return _dispatch(client, bearer, store, teams, name, arguments)
 
 
-# A personal access token is the caller's own ONES openapi key. It proves the
-# member without a domain login, but names no team, so reads require one and
-# writes stay with the domain account.
-_PAT_READS = {'wiki_list_spaces', 'wiki_read_page', 'wiki_read_page_tree'}
+# A personal ONES API key proves the member without a domain login. It names
+# no team, so the key's own team list supplies the team the member did not
+# pass. Every call reuses this key: a domain sign-in on each wiki call is what
+# makes ONES demand an interactive verification code.
+def _key_teams(client, token):
+    data = _data(_open(client, '/openapi/v2/account/teams?limit=100', token))
+    rows = data.get('teams') if isinstance(data, dict) else None
+    if rows is None and isinstance(data, dict):
+        rows = data.get('list')
+    teams = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        value = row.get('uuid') if isinstance(row.get('uuid'), str) else row.get('id')
+        if type(value) is str and _ID.fullmatch(value):
+            teams.append(value)
+    if not teams:
+        raise WikiError('ONES did not return a team for this personal API key.')
+    return teams
+
+
+def provision_key(token):
+    """Verify a personal API key and return its teams without a domain login."""
+    if type(token) is not str or not token or token != token.strip():
+        raise WikiError('A personal ONES API key is required.')
+    client = ones.Client()
+    teams = _key_teams(client, token)
+    if not _key_works(client, token, teams[0]):
+        raise WikiError('ONES rejected the personal API key. Check its wiki scopes.')
+    return {'api_key': token, 'teams': teams}
 
 
 def _pat_call(name, arguments, pat):
-    if name not in _PAT_READS:
-        raise WikiError('A personal access token can read and sync the wiki only. Use a domain account to edit pages.')
-    team = arguments.get('team')
-    if type(team) is not str or _ID.fullmatch(team) is None:
-        raise WikiError('Connecting with a personal access token needs the ONES team UUID.')
+    if type(pat) is not str or not pat or pat != pat.strip():
+        raise WikiError('A personal ONES API key is required.')
     client = ones.Client()
-    if name == 'wiki_list_spaces':
-        return {'team': team, 'spaces': _spaces(client, pat, team)}
-    if name == 'wiki_read_page':
-        page = _read(client, pat, team, arguments['page_id'])
-        if not arguments.get('include_content'):
-            page.pop('content', None)
-        return page
-    if name == 'wiki_read_page_tree':
-        index = _openapi_tree(client, pat, team, arguments['space_id'])
-        return _tree_result(index, arguments)
+    try:
+        teams = _key_teams(client, pat)
+        if name != 'wiki_operation_status':
+            team = _team(teams, arguments.get('team'))
+            if not _key_works(client, pat, team):
+                raise WikiError('ONES rejected the personal API key. Check its wiki scopes or create a new one.')
+        digest = hashlib.sha256(pat.encode('utf-8')).hexdigest()
+        with _member_store('personal-key', digest) as store:
+            return _dispatch(client, '', store, teams, name, arguments, key=pat)
+    except WikiHTTPError as exc:
+        if exc.status == 401:
+            raise WikiError('ONES rejected the personal API key. Check the key or create a new one.') from None
+        raise
 
 
 @contextmanager
@@ -229,7 +255,7 @@ def authenticated_member(username, passphrase):
         raise WikiError('Could not access the private wiki state on this relay.') from None
 
 
-def _dispatch(client, bearer, store, teams, name, arguments):
+def _dispatch(client, bearer, store, teams, name, arguments, key=None):
     request_id = arguments.get('request_id')
     if name == 'wiki_operation_status':
         return _lookup(store, request_id, teams)
@@ -244,7 +270,7 @@ def _dispatch(client, bearer, store, teams, name, arguments):
         # Older daemons stored results by request ID without recording the owner.
         # Never disclose the record or re-execute a write with that ID.
         _check_unowned_request_id(request_id)
-    key = _api_key(client, bearer, store, team)
+    key = key or _api_key(client, bearer, store, team)
     if name == 'wiki_list_spaces':
         return {'team': team, 'spaces': _spaces(client, key, team)}
     if name == 'wiki_read_page_tree':

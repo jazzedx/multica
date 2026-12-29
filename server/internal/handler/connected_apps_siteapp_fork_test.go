@@ -557,3 +557,79 @@ func TestSiteAppOnesPersonalToken(t *testing.T) {
 		t.Fatal("expected only the official ONES tools")
 	}
 }
+
+func TestSiteAppOnesPersonalAPIKey(t *testing.T) {
+	t.Setenv("JWT_SECRET", strings.Repeat("s", 32))
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", "{}")
+	prev := testHandler.RelaySessions
+	t.Cleanup(func() { testHandler.RelaySessions = prev })
+	testHandler.RelaySessions = relay.NewSessions(testPool)
+	box, err := secretbox.New(bytes.Repeat([]byte{7}, secretbox.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newAppsFixture(t, func(cfg *connectedapps.Config) {
+		cfg.SecretBox, cfg.DB, cfg.RelaySessions = box, testPool, testHandler.RelaySessions
+	})
+	owner, err := f.h.Queries.GetUser(t.Context(), parseUUID(testUserID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwt, err := testHandler.issueJWT(owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := httptest.NewRecorder()
+	if err := auth.SetAuthCookies(cookies, jwt); err != nil {
+		t.Fatal(err)
+	}
+	hash := auth.HashToken(uuid.NewString())
+	station := dbfx.Insert(t, "workspace_relay", testutil.Cols{"id": uuid.NewString(), "workspace_id": testWorkspaceID, "name": "site-key-test", "credential_hash": hash})
+	t.Cleanup(func() {
+		dbfx.Exec(t, "DELETE FROM site_app_connection WHERE workspace_id=$1 AND owner_id=$2", testWorkspaceID, testUserID)
+	})
+	send := func(body map[string]any) *httptest.ResponseRecorder {
+		payload := map[string]any{"use_relay": true, "relay_id": station}
+		for key, value := range body {
+			payload[key] = value
+		}
+		r := appsReqAs(t, testUserID, http.MethodPost, relayTestOrigin+"/api/apps/site/ones/connect", payload)
+		r.Header.Set("Origin", relayTestOrigin)
+		for _, c := range cookies.Result().Cookies() {
+			r.AddCookie(c)
+			if c.Name == auth.SessionCSRFCookieName {
+				r.Header.Set(auth.CSRFHeaderName, c.Value)
+			}
+		}
+		w := httptest.NewRecorder()
+		f.h.ConnectSiteApp(w, withURLParam(r, "slug", "ones"))
+		return w
+	}
+	if w := send(map[string]any{"ones_api_key": "fixture-api-key", "password": "secret"}); w.Code != 400 {
+		t.Fatalf("mixed credentials: %d %s", w.Code, w.Body.String())
+	}
+	if w := send(map[string]any{"ones_api_key": ""}); w.Code != 400 {
+		t.Fatalf("empty token: %d %s", w.Code, w.Body.String())
+	}
+	exchange := relayTestCall(t, station, hash)
+	w, meta := exchange("", func() *httptest.ResponseRecorder {
+		return send(map[string]any{"ones_api_key": "fixture-api-key"})
+	}, 200, `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"api_key\":\"fixture-api-key\",\"teams\":[\"team-1\"]}"}]}}`)
+	if w.Code != 200 || meta.Adapter != "ones-wiki" || meta.Auth.PAT != "fixture-api-key" || meta.Auth.Username != "" || meta.Auth.Secret != "" {
+		t.Fatalf("incorrect key verification: %d %s", w.Code, w.Body.String())
+	}
+	var sealed []byte
+	dbfx.QueryRow(t, "SELECT api_key FROM site_app_connection WHERE owner_id=$1 AND workspace_id=$2 AND relay_id=$3 AND password IS NULL AND mcp_token IS NULL AND app_slug='ones'", testUserID, testWorkspaceID, station).Scan(&sealed)
+	plain, err := box.Open(sealed)
+	if err != nil || string(plain) != "fixture-api-key" {
+		t.Fatal("missing sealed API key")
+	}
+	w, meta = exchange("", func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		f.h.ListAppTools(w, appsReqAs(t, testUserID, http.MethodGet, "/api/apps/tools?toolkit_slug=ones", nil))
+		return w
+	}, 200, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"wiki_read_page"}]}}`)
+	if w.Code != 200 || meta.Adapter != "ones-wiki" || meta.Auth.PAT != "fixture-api-key" || !strings.Contains(w.Body.String(), "wiki_read_page") {
+		t.Fatalf("expected only the wiki tools: %d %s", w.Code, w.Body.String())
+	}
+}

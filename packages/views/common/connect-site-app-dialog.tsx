@@ -174,8 +174,11 @@ function SiteAppForm({
   const [siteUrl, setSiteUrl] = useState(existing?.metadata?.site_url || info.default_site);
   const [username, setUsername] = useState(existing?.metadata?.account_name || personalUsername);
   const [password, setPassword] = useState("");
-  const [tokenMode, setTokenMode] = useState(slug === "ones" && existing?.metadata?.auth_mode === "ones_mcp_token");
-  const [onesToken, setOnesToken] = useState("");
+  const [tokenMode, setTokenMode] = useState(
+    slug === "ones" && (existing?.metadata?.auth_mode === "ones_personal_token" || existing?.metadata?.auth_mode === "ones_mcp_token"),
+  );
+  const [onesMcpToken, setOnesMcpToken] = useState("");
+  const [onesApiKey, setOnesApiKey] = useState("");
   const [connectionMode, setConnectionMode] = useState<"relay" | "direct">(initial.mode);
   const [relayId] = useState(initial.relayId);
   const useRelay = connectionMode !== "direct";
@@ -192,7 +195,7 @@ function SiteAppForm({
 
   const submit = async () => {
     setErrorMsg(null);
-    if (tokenMode && !onesToken.trim()) {
+    if (tokenMode && !onesMcpToken.trim() && !onesApiKey.trim()) {
       setErrorMsg(tf(($) => $.site.errors.ones_token_invalid));
       return;
     }
@@ -209,7 +212,12 @@ function SiteAppForm({
       await api.connectSiteApp(slug, {
         site_url: siteUrl.trim(),
         ...(tokenMode
-          ? { username: "", password: "", ones_mcp_token: onesToken.trim() }
+          ? {
+              username: "",
+              password: "",
+              ...(onesMcpToken.trim() ? { ones_mcp_token: onesMcpToken.trim() } : {}),
+              ...(onesApiKey.trim() ? { ones_api_key: onesApiKey.trim() } : {}),
+            }
           : {
               username: usePersonalAccount ? personalUsername : username.trim(),
               password: usePersonalAccount ? "" : password,
@@ -281,24 +289,38 @@ function SiteAppForm({
               onCheckedChange={(checked) => {
                 setTokenMode(checked);
                 setPassword("");
-                setOnesToken("");
+                setOnesMcpToken("");
+                setOnesApiKey("");
                 setErrorMsg(null);
               }}
             />
           </div>
         )}
         {tokenMode && (
-          <label className="grid gap-1 text-caption text-muted-foreground">
-            {tf(($) => $.site.ones_token_label)}
-            <Input
-              type="password"
-              autoComplete="off"
-              aria-label={tf(($) => $.site.ones_token_label)}
-              value={onesToken}
-              onChange={(e) => setOnesToken(e.target.value)}
-            />
-            <span>{tf(($) => $.site.ones_token_hint)}</span>
-          </label>
+          <>
+            <label className="grid gap-1 text-caption text-muted-foreground">
+              {tf(($) => $.site.ones_mcp_token_label)}
+              <Input
+                type="password"
+                autoComplete="off"
+                aria-label={tf(($) => $.site.ones_mcp_token_label)}
+                value={onesMcpToken}
+                onChange={(e) => setOnesMcpToken(e.target.value)}
+              />
+              <span>{tf(($) => $.site.ones_mcp_token_hint)}</span>
+            </label>
+            <label className="grid gap-1 text-caption text-muted-foreground">
+              {tf(($) => $.site.ones_api_key_label)}
+              <Input
+                type="password"
+                autoComplete="off"
+                aria-label={tf(($) => $.site.ones_api_key_label)}
+                value={onesApiKey}
+                onChange={(e) => setOnesApiKey(e.target.value)}
+              />
+              <span>{tf(($) => $.site.ones_api_key_hint)}</span>
+            </label>
+          </>
         )}
         {!tokenMode && personalUsername !== "" && (
           <div className="flex items-center justify-between gap-3 rounded-lg border p-3">

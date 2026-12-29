@@ -289,6 +289,7 @@ func normalizeSiteURL(spec siteAppSpec, raw string) (string, error) {
 type SiteAppLogin struct {
 	Username, Password string
 	OnesMCPToken       string
+	OnesAPIKey         string
 }
 
 // ConnectSiteApp signs in to the site app with the member's own credentials,
@@ -304,10 +305,15 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 		return db.SiteAppConnection{}, ErrSiteAppUnsupported
 	}
 	username, password := strings.TrimSpace(login.Username), login.Password
-	if token := login.OnesMCPToken; token != "" {
-		if spec.Slug != SiteAppOnes || !relayID.Valid || ownerID != actorID || login.Username != "" || password != "" ||
-			len(token) > relayprotocol.MaxPATBytes || !relayprotocol.ValidToken(token) {
+	mcpToken, apiKey := login.OnesMCPToken, login.OnesAPIKey
+	if mcpToken != "" || apiKey != "" {
+		if spec.Slug != SiteAppOnes || !relayID.Valid || ownerID != actorID || login.Username != "" || password != "" {
 			return db.SiteAppConnection{}, invalidOnesToken()
+		}
+		for _, token := range []string{mcpToken, apiKey} {
+			if token != "" && (len(token) > relayprotocol.MaxPATBytes || !relayprotocol.ValidToken(token)) {
+				return db.SiteAppConnection{}, invalidOnesToken()
+			}
 		}
 		owner, err := s.q.GetUser(ctx, ownerID)
 		if err != nil || owner.Email == "" {
@@ -343,7 +349,7 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 		ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
 		WorkspaceID: workspaceID, OwnerID: ownerID, AppSlug: spec.Slug,
 		SiteURL: site, Username: username, Password: password, RelayID: relayID,
-		ConnectionMode: connectionMode, McpToken: login.OnesMCPToken,
+		ConnectionMode: connectionMode, McpToken: mcpToken, ApiKey: apiKey,
 	}
 	tokens, err := s.provisionSiteApp(ctx, conn, spec)
 	if err != nil {
@@ -418,13 +424,32 @@ func invalidOnesToken() error {
 	return &SiteAppInputError{Code: "ones_token_invalid", Message: "could not verify the personal ONES token"}
 }
 
-// Verify the token with the official service on the chosen relay. Never try
-// a password, another relay or a different upstream when verification fails.
-func (s *Service) verifyOnesToken(ctx context.Context, conn siteAppConnection) (siteProvisionTokens, error) {
+func invalidOnesAPIKey() error {
+	return &SiteAppInputError{Code: "ones_api_key_invalid", Message: "could not verify the personal ONES API key"}
+}
+
+// Verify the personal tokens the member supplied. Never try a password,
+// another relay or a different upstream when verification fails.
+func (s *Service) verifyOnesTokens(ctx context.Context, conn siteAppConnection) (siteProvisionTokens, error) {
+	tokens := siteProvisionTokens{McpToken: conn.McpToken, ApiKey: conn.ApiKey}
+	if conn.McpToken != "" {
+		if err := s.verifyOnesMCPToken(ctx, conn); err != nil {
+			return siteProvisionTokens{}, err
+		}
+	}
+	if conn.ApiKey != "" {
+		if err := s.verifyOnesAPIKey(ctx, conn); err != nil {
+			return siteProvisionTokens{}, err
+		}
+	}
+	return tokens, nil
+}
+
+func (s *Service) verifyOnesMCPToken(ctx context.Context, conn siteAppConnection) error {
 	rpc := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"who_am_i","arguments":{}}}`)
 	reply, _, err := s.dispatchSiteRelay(ctx, conn, SiteAppOnes, rpc)
 	if err != nil {
-		return siteProvisionTokens{}, err
+		return err
 	}
 	var envelope struct {
 		ID     int
@@ -435,13 +460,46 @@ func (s *Service) verifyOnesToken(ctx context.Context, conn siteAppConnection) (
 		}
 	}
 	if json.Unmarshal(reply, &envelope) != nil || envelope.ID != 1 || envelope.Error != nil || envelope.Result.IsError {
-		return siteProvisionTokens{}, invalidOnesToken()
+		return invalidOnesToken()
 	}
 	me := envelope.Result.StructuredContent
 	if !OnesIdentityMatches(conn.Username, me.Email, me.UUID) {
-		return siteProvisionTokens{}, invalidOnesToken()
+		return invalidOnesToken()
 	}
-	return siteProvisionTokens{McpToken: conn.McpToken}, nil
+	return nil
+}
+
+// verifyOnesAPIKey checks the personal API key through the wiki adapter: it
+// must list the key's teams and read the first team's wiki spaces.
+func (s *Service) verifyOnesAPIKey(ctx context.Context, conn siteAppConnection) error {
+	rpc := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"site_provision","arguments":{}}}`)
+	reply, _, err := s.siteAdapterCall(ctx, conn, "ones-wiki", rpc)
+	if err != nil {
+		return err
+	}
+	var envelope struct {
+		ID     int
+		Error  json.RawMessage
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(reply, &envelope) != nil || envelope.ID != 1 || envelope.Error != nil || envelope.Result.IsError {
+		return invalidOnesAPIKey()
+	}
+	text := siteAppResultText(envelope.Result.Content)
+	var tokens struct {
+		APIKey string   `json:"api_key"`
+		Teams  []string `json:"teams"`
+	}
+	if text == "" || json.Unmarshal([]byte(text), &tokens) != nil || tokens.APIKey != conn.ApiKey || len(tokens.Teams) == 0 {
+		return invalidOnesAPIKey()
+	}
+	return nil
 }
 
 // provisionSiteApp signs in and creates the app's service tokens. A newer
@@ -451,8 +509,8 @@ func (s *Service) verifyOnesToken(ctx context.Context, conn siteAppConnection) (
 func (s *Service) provisionSiteApp(ctx context.Context, conn siteAppConnection, spec siteAppSpec) (siteProvisionTokens, error) {
 	ctx, cancel := context.WithTimeout(ctx, siteProvisionWindow)
 	defer cancel()
-	if spec.Slug == SiteAppOnes && conn.McpToken != "" {
-		return s.verifyOnesToken(ctx, conn)
+	if spec.Slug == SiteAppOnes && (conn.McpToken != "" || conn.ApiKey != "") {
+		return s.verifyOnesTokens(ctx, conn)
 	}
 	primary := spec.Adapters[0]
 	rpc, _ := json.Marshal(map[string]any{
@@ -569,6 +627,8 @@ func siteAdapterAuth(conn siteAppConnection, adapter string) relay.Auth {
 	switch {
 	case adapter == "ones" && conn.McpToken != "":
 		return relay.Auth{Mode: "personal", PAT: conn.McpToken}
+	case adapter == "ones-wiki" && conn.ApiKey != "":
+		return relay.Auth{Mode: "personal", PAT: conn.ApiKey}
 	case adapter == "sonarqube":
 		return relay.Auth{Mode: "personal", Username: conn.Username, Secret: conn.Password, Token: conn.AccessToken}
 	default:
@@ -738,8 +798,13 @@ func (s *Service) siteToolEntries(ctx context.Context, conn siteAppConnection, s
 	var firstErr error
 	partial := false
 	for i, adapter := range spec.Adapters {
-		// The official MCP token cannot authenticate the extra wiki adapter.
-		if adapter == "ones-wiki" && conn.Password == "" {
+		// A token-mode connection only offers the tool sets its tokens can
+		// authenticate; a password connection can still fall back to the
+		// domain login for either adapter.
+		if adapter == "ones" && conn.McpToken == "" && conn.Password == "" {
+			continue
+		}
+		if adapter == "ones-wiki" && conn.ApiKey == "" && conn.Password == "" {
 			continue
 		}
 		rpc, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
@@ -911,7 +976,15 @@ func (s *Service) CallSiteAppTool(ctx context.Context, acct account, slug, toolS
 	if err != nil {
 		return nil, err
 	}
-	reply, issued, err := s.siteAdapterCall(ctx, conn, entry.Adapter, rpc)
+	callConn := conn
+	// Directory reads and page moves need the member's web session, which a
+	// personal API key cannot open. A password connection keeps that fallback
+	// for just these two tools; every other wiki call reuses the stored key.
+	if entry.Adapter == "ones-wiki" && conn.Password != "" &&
+		(entry.RemoteName == "wiki_read_page_tree" || entry.RemoteName == "wiki_move_page") {
+		callConn.ApiKey = ""
+	}
+	reply, issued, err := s.siteAdapterCall(ctx, callConn, entry.Adapter, rpc)
 	if err != nil {
 		return nil, err
 	}

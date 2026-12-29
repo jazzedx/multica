@@ -50,6 +50,7 @@ describe("Connected Apps API parsing", () => {
       expect(observer.onStart).toHaveBeenCalledWith(expect.objectContaining({ body: null }));
       expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "error", cache: "no-store" });
       await expect(client.connectSiteApp("ones", { ...body, ones_mcp_token: "fixture-token" })).rejects.toThrow("Secure browser");
+      await expect(client.connectSiteApp("ones", { ...body, ones_api_key: "fixture-key" })).rejects.toThrow("Secure browser");
       expect(fetchMock).toHaveBeenCalledTimes(1);
     } finally {
       setApiRequestObserver(null);

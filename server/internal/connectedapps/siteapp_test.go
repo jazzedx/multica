@@ -233,3 +233,17 @@ func TestSiteToolCacheKey(t *testing.T) {
 		t.Errorf("cache keys collide: %q %q %q", a, b, c)
 	}
 }
+
+func TestSiteAppOnesAdapterAuthReusesStoredTokens(t *testing.T) {
+	conn := siteAppConnection{Username: "alice", Password: "pw", McpToken: "mcp-token", ApiKey: "api-key"}
+	if got := siteAdapterAuth(conn, "ones"); got.PAT != "mcp-token" || got.Username != "" || got.Secret != "" {
+		t.Fatalf("ones auth = %+v, want the stored MCP token", got)
+	}
+	if got := siteAdapterAuth(conn, "ones-wiki"); got.PAT != "api-key" || got.Username != "" || got.Secret != "" {
+		t.Fatalf("ones-wiki auth = %+v, want the stored personal API key", got)
+	}
+	conn.ApiKey = ""
+	if got := siteAdapterAuth(conn, "ones-wiki"); got.Username != "alice" || got.Secret != "pw" || got.PAT != "" {
+		t.Fatalf("legacy ones-wiki auth = %+v, want the password fallback", got)
+	}
+}

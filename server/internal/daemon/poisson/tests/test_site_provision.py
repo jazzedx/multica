@@ -160,6 +160,27 @@ class SiteProvisionTest(unittest.TestCase):
         self.assertTrue(reply['result']['isError'])
         self.assertIn('DevOps domain login failed', reply['result']['content'][0]['text'])
 
+    def test_ones_wiki_provision_verifies_a_personal_api_key_without_login(self):
+        value = {'api_key': 'api-key', 'teams': ['team-1']}
+        pat_envelope = {'adapter': 'ones-wiki', 'username': '', 'secret': '', 'pat': 'api-key',
+                        'rpc': {'jsonrpc': '2.0', 'id': 7, 'method': 'tools/call',
+                                'params': {'name': 'site_provision', 'arguments': {}}}}
+        with patch.object(relay_mcp.ones_wiki, 'provision_key', return_value=value) as provision:
+            reply, issued = relay_mcp.respond(pat_envelope)
+        provision.assert_called_once_with('api-key')
+        self.assertNotIn('error', reply)
+        self.assertIsNone(issued)
+        self.assertEqual(json.loads(reply['result']['content'][0]['text']), value)
+
+    def test_ones_wiki_provision_rejects_a_key_without_wiki_access(self):
+        pat_envelope = {'adapter': 'ones-wiki', 'username': '', 'secret': '', 'pat': 'api-key',
+                        'rpc': {'jsonrpc': '2.0', 'id': 7, 'method': 'tools/call',
+                                'params': {'name': 'site_provision', 'arguments': {}}}}
+        with patch.object(relay_mcp.ones_wiki, 'provision_key', side_effect=relay_mcp.ones_wiki.WikiError('ONES rejected the personal API key.')):
+            reply = relay_mcp.dispatch(pat_envelope)
+        self.assertTrue(reply['result']['isError'])
+        self.assertIn('rejected the personal API key', reply['result']['content'][0]['text'])
+
 
 if __name__ == '__main__':
     unittest.main()

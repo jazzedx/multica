@@ -259,6 +259,20 @@ with wiki._member_store('org', 'member') as store:
             stored = sorted(row[0] for row in store.execute("SELECT request_id FROM operations WHERE request_id LIKE 'tree:%'"))
         self.assertEqual(stored, sorted('tree:' + rev for rev in revisions[1:]))
 
+    def test_personal_api_key_reuses_the_key_without_a_domain_login(self):
+        self.enterContext(patch.object(wiki, '_key_teams', return_value=['one']))
+        args = {'request_id': 'operation1', 'parent_page_id': 'parent', 'title': 'Notes'}
+        result = wiki.call('wiki_create_page', args, '', '', pat='fixture-api-key')
+        self.assertTrue(result['saved'])
+        self.login.assert_not_called()
+        self.create.assert_called_once()
+
+    def test_personal_api_key_refuses_a_page_move_without_a_web_session(self):
+        self.enterContext(patch.object(wiki, '_key_teams', return_value=['one']))
+        with self.assertRaisesRegex(wiki.WikiError, 'domain login'):
+            wiki.call('wiki_move_page', {'page_id': 'page', 'request_id': 'move1', 'tree_revision': 'a' * 64}, '', '', pat='fixture-api-key')
+        self.login.assert_not_called()
+
     def test_isolated_relay_process_loads_wiki_adapter(self):
         envelope = {'adapter': 'ones-wiki', 'username': 'user', 'secret': 'fixture',
                     'rpc': {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',

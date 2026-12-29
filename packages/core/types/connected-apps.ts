@@ -193,6 +193,7 @@ export interface SiteAppConnectRequest {
   password: string;
   use_personal_account?: boolean;
   ones_mcp_token?: string;
+  ones_api_key?: string;
   use_relay?: boolean;
   relay_id?: string;
   connection_mode?: "relay" | "direct";

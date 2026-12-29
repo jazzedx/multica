@@ -36,8 +36,9 @@ func connectionFromSiteApp(row db.SiteAppConnection) AppConnectionResponse {
 	if row.RelayID.Valid {
 		conn.Metadata.RelayID = uuidToString(row.RelayID)
 	}
-	if row.AppSlug == connectedapps.SiteAppOnes && len(row.McpToken) != 0 && len(row.Password) == 0 {
-		conn.Metadata.AuthMode = "ones_mcp_token"
+	if row.AppSlug == connectedapps.SiteAppOnes && len(row.Password) == 0 &&
+		(len(row.McpToken) != 0 || len(row.ApiKey) != 0) {
+		conn.Metadata.AuthMode = "ones_personal_token"
 	}
 	return conn
 }
@@ -115,6 +116,7 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 		Username           string  `json:"username"`
 		Password           string  `json:"password"`
 		OnesMCPToken       *string `json:"ones_mcp_token"`
+		OnesAPIKey         *string `json:"ones_api_key"`
 		UsePersonalAccount bool    `json:"use_personal_account"`
 		UseRelay           bool    `json:"use_relay"`
 		RelayID            string  `json:"relay_id"`
@@ -124,18 +126,23 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	var onesToken string
-	if req.OnesMCPToken != nil {
+	var onesToken, onesAPIKey string
+	if req.OnesMCPToken != nil || req.OnesAPIKey != nil {
 		user, verified := poissonVerifiedBrowserUser(r)
 		if !verified || user != uuidToString(member.UserID) || !h.secureBrowserRequest(r) || !auth.ValidateCSRF(r) {
 			writeErrorCode(w, http.StatusForbidden, "ones_browser_required", "verified browser required")
 			return
 		}
-		if req.UsePersonalAccount || *req.OnesMCPToken == "" {
-			writeErrorCode(w, http.StatusBadRequest, "ones_token_invalid", "supply only a personal ONES token")
+		if req.OnesMCPToken != nil {
+			onesToken = strings.TrimSpace(*req.OnesMCPToken)
+		}
+		if req.OnesAPIKey != nil {
+			onesAPIKey = strings.TrimSpace(*req.OnesAPIKey)
+		}
+		if req.UsePersonalAccount || (onesToken == "" && onesAPIKey == "") {
+			writeErrorCode(w, http.StatusBadRequest, "ones_token_invalid", "supply only personal ONES tokens")
 			return
 		}
-		onesToken = *req.OnesMCPToken
 	} else if req.UsePersonalAccount {
 		username, password, err := h.personalSiteAccountCredentials(r, member.UserID)
 		if err != nil {
@@ -182,7 +189,7 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 			relayID = primary
 		}
 	}
-	login := connectedapps.SiteAppLogin{Username: req.Username, Password: req.Password, OnesMCPToken: onesToken}
+	login := connectedapps.SiteAppLogin{Username: req.Username, Password: req.Password, OnesMCPToken: onesToken, OnesAPIKey: onesAPIKey}
 	row, err := h.ConnectedApps.ConnectSiteApp(r.Context(), slug, workspaceID, member.UserID, member.UserID, req.SiteURL, login, relayID, connectionMode)
 	if err != nil {
 		writeSiteAppConnectError(w, r, err)

@@ -375,8 +375,19 @@ def _dispatch(envelope, account):
         arguments = params.get('arguments', {})
         if type(name) is not str or not name:
             return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
+        if name == 'site_provision' and envelope.get('pat'):
+            if adapter != 'ones-wiki':
+                return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
+            try:
+                value = ones_wiki.provision_key(envelope['pat'])
+            except Exception as exc:
+                message = str(exc) or 'Sign-in failed'
+                if not isinstance(exc, (ValueError, ones_wiki.WikiError, mcp_client.UpstreamError)):
+                    message = 'Sign-in failed'
+                return {**reply, 'result': {'isError': True, 'content': [{'type': 'text', 'text': message[:500]}]}}
+            return {**reply, 'result': {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}}
         if name == 'site_provision':
-            if adapter not in ('ones', 'confluence', 'sonarqube', 'devops', 'rbt', 'nexus') or envelope.get('pat'):
+            if adapter not in ('ones', 'confluence', 'sonarqube', 'devops', 'rbt', 'nexus'):
                 return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
             try:
                 value = _site_provision(adapter, envelope['username'], envelope['secret'], account)
