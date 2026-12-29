@@ -383,20 +383,20 @@ export function WelinkPolicyTab({
             <col className="w-[14%]" />
             <col className="w-[14%]" />
             <col className="w-[18%]" />
-            <col className="w-[27%]" />
+            <col className="w-[26%]" />
             <col className="w-[8%]" />
-            <col className="w-[8%]" />
+            <col className="w-[9%]" />
             <col className="w-[11%]" />
           </colgroup>
           <thead>
             <tr className="border-b border-border text-label font-medium text-muted-foreground">
-              <th className="px-3 py-2 font-medium">{t(($) => $.policies.columns.event)}</th>
-              <th className="px-3 py-2 font-medium">{t(($) => $.policies.columns.condition)}</th>
-              <th className="px-3 py-2 font-medium">{t(($) => $.policies.columns.frequency)}</th>
-              <th className="px-3 py-2 font-medium">{t(($) => $.policies.columns.groups)}</th>
-              <th className="px-3 py-2 font-medium">{t(($) => $.policies.columns.status)}</th>
-              <th className="px-3 py-2 font-medium">{t(($) => $.policies.columns.last_delivery)}</th>
-              <th className="px-3 py-2 font-medium">{t(($) => $.policies.columns.actions)}</th>
+              <th className="px-3 py-2 font-medium whitespace-nowrap">{t(($) => $.policies.columns.event)}</th>
+              <th className="px-3 py-2 font-medium whitespace-nowrap">{t(($) => $.policies.columns.condition)}</th>
+              <th className="px-3 py-2 font-medium whitespace-nowrap">{t(($) => $.policies.columns.frequency)}</th>
+              <th className="px-3 py-2 font-medium whitespace-nowrap">{t(($) => $.policies.columns.groups)}</th>
+              <th className="px-3 py-2 font-medium whitespace-nowrap">{t(($) => $.policies.columns.status)}</th>
+              <th className="px-3 py-2 font-medium whitespace-nowrap">{t(($) => $.policies.columns.last_delivery)}</th>
+              <th className="px-3 py-2 font-medium whitespace-nowrap">{t(($) => $.policies.columns.actions)}</th>
             </tr>
           </thead>
           <tbody>
