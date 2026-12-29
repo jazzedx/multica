@@ -112,10 +112,11 @@ class SiteProvisionTest(unittest.TestCase):
         self.assertTrue(reply['result']['isError'])
         self.assertIn('ONES sign-in failed', reply['result']['content'][0]['text'])
 
-    def test_devops_provision_verifies_login_and_application_access(self):
+    def test_devops_provision_verifies_login_and_returns_the_access_token(self):
         class Client:
             def __init__(self, username, password):
                 self.username, self.password = username, password
+                self.token = 'devops-token'
             def login(self):
                 return self
             def apps(self):
@@ -123,7 +124,7 @@ class SiteProvisionTest(unittest.TestCase):
         with patch.object(relay_mcp._devops, 'DevOpsClient', Client):
             reply, issued = relay_mcp.respond(envelope('devops'))
         self.assertNotIn('error', reply)
-        self.assertEqual(json.loads(reply['result']['content'][0]['text']), {})
+        self.assertEqual(json.loads(reply['result']['content'][0]['text']), {'access_token': 'devops-token'})
         self.assertIsNone(issued)
 
     def test_rbt_provision_verifies_session_identity(self):
@@ -159,6 +160,31 @@ class SiteProvisionTest(unittest.TestCase):
             reply = relay_mcp.dispatch(envelope('devops'))
         self.assertTrue(reply['result']['isError'])
         self.assertIn('DevOps domain login failed', reply['result']['content'][0]['text'])
+
+    def test_confluence_pat_provision_reads_the_token_owner(self):
+        pat_envelope = {'adapter': 'confluence', 'username': '', 'secret': '', 'pat': 'pat-1',
+                        'rpc': {'jsonrpc': '2.0', 'id': 7, 'method': 'tools/call',
+                                'params': {'name': 'site_provision', 'arguments': {}}}}
+        with patch('http.client.HTTPSConnection') as connect, \
+                patch('adapters.confluence.get_json', return_value={'type': 'known', 'username': 'alice'}) as get:
+            reply, issued = relay_mcp.respond(pat_envelope)
+        self.assertNotIn('error', reply)
+        self.assertIsNone(issued)
+        self.assertEqual(json.loads(reply['result']['content'][0]['text']), {})
+        connect.return_value.close.assert_called_once_with()
+        _, headers, path = get.call_args[0]
+        self.assertEqual(path, '/rest/api/user/current')
+        self.assertEqual(headers['Authorization'], 'Bearer pat-1')
+
+    def test_confluence_pat_provision_refuses_an_anonymous_token(self):
+        pat_envelope = {'adapter': 'confluence', 'username': '', 'secret': '', 'pat': 'pat-1',
+                        'rpc': {'jsonrpc': '2.0', 'id': 7, 'method': 'tools/call',
+                                'params': {'name': 'site_provision', 'arguments': {}}}}
+        with patch('http.client.HTTPSConnection'), \
+                patch('adapters.confluence.get_json', return_value={'type': 'anonymous'}):
+            reply = relay_mcp.dispatch(pat_envelope)
+        self.assertTrue(reply['result']['isError'])
+        self.assertIn('did not recognise the personal access token', reply['result']['content'][0]['text'])
 
     def test_ones_wiki_provision_verifies_a_personal_api_key_without_login(self):
         value = {'api_key': 'api-key', 'teams': ['team-1']}

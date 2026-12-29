@@ -49,7 +49,7 @@ function setup({ saved = null as unknown, relays = [] as unknown[] } = {}) {
   mockApi.listWorkspaceRelayChoices.mockResolvedValue({ relays });
 }
 
-function renderDialog(locale: "en" | "zh-Hans" = "en") {
+function renderDialog(locale: "en" | "zh-Hans" = "en", slug = "ones", name = "Ones") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const ui = (open: boolean) => (
     <QueryClientProvider client={qc}>
@@ -57,7 +57,7 @@ function renderDialog(locale: "en" | "zh-Hans" = "en") {
         locale={locale}
         resources={{ en: { common: enCommon, settings: enSettings }, "zh-Hans": { common: enCommon, settings: zhSettings } }}
       >
-        <ConnectSiteAppDialog open={open} onOpenChange={vi.fn()} slug="ones" name="Ones" />
+        <ConnectSiteAppDialog open={open} onOpenChange={vi.fn()} slug={slug} name={name} />
       </I18nProvider>
     </QueryClientProvider>
   );
@@ -210,6 +210,26 @@ describe("ConnectSiteAppDialog", () => {
       site_url: info().default_site, username: "", password: "",
       ones_mcp_token: "fixture-grant", ones_api_key: "fixture-api-key",
       connection_mode: "relay", relay_id: "a",
+    }));
+  });
+
+  it("submits a Confluence personal access token", async () => {
+    setup({
+      saved: {
+        slug: "confluence", name: "Confluence", default_site: "https://wiki.example.test",
+        existing: null, personal_account: { configured: true, username: "alice" },
+      },
+      relays: [],
+    });
+    renderDialog("en", "confluence", "Confluence");
+    fireEvent.click(await screen.findByRole("switch", { name: enApps.site.confluence_token_mode }));
+    const token = screen.getByLabelText(enApps.site.confluence_pat_label);
+    expect(token).toHaveAttribute("type", "password");
+    fireEvent.change(token, { target: { value: "fixture-pat" } });
+    fireEvent.click(screen.getByRole("button", { name: copy.connect }));
+    await waitFor(() => expect(mockApi.connectSiteApp).toHaveBeenCalledWith("confluence", {
+      site_url: "https://wiki.example.test", username: "", password: "", confluence_pat: "fixture-pat",
+      connection_mode: "direct",
     }));
   });
 

@@ -177,9 +177,19 @@ func TestSiteAdapterAuth(t *testing.T) {
 	if auth := siteAdapterAuth(conn, "ones-wiki"); auth.Mode != "personal" || auth.PAT != "" || auth.Username != "alice" || auth.Secret != "pw" {
 		t.Errorf("ones-wiki auth = %+v, want basic login", auth)
 	}
+	conn.AccessToken = ""
 	if auth := siteAdapterAuth(conn, "confluence"); auth.Username != "alice" || auth.Secret != "pw" || auth.PAT != "" {
 		t.Errorf("confluence auth = %+v, want basic login", auth)
 	}
+	conn.AccessToken = "confluence-pat"
+	if auth := siteAdapterAuth(conn, "confluence"); auth.PAT != "confluence-pat" || auth.Username != "" || auth.Secret != "" {
+		t.Errorf("confluence token auth = %+v, want PAT only", auth)
+	}
+	conn.AccessToken = "devops-token"
+	if auth := siteAdapterAuth(conn, "devops"); auth.Token != "devops-token" || auth.Username != "alice" || auth.Secret != "pw" {
+		t.Errorf("devops auth = %+v, want basic login plus cached token", auth)
+	}
+	conn.AccessToken = "sonar-token"
 	if auth := siteAdapterAuth(conn, "sonarqube"); auth.Username != "alice" || auth.Secret != "pw" || auth.Token != "sonar-token" {
 		t.Errorf("sonarqube auth = %+v, want basic login plus cached token", auth)
 	}

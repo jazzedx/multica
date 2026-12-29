@@ -290,6 +290,7 @@ type SiteAppLogin struct {
 	Username, Password string
 	OnesMCPToken       string
 	OnesAPIKey         string
+	ConfluencePAT      string
 }
 
 // ConnectSiteApp signs in to the site app with the member's own credentials,
@@ -305,8 +306,16 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 		return db.SiteAppConnection{}, ErrSiteAppUnsupported
 	}
 	username, password := strings.TrimSpace(login.Username), login.Password
-	mcpToken, apiKey := login.OnesMCPToken, login.OnesAPIKey
-	if mcpToken != "" || apiKey != "" {
+	mcpToken, apiKey, confluencePAT := login.OnesMCPToken, login.OnesAPIKey, login.ConfluencePAT
+	switch {
+	case confluencePAT != "":
+		if spec.Slug != SiteAppConfluence || login.Username != "" || password != "" || mcpToken != "" || apiKey != "" {
+			return db.SiteAppConnection{}, invalidConfluencePAT()
+		}
+		if len(confluencePAT) > relayprotocol.MaxPATBytes || !relayprotocol.ValidToken(confluencePAT) {
+			return db.SiteAppConnection{}, invalidConfluencePAT()
+		}
+	case mcpToken != "" || apiKey != "":
 		if spec.Slug != SiteAppOnes || !relayID.Valid || ownerID != actorID || login.Username != "" || password != "" {
 			return db.SiteAppConnection{}, invalidOnesToken()
 		}
@@ -320,10 +329,13 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 			return db.SiteAppConnection{}, invalidOnesToken()
 		}
 		username = owner.Email
-	} else if username == "" || len(username) > 512 || strings.ContainsAny(username, ":\r\n") {
-		return db.SiteAppConnection{}, &SiteAppInputError{Code: SiteAppCodeUsernameInvalid, Message: "enter a valid username"}
-	} else if password == "" || len(password) > 4096 {
-		return db.SiteAppConnection{}, &SiteAppInputError{Code: SiteAppCodePasswordInvalid, Message: "enter a valid password"}
+	default:
+		if username == "" || len(username) > 512 || strings.ContainsAny(username, ":\r\n") {
+			return db.SiteAppConnection{}, &SiteAppInputError{Code: SiteAppCodeUsernameInvalid, Message: "enter a valid username"}
+		}
+		if password == "" || len(password) > 4096 {
+			return db.SiteAppConnection{}, &SiteAppInputError{Code: SiteAppCodePasswordInvalid, Message: "enter a valid password"}
+		}
 	}
 	site, err := normalizeSiteURL(spec, siteURL)
 	if err != nil {
@@ -349,7 +361,7 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 		ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
 		WorkspaceID: workspaceID, OwnerID: ownerID, AppSlug: spec.Slug,
 		SiteURL: site, Username: username, Password: password, RelayID: relayID,
-		ConnectionMode: connectionMode, McpToken: mcpToken, ApiKey: apiKey,
+		ConnectionMode: connectionMode, McpToken: mcpToken, ApiKey: apiKey, AccessToken: confluencePAT,
 	}
 	tokens, err := s.provisionSiteApp(ctx, conn, spec)
 	if err != nil {
@@ -418,6 +430,10 @@ var onesMemberID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 // OnesIdentityMatches binds a personal grant to the authenticated user.
 func OnesIdentityMatches(expected, actual, id string) bool {
 	return expected != "" && strings.EqualFold(expected, actual) && onesMemberID.MatchString(id)
+}
+
+func invalidConfluencePAT() error {
+	return &SiteAppInputError{Code: "confluence_pat_invalid", Message: "could not verify the Confluence personal access token"}
 }
 
 func invalidOnesToken() error {
@@ -502,6 +518,31 @@ func (s *Service) verifyOnesAPIKey(ctx context.Context, conn siteAppConnection) 
 	return nil
 }
 
+// verifyConfluencePAT checks a personal access token through the adapter's
+// provision probe, which reads the token's own Confluence account.
+func (s *Service) verifyConfluencePAT(ctx context.Context, conn siteAppConnection) (siteProvisionTokens, error) {
+	rpc := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"site_provision","arguments":{}}}`)
+	reply, _, err := s.siteAdapterCall(ctx, conn, "confluence", rpc)
+	if err != nil {
+		return siteProvisionTokens{}, err
+	}
+	var envelope struct {
+		ID     int
+		Error  json.RawMessage
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(reply, &envelope) != nil || envelope.ID != 1 || envelope.Error != nil || envelope.Result.IsError {
+		return siteProvisionTokens{}, invalidConfluencePAT()
+	}
+	return siteProvisionTokens{AccessToken: conn.AccessToken}, nil
+}
+
 // provisionSiteApp signs in and creates the app's service tokens. A newer
 // adapter bundle answers the synthetic provision tool; an older one returns
 // JSON-RPC -32602, in which case a tools/list probe verifies the login (and
@@ -511,6 +552,9 @@ func (s *Service) provisionSiteApp(ctx context.Context, conn siteAppConnection, 
 	defer cancel()
 	if spec.Slug == SiteAppOnes && (conn.McpToken != "" || conn.ApiKey != "") {
 		return s.verifyOnesTokens(ctx, conn)
+	}
+	if spec.Slug == SiteAppConfluence && conn.AccessToken != "" {
+		return s.verifyConfluencePAT(ctx, conn)
 	}
 	primary := spec.Adapters[0]
 	rpc, _ := json.Marshal(map[string]any{
@@ -629,6 +673,10 @@ func siteAdapterAuth(conn siteAppConnection, adapter string) relay.Auth {
 		return relay.Auth{Mode: "personal", PAT: conn.McpToken}
 	case adapter == "ones-wiki" && conn.ApiKey != "":
 		return relay.Auth{Mode: "personal", PAT: conn.ApiKey}
+	case adapter == "confluence" && conn.AccessToken != "":
+		return relay.Auth{Mode: "personal", PAT: conn.AccessToken}
+	case adapter == "devops" && conn.AccessToken != "":
+		return relay.Auth{Mode: "personal", Username: conn.Username, Secret: conn.Password, Token: conn.AccessToken}
 	case adapter == "sonarqube":
 		return relay.Auth{Mode: "personal", Username: conn.Username, Secret: conn.Password, Token: conn.AccessToken}
 	default:
@@ -805,6 +853,9 @@ func (s *Service) siteToolEntries(ctx context.Context, conn siteAppConnection, s
 			continue
 		}
 		if adapter == "ones-wiki" && conn.ApiKey == "" && conn.Password == "" {
+			continue
+		}
+		if adapter == "confluence" && conn.AccessToken == "" && conn.Password == "" {
 			continue
 		}
 		rpc, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
@@ -988,7 +1039,7 @@ func (s *Service) CallSiteAppTool(ctx context.Context, acct account, slug, toolS
 	if err != nil {
 		return nil, err
 	}
-	if issued != "" && issued != conn.AccessToken && entry.Adapter == "sonarqube" {
+	if issued != "" && issued != conn.AccessToken && (entry.Adapter == "sonarqube" || entry.Adapter == "devops") {
 		if sealed, serr := s.sealSiteSecret(issued); serr == nil {
 			if uerr := s.q.UpdateSiteAppConnectionTokens(ctx, db.UpdateSiteAppConnectionTokensParams{
 				ID: row.ID, McpToken: row.McpToken, ApiKey: row.ApiKey, AccessToken: sealed, AuthVersion: row.AuthVersion,

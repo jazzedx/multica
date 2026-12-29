@@ -28,6 +28,17 @@ class TestToolListing(unittest.TestCase):
         self.assertEqual(session.request.call_count, 2)
         session.close.assert_called_once()
 
+    def test_session_uses_a_personal_access_token(self):
+        session = Mock()
+        with patch.object(confluence_mcp.mcp_client, 'find_program', return_value='uvx'), \
+                patch.object(confluence_mcp.mcp_client, 'StdioSession', return_value=session) as start:
+            opened = confluence_mcp._session('', '', pat='pat-1')
+            confluence_mcp._close(opened)
+        env = start.call_args.args[1]
+        self.assertEqual(env['CONFLUENCE_PERSONAL_TOKEN'], 'pat-1')
+        self.assertNotIn('CONFLUENCE_API_TOKEN', env)
+        self.assertNotIn('CONFLUENCE_USERNAME', env)
+
     def test_cold_cache_retries_only_startup(self):
         cold, warm = Mock(), Mock()
         cold.open.side_effect = mcp_client.UpstreamError('not cached')

@@ -90,7 +90,11 @@ export function ConnectSiteAppDialog({
             {t(($) => $.connected_apps.site_connect.title, { app: name })}
           </DialogTitle>
           <DialogDescription>
-            {slug === "ones" ? tf(($) => $.site.ones_description) : tf(($) => $.site.description, { app: name })}
+            {slug === "ones"
+              ? tf(($) => $.site.ones_description)
+              : slug === "confluence"
+                ? tf(($) => $.site.confluence_description)
+                : tf(($) => $.site.description, { app: name })}
           </DialogDescription>
         </DialogHeader>
         {open && (
@@ -175,10 +179,12 @@ function SiteAppForm({
   const [username, setUsername] = useState(existing?.metadata?.account_name || personalUsername);
   const [password, setPassword] = useState("");
   const [tokenMode, setTokenMode] = useState(
-    slug === "ones" && (existing?.metadata?.auth_mode === "ones_personal_token" || existing?.metadata?.auth_mode === "ones_mcp_token"),
+    (slug === "ones" && (existing?.metadata?.auth_mode === "ones_personal_token" || existing?.metadata?.auth_mode === "ones_mcp_token")) ||
+      (slug === "confluence" && existing?.metadata?.auth_mode === "confluence_personal_token"),
   );
   const [onesMcpToken, setOnesMcpToken] = useState("");
   const [onesApiKey, setOnesApiKey] = useState("");
+  const [confluencePat, setConfluencePat] = useState("");
   const [connectionMode, setConnectionMode] = useState<"relay" | "direct">(initial.mode);
   const [relayId] = useState(initial.relayId);
   const useRelay = connectionMode !== "direct";
@@ -195,7 +201,11 @@ function SiteAppForm({
 
   const submit = async () => {
     setErrorMsg(null);
-    if (tokenMode && !onesMcpToken.trim() && !onesApiKey.trim()) {
+    if (tokenMode && slug === "confluence" && !confluencePat.trim()) {
+      setErrorMsg(tf(($) => $.site.errors.confluence_pat_invalid));
+      return;
+    }
+    if (tokenMode && slug === "ones" && !onesMcpToken.trim() && !onesApiKey.trim()) {
       setErrorMsg(tf(($) => $.site.errors.ones_token_invalid));
       return;
     }
@@ -212,18 +222,20 @@ function SiteAppForm({
       await api.connectSiteApp(slug, {
         site_url: siteUrl.trim(),
         ...(tokenMode
-          ? {
-              username: "",
-              password: "",
-              ...(onesMcpToken.trim() ? { ones_mcp_token: onesMcpToken.trim() } : {}),
-              ...(onesApiKey.trim() ? { ones_api_key: onesApiKey.trim() } : {}),
-            }
+          ? slug === "confluence"
+            ? { username: "", password: "", confluence_pat: confluencePat.trim() }
+            : {
+                username: "",
+                password: "",
+                ...(onesMcpToken.trim() ? { ones_mcp_token: onesMcpToken.trim() } : {}),
+                ...(onesApiKey.trim() ? { ones_api_key: onesApiKey.trim() } : {}),
+              }
           : {
               username: usePersonalAccount ? personalUsername : username.trim(),
               password: usePersonalAccount ? "" : password,
               use_personal_account: usePersonalAccount || undefined,
             }),
-        connection_mode: tokenMode && connectionMode === "direct" ? "relay" : connectionMode,
+        connection_mode: tokenMode && slug === "ones" && connectionMode === "direct" ? "relay" : connectionMode,
         ...(relayId ? { relay_id: relayId } : {}),
       });
       await qc.invalidateQueries({ queryKey: connectedAppsKeys.all(wsId) });
@@ -279,24 +291,27 @@ function SiteAppForm({
             aria-label={t(($) => $.connected_apps.site_connect.site_url_label)}
           />
         </label>
-        {slug === "ones" && (
+        {(slug === "ones" || slug === "confluence") && (
           <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-            <span className="text-body font-medium">{tf(($) => $.site.ones_token_mode)}</span>
+            <span className="text-body font-medium">
+              {slug === "confluence" ? tf(($) => $.site.confluence_token_mode) : tf(($) => $.site.ones_token_mode)}
+            </span>
             <Switch
               checked={tokenMode}
               disabled={busy}
-              aria-label={tf(($) => $.site.ones_token_mode)}
+              aria-label={slug === "confluence" ? tf(($) => $.site.confluence_token_mode) : tf(($) => $.site.ones_token_mode)}
               onCheckedChange={(checked) => {
                 setTokenMode(checked);
                 setPassword("");
                 setOnesMcpToken("");
                 setOnesApiKey("");
+                setConfluencePat("");
                 setErrorMsg(null);
               }}
             />
           </div>
         )}
-        {tokenMode && (
+        {tokenMode && slug === "ones" && (
           <>
             <label className="grid gap-1 text-caption text-muted-foreground">
               {tf(($) => $.site.ones_mcp_token_label)}
@@ -321,6 +336,19 @@ function SiteAppForm({
               <span>{tf(($) => $.site.ones_api_key_hint)}</span>
             </label>
           </>
+        )}
+        {tokenMode && slug === "confluence" && (
+          <label className="grid gap-1 text-caption text-muted-foreground">
+            {tf(($) => $.site.confluence_pat_label)}
+            <Input
+              type="password"
+              autoComplete="off"
+              aria-label={tf(($) => $.site.confluence_pat_label)}
+              value={confluencePat}
+              onChange={(e) => setConfluencePat(e.target.value)}
+            />
+            <span>{tf(($) => $.site.confluence_pat_hint)}</span>
+          </label>
         )}
         {!tokenMode && personalUsername !== "" && (
           <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
@@ -374,8 +402,8 @@ function SiteAppForm({
           {t(($) => $.connected_apps.site_connect.relay_toggle)}
           <Select
             items={modeItems}
-            value={tokenMode && connectionMode === "direct" ? "relay" : connectionMode}
-            disabled={tokenMode}
+            value={tokenMode && slug === "ones" && connectionMode === "direct" ? "relay" : connectionMode}
+            disabled={tokenMode && slug === "ones"}
             onValueChange={(value) => value && setConnectionMode(value as "relay" | "direct")}
           >
             <SelectTrigger
@@ -394,7 +422,7 @@ function SiteAppForm({
           </Select>
           <p className="text-caption text-pretty">
             {connectionMode === "relay"
-              ? (tokenMode ? tf(($) => $.site.ones_relay_hint) : tf(($) => $.site.relay_hint))
+              ? (tokenMode && slug === "ones" ? tf(($) => $.site.ones_relay_hint) : tf(($) => $.site.relay_hint))
               : t(($) => $.relays.mode_direct_hint)}
           </p>
         </div>

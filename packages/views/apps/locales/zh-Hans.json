@@ -39,8 +39,14 @@
       "connect_failed": "登录 {{app}} 没有完成。常见原因：账号或密码有误、站点要求输入验证码，或者服务器、中转站访问不到该站点。管理员可以在服务器日志中查到具体原因。",
       "membership_required": "你已不是当前工作区的正式成员，{{app}} 账号没有保存。如果仍需使用，请联系管理员。",
       "personal_account_missing": "还没有保存个人账号。请先在\"应用 › 账号\"中保存，或手动填写域账号。",
-      "personal_account_unavailable": "个人账号服务暂不可用。请手动填写域账号，或联系管理员。"
-    }
+      "personal_account_unavailable": "个人账号服务暂不可用。请手动填写域账号，或联系管理员。",
+      "confluence_pat_invalid": "请填写有效的 Confluence 个人访问令牌，并确保它有 Wiki 访问权限。",
+      "confluence_browser_required": "请在浏览器中登录 Multica 后再连接个人 Confluence 访问令牌。"
+    },
+    "confluence_description": "使用域账号或个人访问令牌连接 Confluence。Multica 会在服务器上加密保存登录凭据，断开连接后删除。",
+    "confluence_token_mode": "使用个人访问令牌",
+    "confluence_pat_label": "Confluence 个人访问令牌",
+    "confluence_pat_hint": "在 Confluence 个人访问令牌页面创建，后续 Confluence 工具调用会直接复用该令牌，不再每次用域账号登录。"
   },
   "catalog": {
     "partial": "部分应用暂时无法加载，下方列出的应用仍可使用。",

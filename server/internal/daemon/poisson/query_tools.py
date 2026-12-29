@@ -310,7 +310,7 @@ def _validate_arguments(name, arguments):
             raise ToolInputError('confirm boolean is required.')
 
 
-def call_tool(name, arguments, username, password, pat=None):
+def call_tool(name, arguments, username, password, pat=None, account=None):
     """Run a fixed service operation with the supplied identity and return a dict.
 
     `pat` is a personal access token standing in for username/password; it only
@@ -390,28 +390,28 @@ def call_tool(name, arguments, username, password, pat=None):
                                          arguments['commit_message'], arguments['actions'], bool(arguments.get('confirm')))
 
         if name == 'devops_check_logins':
-            return _devops.check_logins(username, password)
+            return _devops.check_logins(username, password, account=account)
         if name == 'devops_list_apps':
-            return _devops.list_apps(username, password, keyword)
+            return _devops.list_apps(username, password, keyword, account=account)
         if name == 'devops_get_options':
-            return _devops.get_options(username, password, arguments.get('app'), arguments.get('repo'), arguments.get('branch'))
+            return _devops.get_options(username, password, arguments.get('app'), arguments.get('repo'), arguments.get('branch'), account=account)
         if name == 'devops_list_logs':
-            return _devops.list_logs(username, password, arguments['kind'], arguments.get('app'), arguments.get('branch'), arguments.get('size') or '10')
+            return _devops.list_logs(username, password, arguments['kind'], arguments.get('app'), arguments.get('branch'), arguments.get('size') or '10', account=account)
         if name == 'devops_get_build':
-            return _devops.get_build(username, password, arguments['build_id'], arguments.get('tail') or '0')
+            return _devops.get_build(username, password, arguments['build_id'], arguments.get('tail') or '0', account=account)
         if name == 'devops_build':
             return _devops.build_job(username, password, app=arguments.get('app'), repo=arguments.get('repo'),
                                      branch=arguments['branch'], env=arguments.get('env'), stages=arguments.get('stages'),
-                                     deploy=arguments.get('deploy'), confirm=bool(arguments.get('confirm')))
+                                     deploy=arguments.get('deploy'), confirm=bool(arguments.get('confirm')), account=account)
         if name == 'devops_merge':
             return _devops.merge_job(username, password, app=arguments.get('app'), repo=arguments.get('repo'),
                                      branch=arguments['branch'], trunk=arguments.get('trunk') or 'main',
                                      review_id=arguments.get('review_id'), commit=arguments.get('commit'),
-                                     keep_branch=bool(arguments.get('keep_branch')), confirm=bool(arguments.get('confirm')))
+                                     keep_branch=bool(arguments.get('keep_branch')), confirm=bool(arguments.get('confirm')), account=account)
         if name == 'devops_stop_build':
-            return _devops.stop_build(username, password, arguments['build_id'], bool(arguments.get('confirm')))
+            return _devops.stop_build(username, password, arguments['build_id'], bool(arguments.get('confirm')), account=account)
         if name == 'devops_get_ai_review':
-            return _devops.get_ai_review(username, password, arguments['review_id'])
+            return _devops.get_ai_review(username, password, arguments['review_id'], account=account)
         if name == 'reviewboard_get_review':
             return _devops.get_review(username, password, arguments['review_id'])
         if name == 'reviewboard_search_reviews':

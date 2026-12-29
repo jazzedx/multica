@@ -633,3 +633,83 @@ func TestSiteAppOnesPersonalAPIKey(t *testing.T) {
 		t.Fatalf("expected only the wiki tools: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestSiteAppConfluencePersonalToken(t *testing.T) {
+	t.Setenv("JWT_SECRET", strings.Repeat("s", 32))
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", "{}")
+	prev := testHandler.RelaySessions
+	t.Cleanup(func() { testHandler.RelaySessions = prev })
+	testHandler.RelaySessions = relay.NewSessions(testPool)
+	box, err := secretbox.New(bytes.Repeat([]byte{7}, secretbox.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newAppsFixture(t, func(cfg *connectedapps.Config) {
+		cfg.SecretBox, cfg.DB, cfg.RelaySessions = box, testPool, testHandler.RelaySessions
+	})
+	owner, err := f.h.Queries.GetUser(t.Context(), parseUUID(testUserID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwt, err := testHandler.issueJWT(owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := httptest.NewRecorder()
+	if err := auth.SetAuthCookies(cookies, jwt); err != nil {
+		t.Fatal(err)
+	}
+	hash := auth.HashToken(uuid.NewString())
+	station := dbfx.Insert(t, "workspace_relay", testutil.Cols{"id": uuid.NewString(), "workspace_id": testWorkspaceID, "name": "site-pat-test", "credential_hash": hash})
+	t.Cleanup(func() {
+		dbfx.Exec(t, "DELETE FROM site_app_connection WHERE workspace_id=$1 AND owner_id=$2", testWorkspaceID, testUserID)
+	})
+	send := func(body map[string]any) *httptest.ResponseRecorder {
+		payload := map[string]any{"use_relay": true, "relay_id": station}
+		for key, value := range body {
+			payload[key] = value
+		}
+		r := appsReqAs(t, testUserID, http.MethodPost, relayTestOrigin+"/api/apps/site/confluence/connect", payload)
+		r.Header.Set("Origin", relayTestOrigin)
+		for _, c := range cookies.Result().Cookies() {
+			r.AddCookie(c)
+			if c.Name == auth.SessionCSRFCookieName {
+				r.Header.Set(auth.CSRFHeaderName, c.Value)
+			}
+		}
+		w := httptest.NewRecorder()
+		f.h.ConnectSiteApp(w, withURLParam(r, "slug", "confluence"))
+		return w
+	}
+	for _, body := range []map[string]any{
+		{"confluence_pat": ""},
+		{"confluence_pat": "fixture-pat", "password": "secret"},
+		{"confluence_pat": "fixture-pat", "ones_mcp_token": "fixture-grant"},
+		{"confluence_pat": "fixture-pat", "use_personal_account": true},
+	} {
+		if w := send(body); w.Code != 400 {
+			t.Fatalf("invalid PAT request %v: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	exchange := relayTestCall(t, station, hash)
+	w, meta := exchange("", func() *httptest.ResponseRecorder {
+		return send(map[string]any{"confluence_pat": "fixture-pat"})
+	}, 200, `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{}"}]}}`)
+	if w.Code != 200 || meta.Adapter != "confluence" || meta.Auth.PAT != "fixture-pat" || meta.Auth.Username != "" || meta.Auth.Secret != "" || !strings.Contains(w.Body.String(), "confluence_personal_token") {
+		t.Fatalf("incorrect PAT verification: %d %s", w.Code, w.Body.String())
+	}
+	var sealed []byte
+	dbfx.QueryRow(t, "SELECT access_token FROM site_app_connection WHERE owner_id=$1 AND workspace_id=$2 AND relay_id=$3 AND password IS NULL AND app_slug='confluence'", testUserID, testWorkspaceID, station).Scan(&sealed)
+	plain, err := box.Open(sealed)
+	if err != nil || string(plain) != "fixture-pat" {
+		t.Fatal("missing sealed Confluence PAT")
+	}
+	w, meta = exchange("", func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		f.h.ListAppTools(w, appsReqAs(t, testUserID, http.MethodGet, "/api/apps/tools?toolkit_slug=confluence", nil))
+		return w
+	}, 200, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"confluence_search_pages"}]}}`)
+	if w.Code != 200 || meta.Adapter != "confluence" || meta.Auth.PAT != "fixture-pat" || !strings.Contains(w.Body.String(), "confluence_search_pages") {
+		t.Fatalf("expected the Confluence tools: %d %s", w.Code, w.Body.String())
+	}
+}
