@@ -95,7 +95,12 @@ it("shows the bound account and unbinds it", async () => {
   renderCard();
   await waitFor(() => expect(screen.getByTestId("welink-bind-status").textContent).toContain("Bound"));
   expect(screen.getByTestId("welink-bind-status").textContent).not.toContain("wl-user-42");
-  await userEvent.click(screen.getByTestId("welink-bind-unbind"));
+  // The unbind action is a bordered outline button, matching the other app
+  // account actions rather than a bare text ghost button.
+  const unbindButton = screen.getByTestId("welink-bind-unbind");
+  expect(unbindButton.getAttribute("data-variant")).toBe("outline");
+  expect(unbindButton.className).toContain("text-destructive");
+  await userEvent.click(unbindButton);
   await waitFor(() => expect(request).toHaveBeenCalledWith("/api/welink/bind", expect.objectContaining({ method: "DELETE" })));
   await waitFor(() => expect(screen.getByTestId("welink-bind-status").textContent).toContain("Not bound"));
 });
