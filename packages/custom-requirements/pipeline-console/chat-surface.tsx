@@ -205,7 +205,7 @@ export function ChatSurface({
         hasOlderMessages={c.hasOlderMessages}
         isFetchingOlderMessages={c.isFetchingOlderMessages}
         onLoadOlderMessages={() => void c.fetchOlderMessages()}
-        onQuickAction={(action) => c.handleSend(action.prompt)}
+        onQuickAction={(action) => handleSend(action.prompt)}
         onEditQuickAction={(action) => c.insertIntoDraft(action.prompt)}
         quickActionsDisabled={
           !!c.pendingTaskId ||
@@ -305,7 +305,12 @@ export function ChatSurface({
  * workbench sidebar). It drives the same workspace chat store as the workspace
  * chat page and the pipeline console, so sessions stay in sync.
  */
-export function ChatSessionsRail() {
+export function ChatSessionsRail({
+  renderSessionMeta,
+}: {
+  /** 可选：会话行附加标记（如所属场景徽标），透传给共享列表。 */
+  renderSessionMeta?: (session: ChatSession) => ReactNode;
+} = {}) {
   const c = useChatController({ isActive: false });
   const startNewChat = (agent: Agent | null) => {
     if (agent) c.handleStartNewChat(agent);
@@ -343,6 +348,7 @@ export function ChatSessionsRail() {
           activeSessionId={c.activeSessionId}
           onSelectSession={handleSelect}
           onArchive={handleArchive}
+          renderRowMeta={renderSessionMeta}
         />
       </div>
     </div>

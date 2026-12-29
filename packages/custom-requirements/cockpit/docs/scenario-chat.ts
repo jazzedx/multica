@@ -9,6 +9,7 @@ import type { Project } from "@multica/core/types";
 import type { ChatController } from "../../pipeline-console/chat-surface";
 import { pollWorkbenchRequest, submitWorkbenchRequest } from "../../workbench-async";
 import { parseAnalysisAssistantReply, type AnalysisAssistantSuggestion } from "./analysis-model";
+import { DOCS_COPY } from "./copy";
 import {
   buildScenarioAssistantRequest,
   conversationTitleFromMessage,
@@ -34,6 +35,10 @@ export interface ScenarioChatInput {
   references: readonly string[];
   /** One-shot context refs carried by the first send (e.g. confirmed requirements). */
   deliverableContextRefs?: readonly string[];
+  /** 写入会话场景绑定后回调（用于刷新侧栏标注与当前绑定视图）。 */
+  onScenarioBound?: () => void;
+  /** 「其他」分类会话：发送前拦截，不建会话/不写绑定/不调助手。 */
+  otherSession?: boolean;
 }
 
 export interface ScenarioChatSuggestions {
@@ -114,6 +119,8 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
     input.deliverableContextRefs ?? [],
   );
   deliverableContextRefsRef.current = input.deliverableContextRefs ?? [];
+  const onScenarioBoundRef = useRef(input.onScenarioBound);
+  onScenarioBoundRef.current = input.onScenarioBound;
 
   const invalidateScenarioTranscript = useCallback(
     (sessionId: string | null) => {
@@ -177,6 +184,10 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
     async (raw: string): Promise<boolean> => {
       const content = raw.trim();
       if (!content || sendingRef.current || generatingRef.current) return false;
+      if (input.otherSession) {
+        setUnavailableReason(DOCS_COPY.otherSession.sendBlocked);
+        return false;
+      }
 
       // An open shared session keeps its bound agent: the request omits
       // agentId and the server derives the session's agent, so a stale or
@@ -237,11 +248,17 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
           };
           lastAttemptRef.current = boundAttempt;
           setLastAttempt(boundAttempt);
+          // Bind the scenario before activating the session so the shell never
+          // renders the just-created session as 「其他」 for a frame.
+          writeSessionDocsScenario(wsId, project.id, sessionId, scenarioId);
+          onScenarioBoundRef.current?.();
           useChatStore.getState().setActiveSession(sessionId);
           await queryClient.invalidateQueries({ queryKey: chatKeys.sessions(wsId) });
           if (token !== runTokenRef.current) return false;
+        } else {
+          writeSessionDocsScenario(wsId, project.id, sessionId, scenarioId);
+          onScenarioBoundRef.current?.();
         }
-        writeSessionDocsScenario(wsId, project.id, sessionId, scenarioId);
 
         const body = buildScenarioAssistantRequest({
           scenarioId,
@@ -335,6 +352,7 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
       input.agentAvailable,
       input.scenarioAgentId,
       input.newSessionAgentId,
+      input.otherSession,
       queryClient,
       applyReply,
       invalidateScenarioTranscript,

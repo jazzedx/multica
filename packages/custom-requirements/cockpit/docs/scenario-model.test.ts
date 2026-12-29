@@ -3,18 +3,25 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DOCS_DEFAULT_SCENARIO_ID,
+  DOCS_OTHER_CATEGORY,
+  DOCS_OTHER_CATEGORY_ID,
   DOCS_SCENARIOS,
   DOCS_SCENARIO_IDS,
   buildScenarioAssistantRequest,
   docsScenarioComposerHint,
   docsScenarioComposerPlaceholder,
   docsScenarioStorageKey,
+  docsSessionScenarioStorageKey,
+  docsSessionCategoryLabel,
   findDocsScenario,
   isBlankDocsConversation,
+  isDocsScenarioId,
+  isDocsSessionCategoryId,
   parseScenarioAssistantReply,
   readStoredDocsScenario,
   readSessionDocsScenario,
   readSessionDocsScenarioBinding,
+  resolveDocsSessionCategory,
   resolveScenarioAgent,
   scenarioAgentStorageKey,
   scenarioNewSessionAgentId,
@@ -146,6 +153,16 @@ describe("VTX-339 docs scenarios", () => {
         agentName: "需求拆分助手",
       }),
     ).toBe("补充要求，或等 需求拆分助手 写完…");
+
+    expect(
+      docsScenarioComposerPlaceholder({
+        scenarioId: "prd",
+        hasMessages: true,
+        running: true,
+        agentName: "Mika",
+        otherSession: true,
+      }),
+    ).toBe("当前会话来自其他入口，请先选择文档场景后再发送");
 
     expect(docsScenarioComposerHint({ running: false, agentName: "Mika" })).toBe(
       "Enter 发送 · Shift+Enter 换行",
@@ -509,5 +526,53 @@ describe("VTX-339 shared chat session linkage", () => {
         explicitAgentId: "44444444-4444-4444-4444-444444444444",
       }),
     ).toBe("44444444-4444-4444-4444-444444444444");
+  });
+});
+
+describe("MULT-291 其他分类与归属判定", () => {
+  it("keeps 其他 as a read-only category outside the five writing scenarios", () => {
+    expect(DOCS_OTHER_CATEGORY_ID).toBe("other");
+    expect(DOCS_OTHER_CATEGORY).toEqual({ id: "other", label: "其他", writable: false });
+    expect(isDocsScenarioId("other")).toBe(false);
+    expect(isDocsSessionCategoryId("other")).toBe(true);
+    for (const id of DOCS_SCENARIO_IDS) {
+      expect(isDocsSessionCategoryId(id)).toBe(true);
+    }
+    expect(isDocsSessionCategoryId("unknown")).toBe(false);
+    expect(isDocsSessionCategoryId(null)).toBe(false);
+    expect(DOCS_SCENARIOS.map((item) => item.id)).not.toContain("other");
+  });
+
+  it("resolves a bound session to its writing scenario and an unbound or invalid one to 其他", () => {
+    for (const id of DOCS_SCENARIO_IDS) {
+      writeSessionDocsScenario("ws-1", "p1", `s-${id}`, id);
+      expect(resolveDocsSessionCategory("ws-1", "p1", `s-${id}`)).toBe(id);
+      expect(docsSessionCategoryLabel(id)).toBe(findDocsScenario(id).label);
+    }
+    expect(docsSessionCategoryLabel("other")).toBe("其他");
+
+    // No binding, other project/workspace, empty and corrupted values all fall back to 其他.
+    expect(resolveDocsSessionCategory("ws-1", "p1", "s-none")).toBe("other");
+    expect(resolveDocsSessionCategory("ws-1", "p2", "s-prd")).toBe("other");
+    expect(resolveDocsSessionCategory("ws-2", "p1", "s-prd")).toBe("other");
+
+    const key = docsSessionScenarioStorageKey("ws-1", "p1", "s-invalid");
+    for (const raw of ["", "other", "unknown", "not-json", JSON.stringify({ scenarioId: "other" })]) {
+      window.localStorage.setItem(key, raw);
+      expect(readSessionDocsScenario("ws-1", "p1", "s-invalid")).toBeNull();
+      expect(resolveDocsSessionCategory("ws-1", "p1", "s-invalid")).toBe("other");
+    }
+  });
+
+  it("reads legacy plain values and JSON bindings into the owning writing scenario", () => {
+    const key = docsSessionScenarioStorageKey("ws-1", "p1", "s-legacy");
+    window.localStorage.setItem(key, "research");
+    expect(resolveDocsSessionCategory("ws-1", "p1", "s-legacy")).toBe("research");
+
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ scenarioId: "meeting", sinceMessageId: "m1" }),
+    );
+    expect(resolveDocsSessionCategory("ws-1", "p1", "s-legacy")).toBe("meeting");
   });
 });

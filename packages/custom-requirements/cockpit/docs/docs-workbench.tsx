@@ -9,7 +9,7 @@ import {
   childrenByParentsOptions,
   issueTimelineOptions,
 } from "@multica/core/issues";
-import type { Project } from "@multica/core/types";
+import type { ChatSession, Project } from "@multica/core/types";
 import type { ContractRecord } from "@multica/custom-omac/model";
 import { AlertCircle, FileText, LoaderCircle, Plus, Search, Send, Sparkles } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
@@ -21,7 +21,12 @@ import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } fro
 import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
 import { DocsChatShell } from "./docs-chat-shell";
-import type { DocsScenarioId } from "./scenario-model";
+import {
+  docsSessionCategoryLabel,
+  resolveDocsSessionCategory,
+  type DocsScenarioId,
+} from "./scenario-model";
+import { resetDocsChatEntryState } from "./docs-entry-session";
 import { DocsArtifactPanel } from "./docs-artifact-panel";
 import type { ArtifactSummary } from "./docs-artifact-panel-model";
 import { DocsSplitArtifactPanel } from "./docs-split-artifact-panel";
@@ -448,6 +453,12 @@ export function DocsWorkbench({
   onOpenStageDoc,
   onOpenKnowledge,
 }: DocsWorkbenchProps) {
+  // 进入文档工作台主聊天视图时一次性复位会话（专注审阅入口除外）：
+  // 从导航/其他入口/刷新进入落到新对话空态；工作台内部二级视图往返不重复触发。
+  useState(() => {
+    if (initialView !== "review") resetDocsChatEntryState();
+    return true;
+  });
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const [view, setView] = useState<DocsShellView>("home");
   const [focusReview, setFocusReview] = useState<{
@@ -2979,6 +2990,21 @@ export function DocsWorkbench({
       </section>
     ) : null;
 
+  const docsSessionLabel = useCallback(
+    (session: ChatSession) => {
+      const category = resolveDocsSessionCategory(wsId, project.id, session.id);
+      return (
+        <span
+          data-session-category={category}
+          className="inline-block max-w-20 truncate rounded-full bg-muted px-1.5 py-0.5 text-micro text-muted-foreground"
+        >
+          {docsSessionCategoryLabel(category)}
+        </span>
+      );
+    },
+    [wsId, project.id],
+  );
+
   if (view === "home" && !focusReview) {
     const chatMaterials = (catalog?.materials ?? []).map((material) => ({
       key: material.materialId || material.docId || material.name,
@@ -3125,6 +3151,7 @@ export function DocsWorkbench({
           onOpenEpicPicker={() => setEpicPickerOpen(true)}
           onReplayTour={openTour}
           onOpenNewCandidate={openNewCandidate}
+          sessionLabel={docsSessionLabel}
           extra={
             <SplitTreeSection
               trees={sidebarSplitTrees}
