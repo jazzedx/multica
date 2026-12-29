@@ -1353,15 +1353,11 @@ export function CreateIssuePanel({
     </div>
   );
 
-  // Compact dialog: the suggestions sit in their own column beside the editor
-  // so they never take height away from what the user is writing. The panel
-  // renders nothing while there are no suggestions, so the editor keeps the
-  // full width in the common case.
-  const relationSuggestions = (side: boolean) => (
+  // The compact dialog shows suggestions as a one-line hint in the footer
+  // (VTX-516); the full-page form keeps the inline panel under the editor.
+  const relationSuggestions = (variant: "panel" | "hint") => (
     <CreateIssueRelationSuggestions
-      className={side
-        ? "mx-0 my-2 mr-3 w-64 max-h-none shrink-0 self-stretch max-sm:mx-5 max-sm:my-0 max-sm:mb-2 max-sm:w-auto max-sm:max-h-64"
-        : undefined}
+      variant={variant}
       useDraft={useDraft}
       workspaceId={wsId}
       projectId={projectId ?? null}
@@ -1383,13 +1379,10 @@ export function CreateIssuePanel({
       {tab ? (
         <>
           {descriptionEditor}
-          {relationSuggestions(false)}
+          {relationSuggestions("panel")}
         </>
       ) : (
-        <div className="flex min-h-0 flex-1 max-sm:flex-col">
-          {descriptionEditor}
-          {relationSuggestions(true)}
-        </div>
+        descriptionEditor
       )}
 
       {filingBlock && <p role="alert" className="px-4 py-2 text-caption text-warning">{filingBlock}</p>}
@@ -1857,6 +1850,7 @@ export function CreateIssuePanel({
             onSelect={(file) => descEditorRef.current?.uploadFile(file)}
           />
           <VoiceMicButton voice={voice} />
+          {!tab && relationSuggestions("hint")}
         </div>
         <div className="flex items-center gap-2 ml-auto">
           {(!tab || keepOpen) && (
