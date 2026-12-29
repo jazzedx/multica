@@ -102,6 +102,31 @@ type WelinkNotifyGroup struct {
 	MemberIDs []string `json:"member_ids"`
 }
 
+// WelinkNotifyTemplate is an event's effective notification template: the
+// catalog default unless the workspace saved its own title/body or disabled
+// the event.
+type WelinkNotifyTemplate struct {
+	Event     string   `json:"event"`
+	Enabled   bool     `json:"enabled"`
+	Title     string   `json:"title"`
+	Body      []string `json:"body"`
+	Variables []string `json:"variables"`
+}
+
+// SaveWelinkNotifyTemplatesRequest is PUT /api/welink/notify/templates.
+type SaveWelinkNotifyTemplatesRequest struct {
+	WorkspaceID string                    `json:"workspace_id"`
+	Templates   []WelinkNotifyTemplateInp `json:"templates"`
+}
+
+// WelinkNotifyTemplateInp is one template in a save request.
+type WelinkNotifyTemplateInp struct {
+	Event   string   `json:"event"`
+	Enabled *bool    `json:"enabled,omitempty"`
+	Title   string   `json:"title"`
+	Body    []string `json:"body"`
+}
+
 // WelinkNotifyMember is a member of the selected workspace with the WeLink
 // binding state the recipient chip shows.
 type WelinkNotifyMember struct {
@@ -148,6 +173,7 @@ type WelinkNotifyConfigResponse struct {
 	Policies              []WelinkNotifyPolicy       `json:"policies"`
 	Groups                []WelinkNotifyGroup        `json:"groups"`
 	Events                []welink.EventDefinition   `json:"events"`
+	Templates             []WelinkNotifyTemplate     `json:"templates"`
 	Members               []WelinkNotifyMember       `json:"members"`
 	Deliveries            []WelinkNotifyDelivery     `json:"deliveries"`
 }
@@ -656,6 +682,7 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 		Policies:              []WelinkNotifyPolicy{},
 		Groups:                []WelinkNotifyGroup{},
 		Events:                welink.EventCatalog(),
+		Templates:             []WelinkNotifyTemplate{},
 		Members:               []WelinkNotifyMember{},
 		Deliveries:            []WelinkNotifyDelivery{},
 	}
@@ -711,6 +738,17 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	resp.Groups = groups
+
+	templates, err := h.welinkNotifyTemplates(ctx, workspaceID)
+	if err != nil {
+		if writeQueryCancellation(w, r, err) {
+			return
+		}
+		slog.Warn("welink notify templates unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load weLink notification templates")
+		return
+	}
+	resp.Templates = templates
 
 	members, err := h.welinkNotifyMembers(ctx, workspaceID)
 	if err != nil {
@@ -1613,6 +1651,128 @@ func (h *Handler) welinkWriteGroupResponse(w http.ResponseWriter, r *http.Reques
 	writeError(w, http.StatusInternalServerError, "failed to load weLink notification group")
 }
 
+// welinkNotifyTemplates returns each catalog event's effective template: the
+// catalog default with the workspace's saved overrides applied.
+func (h *Handler) welinkNotifyTemplates(ctx context.Context, workspaceID string) ([]WelinkNotifyTemplate, error) {
+	catalog := welink.EventCatalog()
+	overrides := map[string]WelinkNotifyTemplate{}
+	rows, err := h.DB.Query(ctx, `
+		SELECT event, enabled, title, body
+		FROM welink_notify_template
+		WHERE workspace_id = $1`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item WelinkNotifyTemplate
+		var rawBody []byte
+		if err := rows.Scan(&item.Event, &item.Enabled, &item.Title, &rawBody); err != nil {
+			return nil, err
+		}
+		body := []string{}
+		if len(rawBody) > 0 {
+			if err := json.Unmarshal(rawBody, &body); err != nil {
+				body = []string{}
+			}
+		}
+		item.Body = body
+		overrides[item.Event] = item
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]WelinkNotifyTemplate, 0, len(catalog))
+	for _, def := range catalog {
+		item := WelinkNotifyTemplate{
+			Event:     def.Event,
+			Enabled:   true,
+			Title:     def.Template.Title,
+			Body:      append([]string{}, def.Template.Body...),
+			Variables: append([]string{}, def.Template.Variables...),
+		}
+		if override, ok := overrides[def.Event]; ok {
+			item.Enabled = override.Enabled
+			if strings.TrimSpace(override.Title) != "" {
+				item.Title = override.Title
+			}
+			if len(override.Body) > 0 {
+				item.Body = override.Body
+			}
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// SaveWelinkNotifyTemplates saves per-workspace notification templates. Only
+// a platform administrator may write; events come from the code catalog.
+func (h *Handler) SaveWelinkNotifyTemplates(w http.ResponseWriter, r *http.Request) {
+	var req SaveWelinkNotifyTemplatesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if _, ok := parseUUIDOrBadRequest(w, req.WorkspaceID, "workspace_id"); !ok {
+		return
+	}
+	if !h.welinkNotifyCanWrite(w, r, req.WorkspaceID) {
+		return
+	}
+	if !h.welinkNotifyWorkspaceExists(w, r, req.WorkspaceID) {
+		return
+	}
+	ctx := r.Context()
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save weLink notification templates")
+		return
+	}
+	defer tx.Rollback(ctx)
+	for _, input := range req.Templates {
+		if _, ok := welink.LookupEvent(input.Event); !ok {
+			writeError(w, http.StatusBadRequest, "unknown event: "+input.Event)
+			return
+		}
+		enabled := true
+		if input.Enabled != nil {
+			enabled = *input.Enabled
+		}
+		body := input.Body
+		if body == nil {
+			body = []string{}
+		}
+		raw, err := json.Marshal(body)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save weLink notification templates")
+			return
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO welink_notify_template (workspace_id, event, enabled, title, body, updated_at)
+			VALUES ($1, $2, $3, $4, $5::jsonb, now())
+			ON CONFLICT (workspace_id, event) DO UPDATE SET
+				enabled = EXCLUDED.enabled,
+				title = EXCLUDED.title,
+				body = EXCLUDED.body,
+				updated_at = now()`,
+			req.WorkspaceID, input.Event, enabled, strings.TrimSpace(input.Title), string(raw)); err != nil {
+			slog.Warn("welink notify template save failed", append(logger.RequestAttrs(r), "error", err)...)
+			writeError(w, http.StatusInternalServerError, "failed to save weLink notification templates")
+			return
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save weLink notification templates")
+		return
+	}
+	templates, err := h.welinkNotifyTemplates(ctx, req.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load weLink notification templates")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"templates": templates})
+}
+
 // deleteWelinkNotifyWorkspaceData removes the workspace-owned WeLink rows
 // during workspace teardown: the policies, recipient groups and, from A-2, the
 // push queue and delivery log (workspaceDeletionManifest). global_admin,
@@ -1626,6 +1786,9 @@ func deleteWelinkNotifyWorkspaceData(ctx context.Context, tx pgx.Tx, workspaceID
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM welink_notify_group WHERE workspace_id = $1`, workspaceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM welink_notify_template WHERE workspace_id = $1`, workspaceID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM welink_notify_policy WHERE workspace_id = $1`, workspaceID)

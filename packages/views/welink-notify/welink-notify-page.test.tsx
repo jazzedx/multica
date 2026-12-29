@@ -45,6 +45,17 @@ const now = new Date();
 const pad = (n: number) => String(n).padStart(2, "0");
 const todayISO = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T09:52:00`;
 
+const opsTemplate = {
+  title: "【Multica通知】您有一条{事件名}",
+  body: ["{工作区} · {场景} · {对象}", "{告警项}", "{明细}", "详细请访问: {站点}"],
+  variables: ["工作区", "事件名", "场景", "对象", "告警项", "明细", "站点"],
+};
+const blockedTemplate = {
+  title: "【Multica通知】您有一条{事件名}",
+  body: ["{工作区} · 任务 {任务号} · {标题}", "详细请访问: {站点}"],
+  variables: ["工作区", "事件名", "任务号", "标题", "站点"],
+};
+
 const writeConfig = {
   access: "write",
   is_global_admin: true,
@@ -58,43 +69,35 @@ const writeConfig = {
     {
       id: "p-1",
       event: "ops_alert",
-      min_level: "warning",
-      frequency: "dedupe_2h",
+      condition: { level: { op: ">=", val: "warning" } },
+      frequency: { dedupe_window: "2h" },
+      recipient_group_ids: ["g-1"],
       enabled: true,
-      condition: { field: "level", operator: "gte", value: "warning" },
-      recipient_ids: [],
-      group_ids: ["g-1"],
+      sort_order: 0,
+      min_level: "warning",
+      recipient_ids: ["u-1"],
     },
     {
       id: "p-2",
       event: "blocked_task",
-      min_level: null,
-      frequency: "once",
+      condition: {},
+      frequency: { dedupe_window: "once" },
+      recipient_group_ids: ["g-2", "g-3"],
       enabled: true,
-      condition: null,
-      recipient_ids: [],
-      group_ids: ["g-2", "g-3"],
+      sort_order: 1,
+      min_level: null,
+      recipient_ids: ["u-2", "u-3"],
     },
   ],
   members,
   groups,
-  event_rules: [
-    {
-      event: "ops_alert",
-      enabled: true,
-      conditions: [
-        { field: "level", label: "级别", type: "enum", values: ["info", "warning", "critical"], operators: ["gte", "eq"] },
-      ],
-      title_template: "【Multica通知】您有一条{事件名}",
-      body_template: "{工作区}·{场景}·{对象}{告警项}\n{明细}\n详细请访问：{站点}",
-    },
-    {
-      event: "blocked_task",
-      enabled: true,
-      conditions: [],
-      title_template: "【Multica通知】您有一条{事件名}",
-      body_template: "{工作区}·任务 {任务号}·{标题}\n详细请访问：{站点}",
-    },
+  events: [
+    { event: "ops_alert", label: "Operations alerts", source: "采样告警 · 每 60s 评估", scene: "运维看板", template: opsTemplate },
+    { event: "blocked_task", label: "Blocked tasks", source: "状态转换 · 进入阻塞时", scene: "阻塞任务", template: blockedTemplate },
+  ],
+  templates: [
+    { event: "ops_alert", enabled: true, ...opsTemplate },
+    { event: "blocked_task", enabled: true, ...blockedTemplate },
   ],
   deliveries: [
     {
@@ -105,11 +108,15 @@ const writeConfig = {
       recipient_name: "Li Si",
       status: "sent",
       code: "0",
-      message: "cad-parasolid-actor-06 磁盘 99%",
+      message: null,
+      last_error: null,
+      title: "【Multica通知】您有一条运维告警",
+      content: "cad-parasolid-actor-06 磁盘 99%",
       attempts: 1,
       next_attempt_at: null,
       delivered_at: todayISO,
       created_at: todayISO,
+      updated_at: todayISO,
     },
     {
       id: "d-2",
@@ -117,13 +124,17 @@ const writeConfig = {
       event: "blocked_task",
       recipient_id: "u-1",
       recipient_name: "Zhang San",
-      status: "retrying",
+      status: "pending",
       code: "",
-      message: "VTX-414 进入阻塞",
+      message: null,
+      last_error: null,
+      title: "【Multica通知】您有一条阻塞任务",
+      content: "VTX-414 进入阻塞",
       attempts: 0,
       next_attempt_at: null,
       delivered_at: null,
       created_at: todayISO,
+      updated_at: todayISO,
     },
     {
       id: "d-3",
@@ -133,11 +144,15 @@ const writeConfig = {
       recipient_name: "Wang Wu",
       status: "failed",
       code: "60007",
-      message: "d4-cad-ai-agent-08 CPU",
+      message: "not followed",
+      last_error: "not followed",
+      title: "【Multica通知】您有一条运维告警",
+      content: "d4-cad-ai-agent-08 CPU",
       attempts: 2,
       next_attempt_at: null,
       delivered_at: null,
       created_at: todayISO,
+      updated_at: todayISO,
     },
     {
       id: "d-4",
@@ -147,11 +162,15 @@ const writeConfig = {
       recipient_name: "Zhang San",
       status: "expired",
       code: "",
-      message: "d4-ai-multiagent-01 内存 92%",
+      message: null,
+      last_error: null,
+      title: "【Multica通知】您有一条运维告警",
+      content: "d4-ai-multiagent-01 内存 92%",
       attempts: 1,
       next_attempt_at: null,
       delivered_at: null,
       created_at: todayISO,
+      updated_at: todayISO,
     },
   ],
 };
@@ -175,7 +194,7 @@ function withQueries(children: React.ReactNode) {
 
 function answer(config: unknown | Error) {
   request.mockImplementation(async (_path: string, init?: { method?: string }) => {
-    if (init?.method === "PUT") return { policies: [], groups: [], event_rules: [] };
+    if (init?.method === "PUT") return { policies: [], groups: [], templates: [] };
     if (config instanceof Error) throw config;
     return config;
   });
@@ -188,32 +207,34 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("renders the five tabs and the read-only policy table without dropdowns or switches", async () => {
+it("renders the five tabs and the display-state policy table without dropdowns or switches", async () => {
   answer(writeConfig);
   renderWithI18n(withQueries(<WelinkNotifyPage />));
   await waitFor(() => expect(screen.getByTestId("welink-notify-page")).toBeTruthy());
   for (const tab of ["connect", "policies", "events", "groups", "log"]) {
     expect(screen.getByTestId(`welink-tab-${tab}`)).toBeTruthy();
   }
+  expect(screen.getByTestId("welink-tab-events").textContent).toContain("Notification templates");
   expect(screen.getByTestId("welink-notify-connected-badge").textContent).toBe("Connected");
-  expect(screen.getByTestId("welink-policy-table")).toBeTruthy();
+  expect(screen.getByTestId("welink-notify-page")).toBeTruthy();
   // Display state: plain text and read-only chips only.
   expect(screen.getByTestId("welink-policy-row-p-1").textContent).toContain("Operations alerts");
+  expect(screen.getByTestId("welink-policy-row-p-1").textContent).toContain("B detected");
   expect(screen.getByTestId("welink-policy-row-p-1").textContent).toContain("Dedupe same key 2h");
-  expect(screen.getByTestId("welink-policy-groups-p-2").textContent).toContain("Vertex小队");
-  expect(screen.getByTestId("welink-policy-groups-p-2").textContent).toContain("PM组");
+  expect(screen.getByTestId("welink-policy-row-p-2").textContent).toContain("Vertex小队");
+  expect(screen.getByTestId("welink-policy-row-p-2").textContent).toContain("PM组");
   expect(screen.queryByTestId("welink-policy-edit-event")).toBeNull();
   expect(screen.queryByTestId("welink-policy-edit-enabled")).toBeNull();
   expect(document.querySelector("[data-slot=switch]")).toBeNull();
 });
 
-it("edits a policy inline, picks groups and saves the whole policy list", async () => {
+it("edits a policy inline, picks groups and saves the whole policy list in the new contract", async () => {
   answer(writeConfig);
   renderWithI18n(withQueries(<WelinkNotifyPage />));
   await waitFor(() => expect(screen.getByTestId("welink-policy-edit-p-1")).toBeTruthy());
 
   await userEvent.click(screen.getByTestId("welink-policy-edit-p-1"));
-  expect(screen.getByTestId("welink-policy-edit-condition").textContent).toContain("Level ≥ Warning");
+  expect(screen.getByTestId("welink-policy-edit-condition").textContent).toContain("B detected");
 
   await userEvent.click(screen.getByTestId("welink-policy-edit-groups"));
   await userEvent.click(await screen.findByTestId("welink-policy-group-option-g-2"));
@@ -231,22 +252,22 @@ it("edits a policy inline, picks groups and saves the whole policy list", async 
   expect(body.workspace_id).toBe("ws-1");
   expect(body.policies).toEqual([
     {
+      id: "p-1",
       event: "ops_alert",
-      min_level: "warning",
-      frequency: "dedupe_2h",
+      condition: { level: { op: ">=", val: "warning" } },
+      frequency: { dedupe_window: "2h" },
+      recipient_group_ids: ["g-1", "g-2"],
       enabled: false,
-      condition: { field: "level", operator: "gte", value: "warning" },
-      recipient_ids: [],
-      group_ids: ["g-1", "g-2"],
+      sort_order: 0,
     },
     {
+      id: "p-2",
       event: "blocked_task",
-      min_level: null,
-      frequency: "once",
+      condition: {},
+      frequency: { dedupe_window: "once" },
+      recipient_group_ids: ["g-2", "g-3"],
       enabled: true,
-      condition: null,
-      recipient_ids: [],
-      group_ids: ["g-2", "g-3"],
+      sort_order: 1,
     },
   ]);
 });
@@ -277,19 +298,19 @@ it("shows the no-access state when the server refuses", async () => {
   await waitFor(() => expect(screen.getByTestId("welink-notify-forbidden")).toBeTruthy());
 });
 
-it("renders the events accordion with condition schema and templates, and saves a rule", async () => {
+it("renders the notification template tab without trigger conditions and saves a template", async () => {
   answer(writeConfig);
   renderWithI18n(withQueries(<WelinkNotifyPage />));
   await waitFor(() => expect(screen.getByTestId("welink-tab-events")).toBeTruthy());
   await userEvent.click(screen.getByTestId("welink-tab-events"));
 
+  expect(screen.getByTestId("welink-templates-tab")).toBeTruthy();
   expect(screen.getByTestId("welink-event-card-ops_alert")).toBeTruthy();
   expect(screen.getByTestId("welink-event-card-blocked_task")).toBeTruthy();
-  expect(screen.getByTestId("welink-condition-row-ops_alert-0").textContent).toContain("Level");
-  expect(screen.getByTestId("welink-condition-row-ops_alert-0").textContent).toContain("{Info, Warning, Critical}");
-  expect(screen.getByTestId("welink-event-conditions-empty-blocked_task")).toBeTruthy();
-  expect(screen.queryByTestId("welink-event-add")).toBeNull();
-  expect(screen.queryByTestId("welink-event-delete")).toBeNull();
+  // Trigger-condition UI is gone.
+  expect(screen.queryByTestId("welink-condition-row-ops_alert-0")).toBeNull();
+  expect(screen.queryByTestId("welink-condition-add-ops_alert")).toBeNull();
+  expect(screen.queryByTestId("welink-templates-tab")).toBeTruthy();
 
   const title = screen.getByTestId("welink-template-title-ops_alert");
   await userEvent.clear(title);
@@ -298,15 +319,16 @@ it("renders the events accordion with condition schema and templates, and saves 
 
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith(
-      "/api/welink/notify/event-rules",
+      "/api/welink/notify/templates",
       expect.objectContaining({ method: "PUT" }),
     ),
   );
-  const call = request.mock.calls.find((entry) => entry[0] === "/api/welink/notify/event-rules")!;
+  const call = request.mock.calls.find((entry) => entry[0] === "/api/welink/notify/templates")!;
   const body = JSON.parse(call[1].body as string);
   expect(body.workspace_id).toBe("ws-1");
-  expect(body.rules[0].event).toBe("ops_alert");
-  expect(body.rules[0].title_template).toBe("Alert rule");
+  expect(body.templates[0].event).toBe("ops_alert");
+  expect(body.templates[0].title).toBe("Alert rule");
+  expect(body.templates[0].body).toEqual(opsTemplate.body);
 });
 
 it("creates a recipient group from the dialog and saves it", async () => {
@@ -333,7 +355,7 @@ it("creates a recipient group from the dialog and saves it", async () => {
   expect(body.groups.find((group: { name: string }) => group.name === "平台运维").member_ids).toEqual(["u-2"]);
 });
 
-it("renders KPI cards and the minimal delivery status set with group chips", async () => {
+it("renders KPI cards, delivery content and the minimal status set with group chips", async () => {
   answer(writeConfig);
   renderWithI18n(withQueries(<WelinkNotifyPage />));
   await waitFor(() => expect(screen.getByTestId("welink-tab-log")).toBeTruthy());
@@ -347,8 +369,12 @@ it("renders KPI cards and the minimal delivery status set with group chips", asy
   expect(screen.getByTestId("welink-log-status-d-2").textContent).toBe("Queued");
   expect(screen.getByTestId("welink-log-status-d-3").textContent).toBe("Failed");
   expect(screen.getByTestId("welink-log-status-d-4").textContent).toBe("Expired");
-  expect(screen.getByTestId("welink-log-groups-d-1").textContent).toContain("Vertex小队");
+  // Content comes from the queue payload, not the delivery error message.
+  expect(screen.getByTestId("welink-log-row-d-1").textContent).toContain("cad-parasolid-actor-06 磁盘 99%");
   expect(screen.getByTestId("welink-log-row-d-3").textContent).toContain("Code 60007");
+  // Groups only — never the individual recipient name.
+  expect(screen.getByTestId("welink-log-groups-d-1").textContent).toContain("Vertex小队");
+  expect(screen.getByTestId("welink-log-groups-d-1").textContent).not.toContain("Li Si");
 });
 
 it("lets a platform admin save app credentials and run the connection test", async () => {

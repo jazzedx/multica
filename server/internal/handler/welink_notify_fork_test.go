@@ -412,7 +412,7 @@ func TestWelinkNotifyPolicies_MultipleGroupsAndFrequency(t *testing.T) {
 }
 
 // VTX-521: the event catalog is code-maintained; the config response carries
-// the catalog declarations (condition schema and template) for the page.
+// the catalog label/source/template declarations for the page.
 func TestWelinkNotifyConfig_EventsCatalog(t *testing.T) {
 	f := newWelinkNotifyFixture(t, "catalog")
 	cfg := f.config(t, f.root, f.otherID)
@@ -428,16 +428,70 @@ func TestWelinkNotifyConfig_EventsCatalog(t *testing.T) {
 		byEvent[def.Event] = def
 	}
 	ops, ok := byEvent[welinkEventOpsAlert]
-	if !ok || len(ops.ConditionSchema) == 0 || ops.Template.Title == "" {
-		t.Errorf("ops_alert catalog = %+v, want condition schema and template", ops)
+	if !ok || ops.Label == "" || ops.Template.Title == "" {
+		t.Errorf("ops_alert catalog = %+v, want label and template", ops)
 	}
 	blocked, ok := byEvent[welinkEventBlockedTask]
-	if !ok || len(blocked.ConditionSchema) != 0 || blocked.Template.Title == "" {
-		t.Errorf("blocked_task catalog = %+v, want no condition schema", blocked)
+	if !ok || blocked.Label == "" || blocked.Template.Title == "" {
+		t.Errorf("blocked_task catalog = %+v, want label and template", blocked)
 	}
 	// An unknown event is refused.
 	bad := f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{{Event: "unknown"}})
 	if bad.Code != http.StatusBadRequest {
 		t.Errorf("unknown event status = %d, want 400", bad.Code)
+	}
+}
+
+func (f welinkNotifyFixture) saveTemplates(t *testing.T, userID string, templates []WelinkNotifyTemplateInp) *httptest.ResponseRecorder {
+	t.Helper()
+	req := newRequestAs(userID, http.MethodPut, "/api/welink/notify/templates", SaveWelinkNotifyTemplatesRequest{
+		WorkspaceID: f.otherID,
+		Templates:   templates,
+	})
+	req.Header.Set("X-Workspace-ID", f.otherID)
+	w := httptest.NewRecorder()
+	testHandler.SaveWelinkNotifyTemplates(w, req)
+	return w
+}
+
+// VTX-524: notification templates are per-workspace overrides of the catalog
+// defaults (title/body + event enable switch).
+func TestWelinkNotifyTemplates_SaveAndReadBack(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "templates")
+	cfg := f.config(t, f.root, f.otherID)
+	var resp WelinkNotifyConfigResponse
+	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Templates) != 2 {
+		t.Fatalf("templates = %d, want defaults for both events", len(resp.Templates))
+	}
+	if resp.Templates[0].Title == "" || len(resp.Templates[0].Body) == 0 {
+		t.Errorf("default template = %+v, want title and body", resp.Templates[0])
+	}
+	disabled := false
+	w := f.saveTemplates(t, f.root, []WelinkNotifyTemplateInp{
+		{Event: welinkEventOpsAlert, Enabled: &disabled, Title: "自定义标题", Body: []string{"{工作区} · {场景}", "自定义正文"}},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("save templates status = %d: %s", w.Code, w.Body.String())
+	}
+	cfg = f.config(t, f.root, f.otherID)
+	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	var ops WelinkNotifyTemplate
+	for _, item := range resp.Templates {
+		if item.Event == welinkEventOpsAlert {
+			ops = item
+		}
+	}
+	if ops.Enabled || ops.Title != "自定义标题" || len(ops.Body) != 2 || ops.Body[1] != "自定义正文" {
+		t.Errorf("saved template = %+v", ops)
+	}
+	// Unknown events are refused.
+	bad := f.saveTemplates(t, f.root, []WelinkNotifyTemplateInp{{Event: "unknown"}})
+	if bad.Code != http.StatusBadRequest {
+		t.Errorf("unknown event template status = %d, want 400", bad.Code)
 	}
 }

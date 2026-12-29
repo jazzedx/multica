@@ -13,9 +13,9 @@
     "connect": "WeLink connection",
     "connect_hint": "Platform admins only",
     "policies": "Notification policies",
-    "events": "Events & rules",
     "groups": "Recipient groups",
-    "log": "Delivery log"
+    "log": "Delivery log",
+    "templates": "Notification templates"
   },
   "events": {
     "ops_alert": {
@@ -29,13 +29,6 @@
     "critical": "Critical",
     "warning": "Warning",
     "info": "Info"
-  },
-  "frequencies": {
-    "once": "Once per occurrence",
-    "dedupe_15m": "Dedupe same key 15m",
-    "dedupe_30m": "Dedupe same key 30m",
-    "dedupe_2h": "Dedupe same key 2h",
-    "dedupe_24h": "Dedupe same key 24h"
   },
   "policies": {
     "new": "New policy",
@@ -63,21 +56,6 @@
   },
   "events_tab": {
     "enabled": "Enabled",
-    "enabled_hint": "Event-level switch; events and bindings are maintained in code",
-    "conditions_title": "Trigger conditions (condition schema · inline edit)",
-    "conditions_empty": "Trigger: none (notify on entering blocked). The schema is empty, so no condition rows are shown.",
-    "columns": {
-      "field": "Field",
-      "type": "Type",
-      "values_operators": "Values",
-      "operators": "Operators",
-      "actions": "Actions"
-    },
-    "type_enum": "Enum",
-    "level_field": "Level",
-    "delete": "Delete",
-    "add_condition": "Add condition",
-    "template_title": "Notification template · notification center card",
     "title_label": "Title",
     "body_label": "Body (one paragraph per line)",
     "variables_label": "Variables:",
@@ -102,10 +80,10 @@
     "members_label": "Members",
     "selected_count": "{{count}} selected",
     "members_required": "Select at least one member",
-    "member_exclusive_hint": "A member can belong to several groups; the hint lists the other groups they are in.",
+    "member_exclusive_hint": "A member belongs to one recipient group; saving moves them out of their previous group.",
     "saved": "Recipient groups saved",
     "save_failed": "Could not save the recipient groups",
-    "member_also_in": "Also in {{groups}}"
+    "member_also_in": "Currently in {{groups}}"
   },
   "log": {
     "kpi": {
@@ -199,5 +177,17 @@
     "connect_card": "Connect",
     "tab_scan": "Scan to bind",
     "tab_employee": "Bind with employee number"
+  },
+  "triggers": {
+    "a": "A detected",
+    "b": "B detected",
+    "c": "C detected"
+  },
+  "frequency": {
+    "once": "Once per occurrence",
+    "15m": "Dedupe same key 15m",
+    "30m": "Dedupe same key 30m",
+    "2h": "Dedupe same key 2h",
+    "24h": "Dedupe same key 24h"
   }
 }

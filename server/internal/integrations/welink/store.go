@@ -61,6 +61,14 @@ func Enqueue(ctx context.Context, db DBTX, cfg Config, ws Workspace, in EventInp
 	if !ok {
 		return 0, fmt.Errorf("weLink queue: unknown event %q", in.Event)
 	}
+	// A workspace can override the catalog template and switch the event off.
+	if overridden, enabled, err := loadWorkspaceTemplate(ctx, db, ws.ID, def); err != nil {
+		return 0, err
+	} else if !enabled {
+		return 0, nil
+	} else {
+		def = overridden
+	}
 	if ws.ID == "" {
 		return 0, errors.New("weLink queue: workspace id is required")
 	}
@@ -105,7 +113,7 @@ func Enqueue(ctx context.Context, db DBTX, cfg Config, ws Workspace, in EventInp
 		// Legacy rows written before VTX-521 carry min_level instead of a
 		// condition: translate it against the event's schema.
 		if len(cond) == 0 && minLevel != nil && strings.TrimSpace(*minLevel) != "" {
-			if _, hasLevel := conditionField(def, "level"); hasLevel {
+			if def.Event == EventOpsAlert {
 				cond = Condition{"level": {Op: ConditionOpGte, Val: strings.TrimSpace(*minLevel)}}
 			}
 		}
@@ -267,6 +275,42 @@ func expandPolicyRecipients(ctx context.Context, db DBTX, workspaceID string, gr
 // enqueues an ops_alert per alert that matches the workspace policy. Each
 // alert dedupes by the policy's frequency, so the 60-second sampler does not
 // re-notify about the same condition every minute.
+// loadWorkspaceTemplate applies a workspace's saved template override (and its
+// event-level enable switch) to the catalog definition.
+func loadWorkspaceTemplate(ctx context.Context, db DBTX, workspaceID string, def EventDefinition) (EventDefinition, bool, error) {
+	if workspaceID == "" {
+		return def, true, nil
+	}
+	var enabled bool
+	var title string
+	var rawBody []byte
+	err := db.QueryRow(ctx, `
+		SELECT enabled, title, body FROM welink_notify_template
+		WHERE workspace_id = $1 AND event = $2`, workspaceID, def.Event).Scan(&enabled, &title, &rawBody)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return def, true, nil
+	}
+	if err != nil {
+		return def, true, err
+	}
+	if !enabled {
+		return def, false, nil
+	}
+	if strings.TrimSpace(title) != "" {
+		def.Template.Title = title
+	}
+	if len(rawBody) > 0 {
+		var body []string
+		if err := json.Unmarshal(rawBody, &body); err != nil {
+			return def, true, fmt.Errorf("weLink template: %w", err)
+		}
+		if len(body) > 0 {
+			def.Template.Body = body
+		}
+	}
+	return def, true, nil
+}
+
 func EnqueueOpsSample(ctx context.Context, db DBTX, cfg Config, ws Workspace, serverID, serverName string, sample serverconn.Sample, urlPath string, now time.Time) (int, error) {
 	if now.IsZero() {
 		now = time.Now()

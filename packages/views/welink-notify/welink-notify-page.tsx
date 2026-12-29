@@ -14,16 +14,16 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import {
-  saveWelinkNotifyEventRules,
   saveWelinkNotifyGroups,
   saveWelinkNotifyPolicies,
+  saveWelinkNotifyTemplates,
   welinkNotifyConfigOptions,
-  type WelinkEventRule,
   type WelinkNotifyPolicy,
+  type WelinkNotifyTemplate,
   type WelinkRecipientGroup,
 } from "@multica/core/welink-notify";
 import { useWelinkNotifyT } from "./i18n";
-import { defaultEventRule, toPolicyInput } from "./lib";
+import { defaultTemplateFor, toPolicyInput } from "./lib";
 import { WelinkConnectTab } from "./components/connect-tab";
 import { WelinkEventsTab } from "./components/events-tab";
 import { WelinkGroupsTab } from "./components/groups-tab";
@@ -32,10 +32,10 @@ import { WelinkPolicyTab } from "./components/policy-tab";
 
 type TabKey = "connect" | "policies" | "events" | "groups" | "log";
 
-const TABS: { key: TabKey; labelKey: "connect" | "policies" | "events" | "groups" | "log"; platformOnly?: boolean }[] = [
+const TABS: { key: TabKey; labelKey: "connect" | "policies" | "templates" | "groups" | "log"; platformOnly?: boolean }[] = [
   { key: "connect", labelKey: "connect", platformOnly: true },
   { key: "policies", labelKey: "policies" },
-  { key: "events", labelKey: "events" },
+  { key: "events", labelKey: "templates" },
   { key: "groups", labelKey: "groups" },
   { key: "log", labelKey: "log" },
 ];
@@ -63,7 +63,7 @@ export function WelinkNotifyPage() {
     mutationFn: (policies: WelinkNotifyPolicy[]) =>
       saveWelinkNotifyPolicies({
         workspaceId,
-        policies: policies.map(toPolicyInput),
+        policies: policies.map((policy, index) => toPolicyInput(policy, index)),
       }),
     onSuccess: () => {
       toast.success(t(($) => $.saved));
@@ -89,9 +89,19 @@ export function WelinkNotifyPage() {
     onError: () => toast.error(t(($) => $.groups.save_failed)),
   });
 
-  const saveEventRule = useMutation({
-    mutationFn: (rule: WelinkEventRule) =>
-      saveWelinkNotifyEventRules({ workspaceId, rules: [rule] }),
+  const saveTemplate = useMutation({
+    mutationFn: (template: WelinkNotifyTemplate) =>
+      saveWelinkNotifyTemplates({
+        workspaceId,
+        templates: [
+          {
+            event: template.event,
+            enabled: template.enabled,
+            title: template.title,
+            body: template.body,
+          },
+        ],
+      }),
     onSuccess: () => {
       toast.success(t(($) => $.events_tab.saved));
       void invalidate();
@@ -99,10 +109,10 @@ export function WelinkNotifyPage() {
     onError: () => toast.error(t(($) => $.events_tab.save_failed)),
   });
 
-  const eventRules = useMemo(() => {
-    const stored = data?.event_rules ?? [];
+  const templates = useMemo(() => {
+    const stored = data?.templates ?? [];
     return (["ops_alert", "blocked_task"] as const).map(
-      (event) => stored.find((rule) => rule.event === event) ?? defaultEventRule(event),
+      (event) => stored.find((item) => item.event === event) ?? defaultTemplateFor(event),
     );
   }, [data]);
 
@@ -220,8 +230,7 @@ export function WelinkNotifyPage() {
           <WelinkPolicyTab
             policies={data.policies ?? []}
             groups={data.groups ?? []}
-            members={data.members ?? []}
-            eventRules={eventRules}
+            events={data.events ?? []}
             deliveries={data.deliveries ?? []}
             canWrite={canWrite}
             saving={savePolicies.isPending}
@@ -231,10 +240,11 @@ export function WelinkNotifyPage() {
       ) : null}
       {activeTab === "events" ? (
         <WelinkEventsTab
-          eventRules={eventRules}
+          events={data.events ?? []}
+          templates={templates}
           canWrite={canWrite}
-          saving={saveEventRule.isPending}
-          onSaveRule={(rule) => saveEventRule.mutate(rule)}
+          saving={saveTemplate.isPending}
+          onSaveTemplate={(template) => saveTemplate.mutate(template)}
         />
       ) : null}
       {activeTab === "groups" ? (
@@ -247,11 +257,7 @@ export function WelinkNotifyPage() {
         />
       ) : null}
       {activeTab === "log" ? (
-        <WelinkLogTab
-          deliveries={data.deliveries ?? []}
-          groups={data.groups ?? []}
-          members={data.members ?? []}
-        />
+        <WelinkLogTab deliveries={data.deliveries ?? []} groups={data.groups ?? []} />
       ) : null}
     </div>
   );

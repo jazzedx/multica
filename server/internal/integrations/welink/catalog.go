@@ -18,31 +18,7 @@ package welink
 const (
 	ConditionOpGte = ">="
 	ConditionOpEq  = "="
-
-	conditionTypeEnum = "enum"
 )
-
-// ConditionValue is one allowed value of an enum condition field. The slice
-// order is the field's rank, low to high.
-type ConditionValue struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
-}
-
-// ConditionOperator is one operator a condition field accepts.
-type ConditionOperator struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
-}
-
-// ConditionField is one field of an event's condition schema.
-type ConditionField struct {
-	Field     string              `json:"field"`
-	Label     string              `json:"label"`
-	Type      string              `json:"type"`
-	Values    []ConditionValue    `json:"values"`
-	Operators []ConditionOperator `json:"operators"`
-}
 
 // EventTemplate is the notification-center card copy for an event. Title and
 // each Body line may carry {变量} placeholders filled from the event Fields.
@@ -52,15 +28,15 @@ type EventTemplate struct {
 	Variables []string `json:"variables"`
 }
 
-// EventDefinition is one catalog event: its label, condition schema and
-// notification template.
+// EventDefinition is one catalog event: its label and notification template.
+// Trigger conditions are a fixed customization per event (ops alerts filter by
+// level; blocked tasks have no condition), not an editable schema.
 type EventDefinition struct {
-	Event           string           `json:"event"`
-	Label           string           `json:"label"`
-	Source          string           `json:"source"`
-	Scene           string           `json:"scene"`
-	ConditionSchema []ConditionField `json:"condition_schema"`
-	Template        EventTemplate    `json:"template"`
+	Event    string        `json:"event"`
+	Label    string        `json:"label"`
+	Source   string        `json:"source"`
+	Scene    string        `json:"scene"`
+	Template EventTemplate `json:"template"`
 }
 
 var eventCatalog = []EventDefinition{
@@ -69,22 +45,6 @@ var eventCatalog = []EventDefinition{
 		Label:  "运维告警",
 		Source: "采样告警 · 每 60s 评估",
 		Scene:  OpsBoardScene,
-		ConditionSchema: []ConditionField{
-			{
-				Field: "level",
-				Label: "级别",
-				Type:  conditionTypeEnum,
-				Values: []ConditionValue{
-					{Value: LevelInfo, Label: "信息"},
-					{Value: LevelWarning, Label: "警告"},
-					{Value: LevelCritical, Label: "严重"},
-				},
-				Operators: []ConditionOperator{
-					{Value: ConditionOpGte, Label: "≥"},
-					{Value: ConditionOpEq, Label: "="},
-				},
-			},
-		},
 		Template: EventTemplate{
 			Title: "【Multica通知】您有一条{事件名}",
 			Body: []string{
@@ -97,11 +57,10 @@ var eventCatalog = []EventDefinition{
 		},
 	},
 	{
-		Event:           EventBlockedTask,
-		Label:           "阻塞任务",
-		Source:          "状态转换 · 进入阻塞时",
-		Scene:           "阻塞任务",
-		ConditionSchema: []ConditionField{},
+		Event:  EventBlockedTask,
+		Label:  "阻塞任务",
+		Source: "状态转换 · 进入阻塞时",
+		Scene:  "阻塞任务",
 		Template: EventTemplate{
 			Title: "【Multica通知】您有一条{事件名}",
 			Body: []string{
@@ -138,13 +97,4 @@ func DefaultFrequency(event string) string {
 		return "2h"
 	}
 	return "once"
-}
-
-func conditionField(def EventDefinition, name string) (ConditionField, bool) {
-	for _, field := range def.ConditionSchema {
-		if field.Field == name {
-			return field, true
-		}
-	}
-	return ConditionField{}, false
 }

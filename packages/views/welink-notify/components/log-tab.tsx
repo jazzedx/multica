@@ -14,7 +14,6 @@ import {
 import type {
   WelinkNotifyDelivery,
   WelinkNotifyEvent,
-  WelinkNotifyMember,
   WelinkRecipientGroup,
 } from "@multica/core/welink-notify";
 import { WELINK_NOTIFY_EVENTS } from "@multica/core/welink-notify";
@@ -35,6 +34,13 @@ function statusKey(status: string): LogStatus {
   if (status === "failed") return "failed";
   if (status === "expired") return "expired";
   return "queued";
+}
+
+/** The notification content (queue payload); legacy rows only carry message. */
+function primaryContent(delivery: WelinkNotifyDelivery): string {
+  const content = delivery.content?.trim();
+  if (content) return content;
+  return delivery.message?.trim() ?? "";
 }
 
 function pad(value: number): string {
@@ -66,11 +72,9 @@ function csvCell(value: string): string {
 export function WelinkLogTab({
   deliveries,
   groups,
-  members,
 }: {
   deliveries: WelinkNotifyDelivery[];
   groups: WelinkRecipientGroup[];
-  members: WelinkNotifyMember[];
 }) {
   const { t } = useWelinkNotifyT();
   const today = localDateKey(new Date());
@@ -96,16 +100,10 @@ export function WelinkLogTab({
     return (id: string) => map.get(id) ?? id;
   }, [groups]);
 
-  const memberName = useMemo(() => {
-    const map = new Map(members.map((member) => [member.user_id, member.name || member.email]));
-    return (id: string) => map.get(id) ?? id;
-  }, [members]);
-
-  const groupsFor = (delivery: WelinkNotifyDelivery): string[] => {
-    const names = (groupIdsByMember.get(delivery.recipient_id) ?? []).map(groupName);
-    if (names.length > 0) return names;
-    return [delivery.recipient_name || memberName(delivery.recipient_id) || delivery.recipient_id];
-  };
+  // Only recipient groups are shown; individual recipients are never listed
+  // in the delivery log.
+  const groupsFor = (delivery: WelinkNotifyDelivery): string[] =>
+    (groupIdsByMember.get(delivery.recipient_id) ?? []).map(groupName);
 
   const todays = useMemo(
     () => deliveries.filter((delivery) => localDateKey(new Date(delivery.created_at)) === today),
@@ -354,11 +352,12 @@ export function WelinkLogTab({
                     <td className="px-4 py-3">
                       <RecipientChips
                         names={groupsFor(delivery)}
+                        empty="—"
                         testId={`welink-log-groups-${delivery.id}`}
                       />
                     </td>
                     <td className="px-4 py-3 text-label text-foreground">
-                      <span className="line-clamp-2">{delivery.message || "—"}</span>
+                      <span className="line-clamp-2">{primaryContent(delivery) || "—"}</span>
                     </td>
                     <td className="px-4 py-3">
                       <div className="space-y-0.5">

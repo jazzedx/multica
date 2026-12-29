@@ -13,9 +13,9 @@
     "connect": "WeLink 连通",
     "connect_hint": "仅平台管理员",
     "policies": "通知策略",
-    "events": "事件与规则",
     "groups": "接收组",
-    "log": "投递日志"
+    "log": "投递日志",
+    "templates": "通知模板"
   },
   "events": {
     "ops_alert": {
@@ -29,13 +29,6 @@
     "critical": "严重",
     "warning": "警告",
     "info": "信息"
-  },
-  "frequencies": {
-    "once": "每单一次",
-    "dedupe_15m": "同键 15m 去重",
-    "dedupe_30m": "同键 30m 去重",
-    "dedupe_2h": "同键 2h 去重",
-    "dedupe_24h": "同键 24h 去重"
   },
   "policies": {
     "new": "新建策略",
@@ -63,21 +56,6 @@
   },
   "events_tab": {
     "enabled": "启用",
-    "enabled_hint": "事件级开关；事件与关联在代码层维护",
-    "conditions_title": "触发条件（condition schema · 行内增删改）",
-    "conditions_empty": "触发条件：无（进入阻塞即通知）。schema 为空，不展示条件行。",
-    "columns": {
-      "field": "字段",
-      "type": "类型",
-      "values_operators": "取值",
-      "operators": "运算符",
-      "actions": "操作"
-    },
-    "type_enum": "枚举",
-    "level_field": "级别",
-    "delete": "删除",
-    "add_condition": "添加条件",
-    "template_title": "通知模板 · 通知中心卡片",
     "title_label": "标题",
     "body_label": "正文（每行一段）",
     "variables_label": "变量：",
@@ -102,10 +80,10 @@
     "members_label": "成员",
     "selected_count": "已选 {{count}} 人",
     "members_required": "请至少选择一名成员",
-    "member_exclusive_hint": "一名成员可以同时加入多个接收组；提示显示其已在的其他组。",
+    "member_exclusive_hint": "一名成员只能属于一个接收组；勾选后保存会将其从原接收组移出。",
     "saved": "接收组已保存",
     "save_failed": "接收组保存失败",
-    "member_also_in": "已在 {{groups}}"
+    "member_also_in": "当前在 {{groups}}"
   },
   "log": {
     "kpi": {
@@ -199,5 +177,17 @@
     "connect_card": "连接",
     "tab_scan": "扫码绑定",
     "tab_employee": "工号绑定"
+  },
+  "triggers": {
+    "a": "监测到A",
+    "b": "监测到B",
+    "c": "监测到C"
+  },
+  "frequency": {
+    "once": "每单一次",
+    "15m": "同键 15m 去重",
+    "30m": "同键 30m 去重",
+    "2h": "同键 2h 去重",
+    "24h": "同键 24h 去重"
   }
 }

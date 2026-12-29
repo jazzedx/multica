@@ -6,14 +6,32 @@ import (
 	"strings"
 )
 
-// Condition is a policy's declarative filter: schema field name -> comparison.
+// Condition is a policy's declarative filter: field name -> comparison.
 // An empty condition matches every occurrence of the event.
+//
+// Only the ops alert event filters, and only by its alert level, which the
+// notification trigger dropdown exposes as 监测到A / 监测到B / 监测到C
+// (A = critical, B = warning, C = info). This is a customization until the
+// events have enough samples for a shared schema.
 type Condition map[string]ConditionExpr
 
 // ConditionExpr is one field comparison: operator and value.
 type ConditionExpr struct {
 	Op  string `json:"op"`
 	Val string `json:"val"`
+}
+
+// optsAlertLevels ranks the ops alert levels low to high.
+var opsAlertLevels = []string{LevelInfo, LevelWarning, LevelCritical}
+
+func levelRank(level string) (int, bool) {
+	level = strings.TrimSpace(level)
+	for i, candidate := range opsAlertLevels {
+		if candidate == level {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // ParseCondition decodes the stored condition JSON. Empty or null input is an
@@ -34,76 +52,63 @@ func ParseCondition(raw []byte) (Condition, error) {
 }
 
 // EvaluateCondition reports whether an event occurrence matches the policy's
-// condition. The evaluator is generic: it reads the event's declared condition
-// schema (enum ordering and allowed operators) and never names an event.
+// condition. Only ops_alert supports a condition (its level).
 func EvaluateCondition(def EventDefinition, cond Condition, fields map[string]string) bool {
 	if len(cond) == 0 {
 		return true
 	}
+	if def.Event != EventOpsAlert {
+		return false
+	}
 	for fieldName, expr := range cond {
-		field, ok := conditionField(def, fieldName)
+		if fieldName != "level" {
+			return false
+		}
+		actualRank, ok := levelRank(fields["level"])
 		if !ok {
 			return false
 		}
-		actual := strings.TrimSpace(fields[fieldName])
-		if actual == "" {
+		expectedRank, ok := levelRank(expr.Val)
+		if !ok {
 			return false
 		}
-		if !matchConditionField(field, actual, expr) {
+		switch canonicalOperator(expr.Op) {
+		case ConditionOpGte:
+			if actualRank < expectedRank {
+				return false
+			}
+		case ConditionOpEq:
+			if actualRank != expectedRank {
+				return false
+			}
+		default:
 			return false
 		}
 	}
 	return true
 }
 
-// ValidateCondition rejects a condition that the event's schema does not
-// declare: unknown field, unknown operator or a value outside the enum.
+// ValidateCondition rejects a condition outside the fixed ops_alert levels.
 func ValidateCondition(def EventDefinition, cond Condition) error {
+	if len(cond) == 0 {
+		return nil
+	}
+	if def.Event != EventOpsAlert {
+		return fmt.Errorf("event %s has no trigger condition", def.Event)
+	}
 	for fieldName, expr := range cond {
-		field, ok := conditionField(def, fieldName)
-		if !ok {
-			return fmt.Errorf("unknown condition field %q for event %s", fieldName, def.Event)
+		if fieldName != "level" {
+			return fmt.Errorf("unknown condition field %q", fieldName)
 		}
 		op := canonicalOperator(expr.Op)
-		if op == "" {
+		if op != ConditionOpGte && op != ConditionOpEq {
 			return fmt.Errorf("unknown condition operator %q", expr.Op)
 		}
-		if !operatorAllowed(field, op) {
-			return fmt.Errorf("operator %q is not allowed for condition field %q", expr.Op, fieldName)
-		}
-		if field.Type == conditionTypeEnum {
-			if _, ok := enumRank(field, expr.Val); !ok {
-				return fmt.Errorf("value %q is not allowed for condition field %q", expr.Val, fieldName)
-			}
+		if _, ok := levelRank(expr.Val); !ok {
+			return fmt.Errorf("value %q is not allowed for condition field %q", expr.Val, fieldName)
 		}
 	}
 	return nil
-}
-
-func matchConditionField(field ConditionField, actual string, expr ConditionExpr) bool {
-	op := canonicalOperator(expr.Op)
-	if op == "" {
-		return false
-	}
-	if field.Type == conditionTypeEnum {
-		actualRank, ok := enumRank(field, actual)
-		if !ok {
-			return false
-		}
-		expectedRank, ok := enumRank(field, expr.Val)
-		if !ok {
-			return false
-		}
-		switch op {
-		case ConditionOpGte:
-			return actualRank >= expectedRank
-		case ConditionOpEq:
-			return actualRank == expectedRank
-		}
-		return false
-	}
-	// Non-enum fields compare by equality.
-	return op == ConditionOpEq && strings.EqualFold(actual, strings.TrimSpace(expr.Val))
 }
 
 func canonicalOperator(op string) string {
@@ -114,23 +119,4 @@ func canonicalOperator(op string) string {
 		return ConditionOpEq
 	}
 	return ""
-}
-
-func operatorAllowed(field ConditionField, op string) bool {
-	for _, allowed := range field.Operators {
-		if canonicalOperator(allowed.Value) == op {
-			return true
-		}
-	}
-	return false
-}
-
-// enumRank returns a value's rank in the schema's ordered Values slice.
-func enumRank(field ConditionField, value string) (int, bool) {
-	for i, candidate := range field.Values {
-		if candidate.Value == value {
-			return i, true
-		}
-	}
-	return 0, false
 }

@@ -3352,6 +3352,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Put("/policies/{policyId}", h.UpdateWelinkNotifyPolicy)
 				r.Delete("/policies/{policyId}", h.DeleteWelinkNotifyPolicy)
 				r.Put("/groups", h.SaveWelinkNotifyGroups)
+				r.Put("/templates", h.SaveWelinkNotifyTemplates)
 				r.Post("/groups", h.CreateWelinkNotifyGroup)
 				r.Put("/groups/{groupId}", h.UpdateWelinkNotifyGroup)
 				r.Delete("/groups/{groupId}", h.DeleteWelinkNotifyGroup)

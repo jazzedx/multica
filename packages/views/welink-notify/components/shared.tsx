@@ -35,11 +35,11 @@ export function RecipientChip({
     <span
       title={title}
       className={cn(
-        "inline-flex max-w-40 shrink-0 items-center truncate rounded-full border border-info/40 px-2 py-0.5 text-caption leading-4 text-info",
+        "inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-info/40 px-2 py-0.5 text-caption leading-4 text-info",
         className,
       )}
     >
-      <span className="truncate">{children}</span>
+      {children}
     </span>
   );
 }
@@ -71,7 +71,7 @@ export function RecipientChips({
   const rest = names.slice(max);
   return (
     <span
-      className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap"
+      className="flex min-w-0 items-center gap-1 whitespace-nowrap"
       data-testid={testId}
     >
       {shown.map((name) => (
