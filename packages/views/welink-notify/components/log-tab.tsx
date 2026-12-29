@@ -81,7 +81,9 @@ export function WelinkLogTab({
   const [eventFilter, setEventFilter] = useState("all");
   const [groupFilter, setGroupFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [dateFilter, setDateFilter] = useState(today);
+  // No date selected by default: the log shows the recent deliveries instead
+  // of hiding them behind a "today" filter the user never chose.
+  const [dateFilter, setDateFilter] = useState("");
 
   const groupIdsByMember = useMemo(() => {
     const map = new Map<string, string[]>();
