@@ -6,9 +6,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { DRAFT_NEW_SESSION } from "@multica/core/chat";
 import { DocsWorkbench, type DocsWorkbenchProps } from "./docs-workbench";
 import { artifactSavedAtValue } from "./docs-artifact-panel-model";
 import { TOUR_STORAGE_KEY } from "./guidance-model";
+import { writeSessionDocsScenario } from "./scenario-model";
 
 interface DocRecord {
   id: string;
@@ -79,10 +81,22 @@ const mocks = vi.hoisted(() => ({
       message_kind?: string | null;
     }[],
     pendingTaskId: null as string | null,
+    hasMessages: false as boolean,
     handleNewChat: vi.fn(),
     handleStartNewChat: vi.fn(),
     setSelectedAgentId: vi.fn(),
     insertIntoDraft: vi.fn(),
+  },
+  chatStore: {
+    activeSessionId: null as string | null,
+    drafts: {} as Record<string, string>,
+    clearInputDraft: vi.fn((sessionId: string) => {
+      delete mocks.chatStore.drafts[sessionId];
+    }),
+    setActiveSession: vi.fn((id: string | null) => {
+      mocks.chatStore.activeSessionId = id;
+      mocks.chatController.activeSessionId = id;
+    }),
   },
   getDoc: vi.fn(),
   updateDoc: vi.fn(),
@@ -118,6 +132,13 @@ vi.mock("@multica/views/chat/components/use-chat-controller", () => ({
   useChatController: () => mocks.chatController,
 }));
 
+vi.mock("@multica/core/chat", () => ({
+  DRAFT_NEW_SESSION: "__new__",
+  useChatStore: {
+    getState: () => mocks.chatStore,
+  },
+}));
+
 vi.mock("../../pipeline-console/chat-surface", () => ({
   ChatSessionsRail: () => (
     <div data-chat-sessions-rail>
@@ -130,14 +151,22 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
     collapsedExpandLabel,
     onExpandCollapsed,
     beforeInput,
+    emptyState,
+    placeholder,
   }: {
     collapsed?: boolean;
     collapsedLabel?: (count: number) => string;
     collapsedExpandLabel?: string;
     onExpandCollapsed?: () => void;
     beforeInput?: React.ReactNode;
+    emptyState?: React.ReactNode;
+    placeholder?: string;
   }) => (
-    <div data-chat-surface data-chat-collapsed={collapsed ? "true" : "false"}>
+    <div
+      data-chat-surface
+      data-chat-collapsed={collapsed ? "true" : "false"}
+      data-chat-placeholder={placeholder}
+    >
       {beforeInput}
       {collapsed ? (
         <div data-chat-collapsed-notice>
@@ -149,7 +178,7 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
           ) : null}
         </div>
       ) : (
-        <div data-chat-empty-state />
+        (emptyState ?? <div data-chat-empty-state />)
       )}
     </div>
   ),
@@ -998,6 +1027,11 @@ beforeEach(() => {
   mocks.chatController.currentSession = null;
   mocks.chatController.messages = [];
   mocks.chatController.pendingTaskId = null;
+  mocks.chatController.hasMessages = false;
+  mocks.chatStore.activeSessionId = null;
+  mocks.chatStore.drafts = {};
+  mocks.chatStore.clearInputDraft.mockClear();
+  mocks.chatStore.setActiveSession.mockClear();
 });
 
 afterEach(() => {
@@ -1050,6 +1084,102 @@ describe("MULT-262 docs view deep-link", () => {
     await waitFor(() => expect(container.querySelector("[data-docs-workbench]")).toBeTruthy());
     expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
     expect(screen.queryByRole("region", { name: "分析会话" })).toBeNull();
+  });
+});
+
+describe("MULT-291 docs workbench entry session reset", () => {
+  it("lands on a new empty conversation when entering and resets again on refresh", async () => {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+    mocks.chatController.activeSessionId = "s-history";
+    mocks.chatStore.activeSessionId = "s-history";
+    mocks.chatStore.drafts[DRAFT_NEW_SESSION] = "未发送草稿";
+
+    const first = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitFor(() => expect(first.container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    expect(mocks.chatStore.activeSessionId).toBeNull();
+    expect(mocks.chatController.activeSessionId).toBeNull();
+    expect(mocks.chatStore.setActiveSession).toHaveBeenCalledWith(null);
+    expect(mocks.chatStore.clearInputDraft).toHaveBeenCalledWith(DRAFT_NEW_SESSION);
+    expect(mocks.chatStore.drafts[DRAFT_NEW_SESSION]).toBeUndefined();
+    expect(first.container.querySelector("[data-docs-empty-state]")).toBeTruthy();
+    expect(
+      Array.from(first.container.querySelectorAll("[data-scenario-starter]")).map((node) =>
+        node.getAttribute("data-scenario-starter"),
+      ),
+    ).toEqual(["prd", "spec", "research", "meeting", "split"]);
+    expect(first.container.querySelector("[data-scenario-label]")?.textContent).toBe("写需求文档");
+    first.unmount();
+
+    // Refresh / remount behaves like a fresh entry.
+    mocks.chatController.activeSessionId = "s-history";
+    mocks.chatStore.activeSessionId = "s-history";
+    mocks.chatStore.drafts[DRAFT_NEW_SESSION] = "再次未发送";
+    mocks.chatStore.setActiveSession.mockClear();
+    mocks.chatStore.clearInputDraft.mockClear();
+
+    const second = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitFor(() =>
+      expect(second.container.querySelector("[data-docs-chat-shell]")).toBeTruthy(),
+    );
+    expect(mocks.chatController.activeSessionId).toBeNull();
+    expect(mocks.chatStore.drafts[DRAFT_NEW_SESSION]).toBeUndefined();
+    expect(second.container.querySelector("[data-docs-empty-state]")).toBeTruthy();
+  });
+
+  it("does not reset the session when entering directly with initialView review", async () => {
+    mocks.chatController.activeSessionId = "s-review";
+    mocks.chatStore.activeSessionId = "s-review";
+    mocks.chatStore.drafts[DRAFT_NEW_SESSION] = "保留草稿";
+    const { container } = renderWorkbench(
+      { selected: ROWS[0]!, initialView: "review" },
+      { openContext: false },
+    );
+    await waitFor(() => expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy());
+    expect(mocks.chatController.activeSessionId).toBe("s-review");
+    expect(mocks.chatStore.activeSessionId).toBe("s-review");
+    expect(mocks.chatStore.drafts[DRAFT_NEW_SESSION]).toBe("保留草稿");
+    expect(mocks.chatStore.clearInputDraft).not.toHaveBeenCalled();
+    expect(mocks.chatStore.setActiveSession).not.toHaveBeenCalled();
+  });
+
+  it("keeps the open session across internal secondary-view round trips", async () => {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    mocks.chatController.activeSessionId = "s-keep";
+    mocks.chatStore.activeSessionId = "s-keep";
+
+    fireEvent.click(container.querySelector('[data-secondary-entry="history"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeNull());
+    mocks.chatStore.clearInputDraft.mockClear();
+    mocks.chatStore.setActiveSession.mockClear();
+
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    expect(mocks.chatController.activeSessionId).toBe("s-keep");
+    expect(mocks.chatStore.setActiveSession).not.toHaveBeenCalled();
+    expect(mocks.chatStore.clearInputDraft).not.toHaveBeenCalled();
+  });
+
+  it("keeps explicit scenario and requirement entry parameters while starting a new conversation", async () => {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+    mocks.chatController.activeSessionId = "s-old";
+    mocks.chatStore.activeSessionId = "s-old";
+    const { container } = renderWorkbench(
+      {
+        selected: ROWS[0]!,
+        initialScenario: "research",
+        deliverableRequirementIds: ["REQ-0241"],
+      },
+      { openContext: false },
+    );
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    await waitFor(() =>
+      expect(container.querySelector("[data-scenario-label]")?.textContent).toBe("调研整理"),
+    );
+    expect(mocks.chatController.activeSessionId).toBeNull();
+    expect(container.querySelector("[data-deliverable-context]")?.textContent).toContain("REQ-0241");
+    expect(container.querySelector("[data-docs-empty-state]")).toBeTruthy();
   });
 });
 
@@ -8286,15 +8416,24 @@ describe("MULT-275 workbench scenario artifact closure", () => {
       cleanup();
       window.localStorage.clear();
       window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
-      mocks.chatController.activeSessionId = "s-wb";
+      writeSessionDocsScenario("ws-1", "p1", "s-wb", scenarioId);
+      mocks.chatController.activeSessionId = null;
+      mocks.chatStore.activeSessionId = null;
       mocks.chatController.messages = [
         { id: "u1", role: "user", content: "整理材料" },
         { id: "a1", role: "assistant", content: reply },
       ];
 
-      const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+      const { container, rerenderWith } = renderWorkbench(
+        { selected: ROWS[0]! },
+        { openContext: false },
+      );
       await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
-      await pickScenario(container, scenarioId);
+      // Entering starts a new conversation; clicking the history session restores its bound scenario.
+      expect(mocks.chatController.activeSessionId).toBeNull();
+      mocks.chatController.activeSessionId = "s-wb";
+      mocks.chatStore.activeSessionId = "s-wb";
+      rerenderWith({});
 
       const panel = await waitFor(() => {
         const node = container.querySelector(

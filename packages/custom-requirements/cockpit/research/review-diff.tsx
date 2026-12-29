@@ -88,11 +88,14 @@ function DiffRow({
 export function ReviewDiff({
   diff,
   onLocate,
+  removedDefaultOpen = true,
 }: {
   diff: ProposalDiff;
   onLocate?: (ref: string) => void;
+  /** Whether the replaced current lines start expanded. Queue passes false for progressive disclosure. */
+  removedDefaultOpen?: boolean;
 }) {
-  const [removedOpen, setRemovedOpen] = useState(true);
+  const [removedOpen, setRemovedOpen] = useState(removedDefaultOpen);
   if (diff.added.length === 0 && diff.removed.length === 0) {
     return (
       <p data-review-diff-empty className="text-caption text-muted-foreground">

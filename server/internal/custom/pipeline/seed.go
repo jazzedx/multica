@@ -21,6 +21,12 @@ const (
 
 	squadMemberTypeAgent = "agent"
 	squadRoleLeader      = "leader"
+
+	// permissionModePublicTo allows workspace members to invoke an agent once a
+	// matching agent_invocation_target exists.
+	permissionModePublicTo = "public_to"
+	// invocationTargetWorkspace shares an agent with the whole workspace.
+	invocationTargetWorkspace = "workspace"
 )
 
 // StoredHandler is who an issue entering a column is handed to, in the shape
@@ -52,6 +58,8 @@ type Store interface {
 	CreateIssueStatusEntry(ctx context.Context, arg db.CreateIssueStatusEntryParams) (db.IssueStatus, error)
 	ListAllAgents(ctx context.Context, workspaceID pgtype.UUID) ([]db.Agent, error)
 	CreateAgent(ctx context.Context, arg db.CreateAgentParams) (db.Agent, error)
+	UpdateAgent(ctx context.Context, arg db.UpdateAgentParams) (db.Agent, error)
+	CreateAgentInvocationTarget(ctx context.Context, arg db.CreateAgentInvocationTargetParams) error
 	ListSquads(ctx context.Context, workspaceID pgtype.UUID) ([]db.Squad, error)
 	CreateSquad(ctx context.Context, arg db.CreateSquadParams) (db.Squad, error)
 	ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]db.ListSquadMembersRow, error)
@@ -414,16 +422,34 @@ func ensureAgents(
 	if err != nil {
 		return nil, fmt.Errorf("list agents: %w", err)
 	}
-	byName := make(map[string]pgtype.UUID, len(existing))
+	byName := make(map[string]db.Agent, len(existing))
 	for _, row := range existing {
-		byName[strings.ToLower(strings.TrimSpace(row.Name))] = row.ID
+		byName[strings.ToLower(strings.TrimSpace(row.Name))] = row
 	}
 	declared := declaredAgents(decl)
 	ids := make(map[string]pgtype.UUID, len(declared))
 	for _, agent := range declared {
 		key := agentKey(agent.Name)
-		if id, ok := byName[key]; ok {
-			ids[key] = id
+		if row, ok := byName[key]; ok {
+			ids[key] = row.ID
+			// A seeded agent (owned by the seed's owner) is made invokable by
+			// workspace members: an earlier seed created it private, so upgrade
+			// the permission and always make sure the workspace target exists
+			// (a failed earlier attempt must be retryable). A member's own agent
+			// of the same name is left as the member configured it.
+			if row.OwnerID == ownerID {
+				if row.PermissionMode != permissionModePublicTo {
+					if _, err := q.UpdateAgent(ctx, db.UpdateAgentParams{
+						ID:             row.ID,
+						PermissionMode: pgtype.Text{String: permissionModePublicTo, Valid: true},
+					}); err != nil {
+						return nil, fmt.Errorf("upgrade agent %q permission: %w", agent.Name, err)
+					}
+				}
+				if err := shareAgentWithWorkspace(ctx, q, row.ID, workspaceID, ownerID); err != nil {
+					return nil, fmt.Errorf("share agent %q with workspace: %w", agent.Name, err)
+				}
+			}
 			continue
 		}
 		created, err := q.CreateAgent(ctx, db.CreateAgentParams{
@@ -439,15 +465,33 @@ func ensureAgents(
 			CustomEnv:            []byte(`{}`),
 			CustomArgs:           []byte(`[]`),
 			ConversationStarters: []byte(`[]`),
-			PermissionMode:       "private",
+			PermissionMode:       permissionModePublicTo,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("create agent %q: %w", agent.Name, err)
 		}
-		byName[key] = created.ID
+		if err := shareAgentWithWorkspace(ctx, q, created.ID, workspaceID, ownerID); err != nil {
+			return nil, fmt.Errorf("share agent %q with workspace: %w", agent.Name, err)
+		}
+		byName[key] = created
 		ids[key] = created.ID
 	}
 	return ids, nil
+}
+
+// shareAgentWithWorkspace adds the workspace invocation target so members other
+// than the agent's owner can invoke it. The upsert is idempotent.
+func shareAgentWithWorkspace(
+	ctx context.Context,
+	q Store,
+	agentID, workspaceID, createdBy pgtype.UUID,
+) error {
+	return q.CreateAgentInvocationTarget(ctx, db.CreateAgentInvocationTargetParams{
+		AgentID:    agentID,
+		TargetType: invocationTargetWorkspace,
+		TargetID:   workspaceID,
+		CreatedBy:  createdBy,
+	})
 }
 
 // declaredSquads lists every squad the pipeline hands a column to, in column

@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/requirementmgmt"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
@@ -128,7 +129,8 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 	}
 
 	var root TaskContext
-	root.Type = TaskContextType
+	root.Type = ChatTurnContextType
+	root.RequestID = requestID
 	root.WorkspaceID = util.UUIDToString(actor.WorkspaceID)
 	root.RequesterID = util.UUIDToString(actor.UserID)
 	root.ResponseMode = sub.Mode
@@ -169,33 +171,32 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		tc.DraftKind = plan.DraftKind
 		tc.SystemPrompt = plan.SystemPrompt
 		tc.UserPrompt = plan.UserPrompt
-		tc.Prompt = agentPrompt(plan.SystemPrompt, plan.UserPrompt)
+		// The prompt travels as the carrier task's user chat_message; the task
+		// context only carries the workbench metadata envelope.
+		tc.Prompt = ""
 		kind := plan.Kind
 		if kind == "" {
 			kind = KindResearchQuestion
 		}
+		tc.Kind = kind
 		agentRef := agents[kind]
-		taskContext, err := json.Marshal(tc)
+		prompt := agentPrompt(plan.SystemPrompt, plan.UserPrompt)
+		receipt, err := e.Runner.EnqueueWorkbenchChat(ctx, ChatTurnEnqueue{
+			TaskID:      chain[i].TaskID,
+			Agent:       agentRef,
+			WorkspaceID: actor.WorkspaceID,
+			RequesterID: actor.UserID,
+			Priority:    2,
+			Title:       "工作台助手 · " + kind,
+			Prompt:      prompt,
+			Context:     tc,
+		})
 		if err != nil {
-			slog.Warn("workbench assistant task context marshal failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "failed to submit the workbench assistant request")
-			return
-		}
-		if _, err := e.Runner.EnqueueTask(ctx, TaskEnqueue{
-			ID:           chain[i].TaskID,
-			Agent:        agentRef,
-			WorkspaceID:  actor.WorkspaceID,
-			RequesterID:  actor.UserID,
-			Priority:     2,
-			Context:      taskContext,
-			SystemPrompt: plan.SystemPrompt,
-			UserPrompt:   plan.UserPrompt,
-		}); err != nil {
 			slog.Warn("workbench assistant task enqueue failed", "request_id", chain[i].TaskID, "step", plan.Step, "error", err)
 			writeJSON(w, http.StatusOK, submitFailureReply(err, ctx))
 			return
 		}
-		slog.Info("workbench assistant task enqueued", "request_id", chain[i].TaskID, "step", plan.Step, "kind", kind)
+		slog.Info("workbench assistant task enqueued", "request_id", chain[i].TaskID, "task_id", receipt.TaskID, "carrier_chat_session_id", receipt.ChatSessionID, "transcript_chat_session_id", sub.ChatSessionID, "agent_id", util.UUIDToString(agentRef.ID), "kind", kind, "step", plan.Step)
 	}
 
 	if sub.ChatSessionID != "" {
@@ -206,6 +207,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		// Every step was served without an agent call (empty material scope).
 		outcome := e.renderChain(ctx, actor, root, TaskState{})
 		e.recordChatAssistantMessage(ctx, root, outcome)
+		e.recordAnalysisSplitSuggestions(ctx, root, outcome)
 		e.writeOutcome(w, outcome, "")
 		return
 	}
@@ -217,6 +219,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 			outcome := e.renderChain(ctx, actor, tc, state)
 			if !outcome.pending {
 				e.recordChatAssistantMessage(ctx, tc, outcome)
+				e.recordAnalysisSplitSuggestions(ctx, tc, outcome)
 				e.writeOutcome(w, outcome, requestID)
 				return
 			}
@@ -307,6 +310,7 @@ func (e Endpoint) Poll(w http.ResponseWriter, r *http.Request, actor Actor, requ
 		return
 	}
 	e.recordChatAssistantMessage(r.Context(), tc, outcome)
+	e.recordAnalysisSplitSuggestions(r.Context(), tc, outcome)
 	writeJSON(w, http.StatusOK, withRequestID(outcome.body, requestID))
 }
 
@@ -402,15 +406,16 @@ func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, re
 		ChatSessionID: request.ChatSessionID,
 		ChatMessage:   request.chatText,
 		Plans: []stepPlan{{
-			Step:         StepQuestion,
-			Kind:         kind,
-			IssueID:      request.IssueID,
-			StageID:      request.StageID,
-			Analysis:     isAnalysis,
-			MaterialIDs:  request.materialIDs,
-			Question:     request.Message,
-			SystemPrompt: system,
-			UserPrompt:   userPrompt,
+			Step:          StepQuestion,
+			Kind:          kind,
+			IssueID:       request.IssueID,
+			StageID:       request.StageID,
+			Analysis:      isAnalysis,
+			MaterialIDs:   request.materialIDs,
+			Question:      request.Message,
+			RequirementID: request.RequirementID,
+			SystemPrompt:  system,
+			UserPrompt:    userPrompt,
 		}},
 	})
 }
@@ -585,22 +590,6 @@ func (e Endpoint) writeDirectDraftsIntent(w http.ResponseWriter, ctx context.Con
 	writeJSON(w, http.StatusOK, reply)
 }
 
-// replyOutdatedAssistant handles a request whose assistant runtime predates
-// workbench assistant support. Every workbench intent is served through the
-// server-side model with the same fixed prompts and validation as the agent
-// queue path, so an old daemon stops working before it misreads the task
-// instead of leaving the assistant unavailable. Without a configured model
-// the caller still gets the explicit outdated reason.
-func (e Endpoint) replyOutdatedAssistant(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
-	if e.Model == nil || !e.Model.Enabled() {
-		writeJSON(w, http.StatusOK, unavailableReplyFor(ReasonAssistantRuntimeOutdated))
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
-	defer cancel()
-	e.serveOutdatedFallback(w, r.WithContext(ctx), request, actor)
-}
-
 func (e Endpoint) submitAutoIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef) {
 	ctx := r.Context()
 	workspaceID := util.UUIDToString(actor.WorkspaceID)
@@ -697,6 +686,7 @@ func (e Endpoint) recordChatUserMessage(ctx context.Context, sessionID, content,
 		slog.Warn("workbench assistant chat user message write failed", "chat_session_id", sessionID, "error", err)
 		return
 	}
+	slog.Info("workbench assistant chat transcript recorded", "chat_session_id", sessionID, "task_id", taskID, "role", "user")
 	if err := e.Store.TouchChatSession(ctx, sid); err != nil {
 		slog.Warn("workbench assistant chat session touch failed", "chat_session_id", sessionID, "error", err)
 	}
@@ -764,8 +754,99 @@ func (e Endpoint) recordChatAssistantMessage(ctx context.Context, tc TaskContext
 		slog.Warn("workbench assistant chat assistant message write failed", "chat_session_id", tc.ChatSessionID, "error", err)
 		return
 	}
+	slog.Info("workbench assistant chat transcript recorded", "chat_session_id", tc.ChatSessionID, "task_id", taskID, "role", "assistant")
 	if err := e.Store.TouchChatSession(writeCtx, sid); err != nil {
 		slog.Warn("workbench assistant chat session touch failed", "chat_session_id", tc.ChatSessionID, "error", err)
+	}
+}
+
+// recordAnalysisSplitSuggestions persists the latest AI split suggestions and
+// validation problems as a /note marker comment on the requirement issue so the
+// split artifact panel can restore them after a refresh or re-entry. It is
+// best-effort: a write failure is logged and never blocks the reply.
+func (e Endpoint) recordAnalysisSplitSuggestions(ctx context.Context, tc TaskContext, outcome chainOutcome) {
+	if !tc.Analysis || tc.ResponseMode != ModeIssue || outcome.pending || outcome.err != nil || outcome.body == nil {
+		return
+	}
+	body, ok := outcome.body.(availableReply)
+	if !ok || !body.Available {
+		return
+	}
+	if len(body.SplitSuggestions) == 0 && len(body.SplitProblems) == 0 {
+		return
+	}
+	requirementID := strings.TrimSpace(tc.RequirementID)
+	if requirementID == "" {
+		return
+	}
+	issueID, err := util.ParseUUID(strings.TrimSpace(tc.IssueID))
+	if err != nil {
+		return
+	}
+	workspaceID, err := util.ParseUUID(strings.TrimSpace(tc.WorkspaceID))
+	if err != nil {
+		return
+	}
+	requesterID, err := util.ParseUUID(strings.TrimSpace(tc.RequesterID))
+	if err != nil {
+		return
+	}
+	taskID := ""
+	for _, entry := range tc.Chain {
+		if entry.TaskID != "" {
+			taskID = entry.TaskID
+			break
+		}
+	}
+	writeCtx, cancel := chatWriteContext(ctx)
+	defer cancel()
+	if existing, err := e.Store.ListCommentsForIssue(writeCtx, db.ListCommentsForIssueParams{
+		IssueID:     issueID,
+		WorkspaceID: workspaceID,
+		Limit:       markerCommentLimit,
+	}); err == nil && taskID != "" {
+		sourceNeedle := "sourceTask=" + taskID
+		for _, comment := range existing {
+			if strings.Contains(comment.Content, "analysis:split-suggestions") &&
+				strings.Contains(comment.Content, sourceNeedle) {
+				return
+			}
+		}
+	}
+	suggestions := body.SplitSuggestions
+	if suggestions == nil {
+		suggestions = []requirementmgmt.SplitChildProposal{}
+	}
+	problems := body.SplitProblems
+	if problems == nil {
+		problems = []string{}
+	}
+	payload, err := json.Marshal(struct {
+		SplitSuggestions []requirementmgmt.SplitChildProposal `json:"splitSuggestions"`
+		SplitProblems    []string                             `json:"splitProblems"`
+	}{SplitSuggestions: suggestions, SplitProblems: problems})
+	if err != nil {
+		return
+	}
+	content := strings.Join([]string{
+		"/note",
+		"<!-- analysis:split-suggestions requirement=" + requirementID + " version=1 sourceTask=" + taskID + " -->",
+		string(payload),
+	}, "\n")
+	params := db.CreateCommentParams{
+		ID:          dbid.NewV7(),
+		IssueID:     issueID,
+		WorkspaceID: workspaceID,
+		AuthorType:  "member",
+		AuthorID:    requesterID,
+		Content:     content,
+		Type:        "comment",
+	}
+	if tid, err := util.ParseUUID(taskID); err == nil {
+		params.SourceTaskID = tid
+	}
+	if _, err := e.Store.CreateComment(writeCtx, params); err != nil {
+		slog.Warn("workbench analysis split suggestions write failed", "issue_id", tc.IssueID, "error", err)
 	}
 }
 
@@ -865,8 +946,8 @@ func (r chatTurnRunner) ResolveAssistant(context.Context, Actor, string, string)
 	return AgentRef{}, nil
 }
 
-func (r chatTurnRunner) EnqueueTask(context.Context, TaskEnqueue) (string, error) {
-	return "", errors.New("workbench chat turn runner does not enqueue tasks")
+func (r chatTurnRunner) EnqueueWorkbenchChat(context.Context, ChatTurnEnqueue) (ChatTurnReceipt, error) {
+	return ChatTurnReceipt{}, errors.New("workbench chat turn runner does not enqueue tasks")
 }
 
 func (r chatTurnRunner) LoadTask(ctx context.Context, taskID string) (TaskState, error) {
@@ -906,6 +987,7 @@ func RecordTaskChatTurn(ctx context.Context, store Store, load TaskLoader, taskI
 		return
 	}
 	endpoint.recordChatAssistantMessage(ctx, tc, outcome)
+	endpoint.recordAnalysisSplitSuggestions(ctx, tc, outcome)
 }
 
 // ---- polling / rendering -------------------------------------------------

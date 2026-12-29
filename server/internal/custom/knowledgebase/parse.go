@@ -11,8 +11,8 @@ var (
 	materialTitlePattern    = regexp.MustCompile(`^(MAT-\d{3,})\s+(.+)$`)
 	materialIDOnly          = regexp.MustCompile(`^MAT-\d{3,}$`)
 	knowledgeIDPattern      = regexp.MustCompile(`^([A-Z]{2})-\d{3,}$`)
-	anyMaterialIDPattern    = regexp.MustCompile(`\bMAT-\d{3,}\b`)
-	anyKnowledgeIDPattern   = regexp.MustCompile(`\b(?:BP|BR|TM|RL|PN|OQ)-\d{3,}\b`)
+	anyMaterialIDPattern    = regexp.MustCompile(`(?i)\bMAT-\d{3,}\b`)
+	anyKnowledgeIDPattern   = regexp.MustCompile(`(?i)\b(?:BP|BR|TM|RL|PN|OQ)-\d{3,}\b`)
 	requirementTokenPattern = regexp.MustCompile(`\b[A-Z][A-Z0-9]*-\d+\b`)
 	docMentionPattern       = regexp.MustCompile(`mention://doc/([^)\s]+)`)
 	issueMentionPattern     = regexp.MustCompile(`mention://issue/([^)\s]+)`)
@@ -1060,11 +1060,23 @@ func extractMaterialAttachments(content string) []MaterialAttachment {
 }
 
 func extractMaterialIDs(value string) []string {
-	return anyMaterialIDPattern.FindAllString(value, -1)
+	ids := []string{}
+	for _, match := range anyMaterialIDPattern.FindAllString(value, -1) {
+		if trimmed := strings.ToUpper(strings.TrimSpace(match)); trimmed != "" {
+			ids = append(ids, trimmed)
+		}
+	}
+	return ids
 }
 
 func extractKnowledgeIDs(value string) []string {
-	return anyKnowledgeIDPattern.FindAllString(value, -1)
+	ids := []string{}
+	for _, match := range anyKnowledgeIDPattern.FindAllString(value, -1) {
+		if trimmed := strings.ToUpper(strings.TrimSpace(match)); trimmed != "" {
+			ids = append(ids, trimmed)
+		}
+	}
+	return ids
 }
 
 func extractDocMentionIDs(value string) []string {

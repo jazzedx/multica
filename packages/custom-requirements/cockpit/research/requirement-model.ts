@@ -585,16 +585,19 @@ export function requirementEvidenceRefs(
   const refs: EvidenceRef[] = [];
   const invalid: string[] = [];
   const materials: string[] = [];
-  for (const entry of trace.materials) {
-    if (entry.includes("#")) {
-      const ref = parseEvidenceRef(entry);
+  const materialRefs =
+    trace.materialRefs ?? trace.materials.map((id) => ({ id, label: id, docId: "" }));
+  for (const item of materialRefs) {
+    const label = item.label || item.id;
+    if (label.includes("#")) {
+      const ref = parseEvidenceRef(label);
       if (ref) refs.push(ref);
-      else invalid.push(entry);
+      else invalid.push(label);
       continue;
     }
-    const materialId = entry.trim().toUpperCase();
+    const materialId = item.id.trim().toUpperCase();
     if (MATERIAL_ONLY_RE.test(materialId)) materials.push(materialId);
-    else invalid.push(entry);
+    else invalid.push(label);
   }
   return { refs, invalid, materials };
 }

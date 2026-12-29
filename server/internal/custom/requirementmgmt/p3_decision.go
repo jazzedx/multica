@@ -96,7 +96,8 @@ func ReadGateDecisions(contents []string) map[string]GateDecision {
 		}
 		if strings.Contains(content, "workbench:chat") ||
 			strings.Contains(content, "analysis:session") ||
-			strings.Contains(content, "analysis:decision") {
+			strings.Contains(content, "analysis:decision") ||
+			strings.Contains(content, "analysis:split-suggestions") {
 			continue
 		}
 		bodyQuestion := ""
@@ -161,7 +162,8 @@ func ReadGateDisputes(contents []string) []GateDispute {
 		}
 		if strings.Contains(content, "workbench:chat") ||
 			strings.Contains(content, "analysis:session") ||
-			strings.Contains(content, "analysis:decision") {
+			strings.Contains(content, "analysis:decision") ||
+			strings.Contains(content, "analysis:split-suggestions") {
 			continue
 		}
 		text := ""
@@ -497,11 +499,11 @@ func ApplyGateDecisionInput(input GatePrecheckInput, gateID, itemID, optionID st
 		if optionID == GateDecisionAckOptionID {
 			ack := GatePrecheckOption{ID: GateDecisionAckOptionID, Label: "已核对"}
 			q := GateQuestion{
-				ItemID:  itemID,
-				Key:     "confirm",
-				Source:  "ack",
+				ItemID:   itemID,
+				Key:      "confirm",
+				Source:   "ack",
 				Question: "待确认项",
-				Options: []GatePrecheckOption{ack},
+				Options:  []GatePrecheckOption{ack},
 			}
 			return q, ack, nil
 		}

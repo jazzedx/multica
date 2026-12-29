@@ -9,7 +9,7 @@ import type { CandidateFact, ChangeProposal, ReviewRecord, ReviewStore } from ".
 import { emptyReviewStore } from "./review-model";
 import { ReviewDiff } from "./review-diff";
 import { ReviewHistory } from "./review-history";
-import { ReviewQueue } from "./review-queue";
+import { proposalSummary, queueBatchAcceptable, ReviewQueue } from "./review-queue";
 import { ConflictArbitration } from "./conflict-arbitration";
 
 const copy = RESEARCH_COPY.review;
@@ -209,15 +209,21 @@ const materialCatalog = catalog(
   ],
 );
 
-const queueHandlers = () => ({
-  onAccept: vi.fn(),
-  onModifyAccept: vi.fn(),
-  onReject: vi.fn(),
-  onMarkConflict: vi.fn(),
-  onOpenConflict: vi.fn(),
-  onLocate: vi.fn(),
-  onBatchAccept: vi.fn(),
-});
+function queueHandlers() {
+  return {
+    onAccept: vi.fn(),
+    onModifyAccept: vi.fn(),
+    onReject: vi.fn(),
+    onMarkConflict: vi.fn(),
+    onOpenConflict: vi.fn(),
+    onLocate: vi.fn(),
+    onBatchAccept: vi.fn(),
+  };
+}
+
+function expandEvidence(card: HTMLElement) {
+  fireEvent.click(byData<HTMLButtonElement>(card, "[data-review-evidence-toggle]")!);
+}
 
 describe("ReviewDiff", () => {
   it("shows an empty message when there is no difference", () => {
@@ -268,7 +274,78 @@ describe("ReviewDiff", () => {
     fireEvent.click(toggle);
     expect(screen.getByRole("button", { name: copy.collapse })).toBeTruthy();
   });
+
+  it("can start with the replaced current content collapsed", () => {
+    const { container } = render(
+      <ReviewDiff
+        diff={{ added: [], removed: [{ field: "title", text: "旧标题", evidenceRefs: [] }] }}
+        removedDefaultOpen={false}
+      />,
+    );
+    expect(byData(container, "[data-review-diff-removed]")).toBeNull();
+    fireEvent.click(screen.getByText(copy.diffRemovedShow));
+    expect(byData(container, "[data-review-diff-removed]")).toBeTruthy();
+  });
 });
+
+describe("review queue summary and batch rules", () => {
+  it("derives a single-line proposal summary with priority warnings", () => {
+    expect(
+      proposalSummary(proposal(), {
+        confidence: "高",
+        targetMissing: false,
+        alreadyMarked: false,
+        materialCount: 1,
+      }),
+    ).toBe(copy.summaryPrimary("摘要", "30 天内可退款。"));
+    expect(
+      proposalSummary(proposal({ requiresReconfirm: true }), {
+        confidence: "高",
+        targetMissing: false,
+        alreadyMarked: false,
+        materialCount: 1,
+      }),
+    ).toBe(copy.summaryReconfirm);
+    expect(
+      proposalSummary(conflictProposal(), {
+        confidence: "高",
+        targetMissing: false,
+        alreadyMarked: false,
+        materialCount: 1,
+      }),
+    ).toBe("新来源与现行页面口径不一致");
+    expect(
+      proposalSummary(proposal(), {
+        confidence: "低",
+        targetMissing: false,
+        alreadyMarked: false,
+        materialCount: 1,
+      }),
+    ).toBe(copy.lowConfidenceWarning);
+    expect(
+      proposalSummary(proposal(), {
+        confidence: "高",
+        targetMissing: true,
+        alreadyMarked: false,
+        materialCount: 1,
+      }),
+    ).toBe(copy.targetMissing);
+  });
+
+  it("keeps missing-target proposals out of the batch selection", () => {
+    const missing = proposal({
+      id: "CP-002",
+      candidateIds: ["CF-002"],
+      fingerprint: "pfp-2",
+      target: { kind: "update", categoryKey: "business_rule", entryId: "BR-999", docId: "doc-br" },
+    });
+    expect(queueBatchAcceptable(proposal(), [candidate()], baseCatalog)).toBe(true);
+    expect(queueBatchAcceptable(missing, [candidate({ id: "CF-002", fingerprint: "fp-2" })], baseCatalog)).toBe(
+      false,
+    );
+  });
+});
+
 
 describe("ReviewQueue", () => {
   it("renders update / new / conflict cards with a summary", () => {
@@ -295,12 +372,65 @@ describe("ReviewQueue", () => {
         {...queueHandlers()}
       />,
     );
-    expect(screen.getByText(copy.queueSummary(3, 1))).toBeTruthy();
+    expect(screen.getByText(copy.queueSummaryLine(1, 3, 1))).toBeTruthy();
     expect(byData(container, '[data-review-card="CP-001"]')?.getAttribute("data-review-kind")).toBe("update");
     expect(byData(container, '[data-review-card="CP-002"]')?.getAttribute("data-review-kind")).toBe("new");
     expect(byData(container, '[data-review-card="CP-003"]')?.getAttribute("data-review-kind")).toBe("conflict");
     expect(screen.getAllByText("更新 BR-001 退款规则").length).toBeGreaterThan(0);
     expect(screen.getByText("新建 业务流程 · 新流程")).toBeTruthy();
+  });
+
+  it("highlights the current extraction batch, puts its cards first and filters to it", () => {
+    const other = proposal({
+      id: "CP-002",
+      candidateIds: ["CF-002"],
+      fingerprint: "pfp-2",
+      target: { kind: "new", categoryKey: "business_rule", title: "其它建议" },
+      kind: "new",
+    });
+    const batchProposal = proposal({ id: "CP-003", candidateIds: ["CF-003"], fingerprint: "pfp-3" });
+    const { container } = render(
+      <ReviewQueue
+        store={store(
+          [other, batchProposal],
+          [
+            candidate({ id: "CF-002", fingerprint: "fp-2" }),
+            candidate({ id: "CF-003", fingerprint: "fp-3" }),
+          ],
+        )}
+        catalog={baseCatalog}
+        actor="张三"
+        currentBatch={{
+          id: "MAT-001@2026-12-27T10:00:00.000Z",
+          materialId: "MAT-001",
+          materialName: "客户访谈",
+          at: "2026-12-27T10:00:00.000Z",
+          outcome: "applied",
+          addedCandidates: 1,
+          addedProposals: 1,
+          skipped: 2,
+          candidateIds: ["CF-003"],
+          proposalIds: ["CP-003"],
+          notice: "",
+        }}
+        {...queueHandlers()}
+      />,
+    );
+    const strip = byData(container, "[data-review-current-batch]")!;
+    expect(strip.textContent).toContain(copy.currentBatchTitle("客户访谈"));
+    expect(strip.textContent).toContain(copy.currentBatchStats(1, 1, 2));
+    const cards = Array.from(container.querySelectorAll("[data-review-card]"));
+    expect(cards.map((card) => card.getAttribute("data-review-card"))).toEqual(["CP-003", "CP-002"]);
+    expect(byData(cards[0] as HTMLElement, "[data-review-batch-badge]")?.textContent).toBe(
+      copy.currentBatchBadge,
+    );
+    expect(byData(cards[1] as HTMLElement, "[data-review-batch-badge]")).toBeNull();
+    fireEvent.click(byData<HTMLButtonElement>(container, "[data-review-batch-filter]")!);
+    expect(Array.from(container.querySelectorAll("[data-review-card]")).map((card) =>
+      card.getAttribute("data-review-card"),
+    )).toEqual(["CP-003"]);
+    fireEvent.click(byData<HTMLButtonElement>(container, "[data-review-batch-filter]")!);
+    expect(container.querySelectorAll("[data-review-card]")).toHaveLength(2);
   });
 
   it("shows the empty state when nothing is pending", () => {
@@ -360,9 +490,11 @@ describe("ReviewQueue", () => {
       />,
     );
     expect(byData(container, '[data-review-select="CP-001"]')).toBeTruthy();
-    expect(byData(container, '[data-review-select="CP-004"]')).toBeNull();
-    expect(byData(container, '[data-review-select="CP-005"]')).toBeNull();
-    expect(byData(container, '[data-review-select="CP-003"]')).toBeNull();
+    for (const id of ["CP-004", "CP-005", "CP-003"]) {
+      const checkbox = byData<HTMLElement>(container, `[data-review-select="${id}"]`)!;
+      expect(checkbox.getAttribute("aria-disabled")).toBe("true");
+      expect(checkbox.getAttribute("title")).toBeTruthy();
+    }
 
     const batch = byData<HTMLButtonElement>(container, "[data-review-batch-accept]")!;
     expect(batch.disabled).toBe(true);
@@ -413,7 +545,7 @@ describe("ReviewQueue", () => {
       target: { value: "来源不足" },
     });
     const submit = within(card)
-      .getAllByRole("button", { name: copy.reject })
+      .getAllByRole("button", { name: copy.rejectConfirm })
       .find((button) => !button.hasAttribute("data-review-action"))!;
     fireEvent.click(submit);
     expect(handlers.onReject).toHaveBeenCalledWith("CP-001", "来源不足");
@@ -564,6 +696,8 @@ describe("ReviewQueue", () => {
       />,
     );
     const card = byData(container, '[data-review-card="CP-001"]')!;
+    expect(byData(card, "[data-evidence-ref]")).toBeNull();
+    expandEvidence(card);
     const evidenceCard = byData<HTMLButtonElement>(card, '[data-evidence-ref="MAT-001#p-02"]')!;
     expect(evidenceCard.getAttribute("data-review-locate")).toBe("MAT-001#p-02");
     expect(evidenceCard.querySelector("[data-evidence-meta]")?.textContent).toContain("来源：客户现场");
@@ -573,6 +707,160 @@ describe("ReviewQueue", () => {
     fireEvent.click(evidenceCard);
     expect(handlers.onLocate).toHaveBeenCalledWith("MAT-001#p-02");
     expect(byData(card, "[data-review-unresolved]")?.textContent).toBe(copy.unresolvedRef);
+  });
+
+  it("expands only the first pending row by default and keeps a single open accordion", () => {
+    const second = proposal({
+      id: "CP-002",
+      candidateIds: ["CF-002"],
+      fingerprint: "pfp-2",
+      target: { kind: "new", categoryKey: "business_rule", title: "新规则" },
+      kind: "new",
+    });
+    const { container } = render(
+      <ReviewQueue
+        store={store([proposal(), second], [candidate(), candidate({ id: "CF-002", fingerprint: "fp-2" })])}
+        catalog={baseCatalog}
+        actor="张三"
+        {...queueHandlers()}
+      />,
+    );
+    const firstCard = byData(container, '[data-review-card="CP-001"]')!;
+    const secondCard = byData(container, '[data-review-card="CP-002"]')!;
+    expect(firstCard.getAttribute("data-review-expanded")).toBe("true");
+    expect(secondCard.getAttribute("data-review-expanded")).toBe("false");
+    expect(byData(firstCard, "[data-review-detail]")).toBeTruthy();
+    expect(byData(secondCard, "[data-review-detail]")).toBeNull();
+
+    fireEvent.click(byData<HTMLButtonElement>(secondCard, "[data-review-expand]")!);
+    expect(secondCard.getAttribute("data-review-expanded")).toBe("true");
+    expect(firstCard.getAttribute("data-review-expanded")).toBe("false");
+    expect(byData(secondCard, "[data-review-detail]")).toBeTruthy();
+    expect(byData(firstCard, "[data-review-detail]")).toBeNull();
+
+    fireEvent.click(byData<HTMLButtonElement>(secondCard, "[data-review-expand]")!);
+    expect(secondCard.getAttribute("data-review-expanded")).toBe("false");
+    expect(byData(container, "[data-review-detail]")).toBeNull();
+  });
+
+  it("shows compact rows with demoted metadata and collapsed evidence", () => {
+    const { container } = render(
+      <ReviewQueue
+        store={store([proposal()], [candidate()])}
+        catalog={materialCatalog}
+        actor="张三"
+        {...queueHandlers()}
+      />,
+    );
+    const card = byData(container, '[data-review-card="CP-001"]')!;
+    expect(byData(card, "[data-review-kind-label]")?.textContent).toBe(copy.kindShort.update);
+    expect(byData(card, "[data-review-confidence]")?.getAttribute("aria-label")).toBe(copy.confidence.high);
+    expect(card.textContent).toContain(copy.materialCount(1));
+    expect(byData(card, "[data-review-metadata]")?.textContent).toContain(copy.metadataLabels.id);
+    expect(byData(card, "[data-review-metadata]")?.textContent).toContain("CP-001");
+    const evidenceToggle = byData<HTMLButtonElement>(card, "[data-review-evidence-toggle]")!;
+    expect(evidenceToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(evidenceToggle.textContent).toContain(copy.evidenceSummary(1, "客户访谈"));
+    expect(evidenceToggle.textContent).toContain(copy.evidenceToggle(1));
+    expect(byData(card, "[data-review-source]")).toBeNull();
+    fireEvent.click(evidenceToggle);
+    expect(byData(card, "[data-review-source]")).toBeTruthy();
+  });
+
+  it("collapses the replaced current lines inside the expanded diff by default", () => {
+    const { container } = render(
+      <ReviewQueue store={store([proposal()], [candidate()])} catalog={baseCatalog} actor="张三" {...queueHandlers()} />,
+    );
+    const card = byData(container, '[data-review-card="CP-001"]')!;
+    expect(byData(card, "[data-review-diff]")).toBeTruthy();
+    expect(byData(card, "[data-review-diff-removed]")).toBeNull();
+    fireEvent.click(within(card).getByText(copy.diffRemovedShow));
+    expect(byData(card, "[data-review-diff-removed]")).toBeTruthy();
+  });
+
+  it("moves processed proposals and review history into their own tabs", () => {
+    const onLocateEntry = vi.fn();
+    const accepted = proposal({ id: "CP-009", status: "已接受", fingerprint: "pfp-9" });
+    const { container } = render(
+      <ReviewQueue
+        store={store([accepted], [candidate()], [record({ id: "RR-009", entryId: "BR-001" })])}
+        catalog={baseCatalog}
+        actor="张三"
+        onLocateEntry={onLocateEntry}
+        {...queueHandlers()}
+      />,
+    );
+    expect(byData(container, '[data-review-tab="pending"]')?.textContent).toBe(copy.tabPending(0));
+    expect(byData(container, '[data-review-tab="processed"]')?.textContent).toBe(copy.tabProcessed(1));
+    expect(byData(container, '[data-review-tab="history"]')?.textContent).toBe(copy.tabHistory(1));
+    expect(byData(container, "[data-review-empty]")).toBeTruthy();
+    expect(byData(container, "[data-review-processed]")).toBeNull();
+
+    fireEvent.click(byData<HTMLButtonElement>(container, '[data-review-tab="processed"]')!);
+    const item = byData(container, '[data-review-processed-item="CP-009"]')!;
+    expect(item.getAttribute("data-review-processed-status")).toBe("已接受");
+
+    fireEvent.click(byData<HTMLButtonElement>(container, '[data-review-tab="history"]')!);
+    const history = byData(container, "[data-review-history]")!;
+    fireEvent.click(within(history).getByRole("button", { name: "BR-001" }));
+    expect(onLocateEntry).toHaveBeenCalledWith("BR-001");
+  });
+
+  it("excludes missing-target proposals from selectable items and explains disabled ones", () => {
+    const missing = proposal({
+      id: "CP-002",
+      candidateIds: ["CF-002"],
+      fingerprint: "pfp-2",
+      target: { kind: "update", categoryKey: "business_rule", entryId: "BR-999", docId: "doc-br" },
+    });
+    const handlers = queueHandlers();
+    const { container } = render(
+      <ReviewQueue
+        store={store([proposal(), missing], [candidate(), candidate({ id: "CF-002", fingerprint: "fp-2" })])}
+        catalog={baseCatalog}
+        actor="张三"
+        {...handlers}
+      />,
+    );
+    expect(byData(container, '[data-review-select="CP-002"]')?.getAttribute("aria-disabled")).toBe("true");
+    expect(byData(container, '[data-review-select="CP-002"]')?.getAttribute("title")).toBe(
+      copy.selectBlockedTargetMissing,
+    );
+    expect(byData(container, "[data-review-batch-selectable]")?.textContent).toBe(copy.batchSelectable(1));
+    fireEvent.click(byData<HTMLButtonElement>(container, "[data-review-select-all]")!);
+    expect(byData(container, "[data-review-batch-selected]")?.textContent).toBe(copy.batchSelected(1));
+    fireEvent.click(byData<HTMLButtonElement>(container, "[data-review-batch-accept]")!);
+    expect(handlers.onBatchAccept).toHaveBeenCalledWith(["CP-001"]);
+  });
+
+  it("offers a jump back to the materials zone from the empty state", () => {
+    const onGoMaterials = vi.fn();
+    const { container } = render(
+      <ReviewQueue
+        store={store([])}
+        catalog={baseCatalog}
+        actor="张三"
+        onGoMaterials={onGoMaterials}
+        {...queueHandlers()}
+      />,
+    );
+    expect(byData(container, "[data-review-empty]")?.textContent).toContain(copy.emptyTitle);
+    fireEvent.click(byData<HTMLButtonElement>(container, "[data-review-go-materials]")!);
+    expect(onGoMaterials).toHaveBeenCalled();
+  });
+
+  it("disables saving a modified acceptance when the title is empty", () => {
+    const handlers = queueHandlers();
+    const { container } = render(
+      <ReviewQueue store={store([proposal()], [candidate()])} catalog={baseCatalog} actor="张三" {...handlers} />,
+    );
+    const card = byData(container, '[data-review-card="CP-001"]')!;
+    fireEvent.click(byData<HTMLButtonElement>(card, '[data-review-action="modify"]')!);
+    fireEvent.change(byData<HTMLInputElement>(card, '[data-review-edit="title"]')!, {
+      target: { value: "   " },
+    });
+    const save = screen.getByRole("button", { name: copy.saveModified }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
   });
 });
 

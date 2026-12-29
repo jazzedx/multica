@@ -242,7 +242,9 @@ body[data-view="notes"] .screen[data-screen="notes"]{display:flex}
 .zrail .zbadge{margin-left:auto;font-size:11px;color:var(--muted-foreground);background:var(--muted);border-radius:999px;padding:0 6px;line-height:16px;min-width:18px;text-align:center}
 .zrail .zbadge.warn{background:var(--warning-soft);color:var(--warning)}
 .zrail .zbadge.info{background:var(--info-soft);color:var(--info)}
-.zrail .zgroup{margin-top:12px;padding:0 8px 4px;font-size:11px;color:var(--faint-foreground);letter-spacing:.02em}
+.zrail .divider{height:1px;background:var(--sidebar-border);margin:6px 8px;flex:none}
+.zrail .idx{width:16px;height:16px;flex:none;border-radius:50%;background:var(--muted);color:var(--muted-foreground);font-size:10px;font-weight:600;line-height:1;display:inline-flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.zrail button[aria-current="page"] .idx{background:color-mix(in oklab,var(--brand) 10%,transparent);color:var(--brand)}
 .zrail .zfoot{margin-top:auto;padding-top:12px;border-top:1px solid var(--border)}
 .content{flex:1;min-width:0;display:flex;flex-direction:column}
 .pagehead{display:flex;align-items:flex-start;gap:12px;padding:16px 20px 10px}
@@ -417,7 +419,8 @@ body[data-width="1024"] .wbswitch{display:none}
 body[data-width="1024"] .cmp{grid-template-columns:1fr}
 body[data-width="720"] .space{flex-direction:column}
 body[data-width="720"] .zrail{width:auto;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border);padding:8px}
-body[data-width="720"] .zrail .proj,body[data-width="720"] .zrail .zgroup,body[data-width="720"] .zrail .zfoot{display:none}
+body[data-width="720"] .zrail .proj,body[data-width="720"] .zrail .zfoot{display:none}
+body[data-width="720"] .zrail .divider{width:1px;height:16px;margin:0 4px;flex:none}
 body[data-width="720"] .zrail button{width:auto;white-space:nowrap}
 body[data-width="720"] .split,body[data-width="720"] .split.kb,body[data-width="720"] .split.req{grid-template-columns:1fr}
 body[data-width="720"] .statgrid{grid-template-columns:repeat(2,1fr)}
@@ -510,11 +513,11 @@ body[data-width="720"] .hide-narrow{display:none}
     <nav class="zrail" aria-label="调研区域">
       <div class="proj"><svg class="i i-sm"><use href="#i-folder"/></svg><span>华东仓储 WMS 升级<small>Multica 项目</small></span></div>
       <button aria-current="page"><svg class="i i-sm"><use href="#i-gauge"/></svg>概览</button>
-      <div class="zgroup">三层</div>
-      <button data-goto="materials"><svg class="i i-sm"><use href="#i-file"/></svg>资料 <span class="zbadge">4</span></button>
-      <button data-goto="knowledge"><svg class="i i-sm"><use href="#i-book"/></svg>知识 <span class="zbadge">12</span></button>
-      <button data-goto="reqs"><svg class="i i-sm"><use href="#i-check"/></svg>需求 <span class="zbadge">6</span></button>
-      <div class="zgroup">推进</div>
+      <div class="divider"></div>
+      <button data-goto="materials" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-file"/></svg><span class="idx">1</span>资料 <span class="zbadge">4</span></button>
+      <button data-goto="knowledge" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-book"/></svg><span class="idx">2</span>知识 <span class="zbadge">12</span></button>
+      <button data-goto="reqs" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-check"/></svg><span class="idx">3</span>候选需求 <span class="zbadge">6</span></button>
+      <div class="divider"></div>
       <button data-goto="gaps"><svg class="i i-sm"><use href="#i-help"/></svg>缺口与追问 <span class="zbadge warn">5</span></button>
       <button data-goto="deliver"><svg class="i i-sm"><use href="#i-send"/></svg>交付物 <span class="zbadge">1</span></button>
     </nav>
@@ -595,11 +598,11 @@ body[data-width="720"] .hide-narrow{display:none}
     <nav class="zrail">
       <div class="proj"><svg class="i i-sm"><use href="#i-folder"/></svg><span>华东仓储 WMS 升级<small>Multica 项目</small></span></div>
       <button data-goto="overview"><svg class="i i-sm"><use href="#i-gauge"/></svg>概览</button>
-      <div class="zgroup">三层</div>
-      <button aria-current="page"><svg class="i i-sm"><use href="#i-file"/></svg>资料 <span class="zbadge">5</span></button>
-      <button data-goto="knowledge"><svg class="i i-sm"><use href="#i-book"/></svg>知识 <span class="zbadge">12</span></button>
-      <button data-goto="reqs"><svg class="i i-sm"><use href="#i-check"/></svg>需求 <span class="zbadge">6</span></button>
-      <div class="zgroup">推进</div>
+      <div class="divider"></div>
+      <button aria-current="page" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-file"/></svg><span class="idx">1</span>资料 <span class="zbadge">5</span></button>
+      <button data-goto="knowledge" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-book"/></svg><span class="idx">2</span>知识 <span class="zbadge">12</span></button>
+      <button data-goto="reqs" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-check"/></svg><span class="idx">3</span>候选需求 <span class="zbadge">6</span></button>
+      <div class="divider"></div>
       <button data-goto="gaps"><svg class="i i-sm"><use href="#i-help"/></svg>缺口与追问 <span class="zbadge warn">5</span></button>
       <button data-goto="deliver"><svg class="i i-sm"><use href="#i-send"/></svg>交付物 <span class="zbadge">1</span></button>
     </nav>
@@ -730,11 +733,11 @@ body[data-width="720"] .hide-narrow{display:none}
     <nav class="zrail">
       <div class="proj"><svg class="i i-sm"><use href="#i-folder"/></svg><span>华东仓储 WMS 升级<small>Multica 项目</small></span></div>
       <button data-goto="overview"><svg class="i i-sm"><use href="#i-gauge"/></svg>概览</button>
-      <div class="zgroup">三层</div>
-      <button data-goto="materials"><svg class="i i-sm"><use href="#i-file"/></svg>资料 <span class="zbadge">5</span></button>
-      <button aria-current="page"><svg class="i i-sm"><use href="#i-book"/></svg>知识 <span class="zbadge">12</span></button>
-      <button data-goto="reqs"><svg class="i i-sm"><use href="#i-check"/></svg>需求 <span class="zbadge">6</span></button>
-      <div class="zgroup">推进</div>
+      <div class="divider"></div>
+      <button data-goto="materials" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-file"/></svg><span class="idx">1</span>资料 <span class="zbadge">5</span></button>
+      <button aria-current="page" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-book"/></svg><span class="idx">2</span>知识 <span class="zbadge">12</span></button>
+      <button data-goto="reqs" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-check"/></svg><span class="idx">3</span>候选需求 <span class="zbadge">6</span></button>
+      <div class="divider"></div>
       <button data-goto="gaps"><svg class="i i-sm"><use href="#i-help"/></svg>缺口与追问 <span class="zbadge warn">5</span></button>
       <button data-goto="deliver"><svg class="i i-sm"><use href="#i-send"/></svg>交付物 <span class="zbadge">1</span></button>
     </nav>
@@ -863,11 +866,11 @@ body[data-width="720"] .hide-narrow{display:none}
     <nav class="zrail">
       <div class="proj"><svg class="i i-sm"><use href="#i-folder"/></svg><span>华东仓储 WMS 升级<small>Multica 项目</small></span></div>
       <button data-goto="overview"><svg class="i i-sm"><use href="#i-gauge"/></svg>概览</button>
-      <div class="zgroup">三层</div>
-      <button data-goto="materials"><svg class="i i-sm"><use href="#i-file"/></svg>资料 <span class="zbadge">5</span></button>
-      <button aria-current="page"><svg class="i i-sm"><use href="#i-book"/></svg>知识 <span class="zbadge">12</span></button>
-      <button data-goto="reqs"><svg class="i i-sm"><use href="#i-check"/></svg>需求 <span class="zbadge">6</span></button>
-      <div class="zgroup">推进</div>
+      <div class="divider"></div>
+      <button data-goto="materials" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-file"/></svg><span class="idx">1</span>资料 <span class="zbadge">5</span></button>
+      <button aria-current="page" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-book"/></svg><span class="idx">2</span>知识 <span class="zbadge">12</span></button>
+      <button data-goto="reqs" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-check"/></svg><span class="idx">3</span>候选需求 <span class="zbadge">6</span></button>
+      <div class="divider"></div>
       <button data-goto="gaps"><svg class="i i-sm"><use href="#i-help"/></svg>缺口与追问 <span class="zbadge warn">5</span></button>
       <button data-goto="deliver"><svg class="i i-sm"><use href="#i-send"/></svg>交付物 <span class="zbadge">1</span></button>
     </nav>
@@ -955,11 +958,11 @@ body[data-width="720"] .hide-narrow{display:none}
     <nav class="zrail">
       <div class="proj"><svg class="i i-sm"><use href="#i-folder"/></svg><span>华东仓储 WMS 升级<small>Multica 项目</small></span></div>
       <button data-goto="overview"><svg class="i i-sm"><use href="#i-gauge"/></svg>概览</button>
-      <div class="zgroup">三层</div>
-      <button data-goto="materials"><svg class="i i-sm"><use href="#i-file"/></svg>资料 <span class="zbadge">5</span></button>
-      <button aria-current="page"><svg class="i i-sm"><use href="#i-book"/></svg>知识 <span class="zbadge">12</span></button>
-      <button data-goto="reqs"><svg class="i i-sm"><use href="#i-check"/></svg>需求 <span class="zbadge">6</span></button>
-      <div class="zgroup">推进</div>
+      <div class="divider"></div>
+      <button data-goto="materials" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-file"/></svg><span class="idx">1</span>资料 <span class="zbadge">5</span></button>
+      <button aria-current="page" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-book"/></svg><span class="idx">2</span>知识 <span class="zbadge">12</span></button>
+      <button data-goto="reqs" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-check"/></svg><span class="idx">3</span>候选需求 <span class="zbadge">6</span></button>
+      <div class="divider"></div>
       <button data-goto="gaps"><svg class="i i-sm"><use href="#i-help"/></svg>缺口与追问 <span class="zbadge warn">5</span></button>
       <button data-goto="deliver"><svg class="i i-sm"><use href="#i-send"/></svg>交付物 <span class="zbadge">1</span></button>
     </nav>
@@ -1000,11 +1003,11 @@ body[data-width="720"] .hide-narrow{display:none}
     <nav class="zrail">
       <div class="proj"><svg class="i i-sm"><use href="#i-folder"/></svg><span>华东仓储 WMS 升级<small>Multica 项目</small></span></div>
       <button data-goto="overview"><svg class="i i-sm"><use href="#i-gauge"/></svg>概览</button>
-      <div class="zgroup">三层</div>
-      <button data-goto="materials"><svg class="i i-sm"><use href="#i-file"/></svg>资料 <span class="zbadge">5</span></button>
-      <button data-goto="knowledge"><svg class="i i-sm"><use href="#i-book"/></svg>知识 <span class="zbadge">12</span></button>
-      <button aria-current="page"><svg class="i i-sm"><use href="#i-check"/></svg>需求 <span class="zbadge">6</span></button>
-      <div class="zgroup">推进</div>
+      <div class="divider"></div>
+      <button data-goto="materials" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-file"/></svg><span class="idx">1</span>资料 <span class="zbadge">5</span></button>
+      <button data-goto="knowledge" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-book"/></svg><span class="idx">2</span>知识 <span class="zbadge">12</span></button>
+      <button aria-current="page" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-check"/></svg><span class="idx">3</span>候选需求 <span class="zbadge">6</span></button>
+      <div class="divider"></div>
       <button data-goto="gaps"><svg class="i i-sm"><use href="#i-help"/></svg>缺口与追问 <span class="zbadge warn">5</span></button>
       <button data-goto="deliver"><svg class="i i-sm"><use href="#i-send"/></svg>交付物 <span class="zbadge">1</span></button>
     </nav>
@@ -1070,11 +1073,11 @@ body[data-width="720"] .hide-narrow{display:none}
     <nav class="zrail">
       <div class="proj"><svg class="i i-sm"><use href="#i-folder"/></svg><span>华东仓储 WMS 升级<small>Multica 项目</small></span></div>
       <button data-goto="overview"><svg class="i i-sm"><use href="#i-gauge"/></svg>概览</button>
-      <div class="zgroup">三层</div>
-      <button data-goto="materials"><svg class="i i-sm"><use href="#i-file"/></svg>资料 <span class="zbadge">5</span></button>
-      <button data-goto="knowledge"><svg class="i i-sm"><use href="#i-book"/></svg>知识 <span class="zbadge">12</span></button>
-      <button aria-current="page" data-goto="reqs"><svg class="i i-sm"><use href="#i-check"/></svg>需求 <span class="zbadge">6</span></button>
-      <div class="zgroup">推进</div>
+      <div class="divider"></div>
+      <button data-goto="materials" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-file"/></svg><span class="idx">1</span>资料 <span class="zbadge">5</span></button>
+      <button data-goto="knowledge" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-book"/></svg><span class="idx">2</span>知识 <span class="zbadge">12</span></button>
+      <button aria-current="page" data-goto="reqs" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-check"/></svg><span class="idx">3</span>候选需求 <span class="zbadge">6</span></button>
+      <div class="divider"></div>
       <button data-goto="gaps"><svg class="i i-sm"><use href="#i-help"/></svg>缺口与追问 <span class="zbadge warn">5</span></button>
       <button data-goto="deliver"><svg class="i i-sm"><use href="#i-send"/></svg>交付物 <span class="zbadge">1</span></button>
     </nav>
@@ -1161,11 +1164,11 @@ body[data-width="720"] .hide-narrow{display:none}
     <nav class="zrail">
       <div class="proj"><svg class="i i-sm"><use href="#i-folder"/></svg><span>华东仓储 WMS 升级<small>Multica 项目</small></span></div>
       <button data-goto="overview"><svg class="i i-sm"><use href="#i-gauge"/></svg>概览</button>
-      <div class="zgroup">三层</div>
-      <button data-goto="materials"><svg class="i i-sm"><use href="#i-file"/></svg>资料 <span class="zbadge">5</span></button>
-      <button data-goto="knowledge"><svg class="i i-sm"><use href="#i-book"/></svg>知识 <span class="zbadge">12</span></button>
-      <button data-goto="reqs"><svg class="i i-sm"><use href="#i-check"/></svg>需求 <span class="zbadge">6</span></button>
-      <div class="zgroup">推进</div>
+      <div class="divider"></div>
+      <button data-goto="materials" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-file"/></svg><span class="idx">1</span>资料 <span class="zbadge">5</span></button>
+      <button data-goto="knowledge" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-book"/></svg><span class="idx">2</span>知识 <span class="zbadge">12</span></button>
+      <button data-goto="reqs" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-check"/></svg><span class="idx">3</span>候选需求 <span class="zbadge">6</span></button>
+      <div class="divider"></div>
       <button aria-current="page"><svg class="i i-sm"><use href="#i-help"/></svg>缺口与追问 <span class="zbadge warn">5</span></button>
       <button data-goto="deliver"><svg class="i i-sm"><use href="#i-send"/></svg>交付物 <span class="zbadge">1</span></button>
     </nav>
@@ -1225,11 +1228,11 @@ body[data-width="720"] .hide-narrow{display:none}
     <nav class="zrail">
       <div class="proj"><svg class="i i-sm"><use href="#i-folder"/></svg><span>华东仓储 WMS 升级<small>Multica 项目</small></span></div>
       <button data-goto="overview"><svg class="i i-sm"><use href="#i-gauge"/></svg>概览</button>
-      <div class="zgroup">三层</div>
-      <button data-goto="materials"><svg class="i i-sm"><use href="#i-file"/></svg>资料 <span class="zbadge">5</span></button>
-      <button data-goto="knowledge"><svg class="i i-sm"><use href="#i-book"/></svg>知识 <span class="zbadge">12</span></button>
-      <button data-goto="reqs"><svg class="i i-sm"><use href="#i-check"/></svg>需求 <span class="zbadge">6</span></button>
-      <div class="zgroup">推进</div>
+      <div class="divider"></div>
+      <button data-goto="materials" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-file"/></svg><span class="idx">1</span>资料 <span class="zbadge">5</span></button>
+      <button data-goto="knowledge" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-book"/></svg><span class="idx">2</span>知识 <span class="zbadge">12</span></button>
+      <button data-goto="reqs" title="调研三层：证据 → 知识 → 需求"><svg class="i i-sm"><use href="#i-check"/></svg><span class="idx">3</span>候选需求 <span class="zbadge">6</span></button>
+      <div class="divider"></div>
       <button data-goto="gaps"><svg class="i i-sm"><use href="#i-help"/></svg>缺口与追问 <span class="zbadge warn">5</span></button>
       <button aria-current="page"><svg class="i i-sm"><use href="#i-send"/></svg>交付物 <span class="zbadge">1</span></button>
     </nav>

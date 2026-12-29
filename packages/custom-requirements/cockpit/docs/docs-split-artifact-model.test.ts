@@ -112,6 +112,7 @@ describe("VTX-341 split artifact model", () => {
     ]).flatMap((feature) => feature.stories);
     const precheck = splitArtifactPrecheck(stories, OPTIONS);
     expect(precheck.passed).toBe(true);
+    expect(precheck.state).toBe("passed");
     expect(precheck.items).toEqual([]);
   });
 
@@ -153,6 +154,9 @@ describe("VTX-341 split artifact model", () => {
 
   it("cannot accept an empty or source-broken split", () => {
     const precheck = splitArtifactPrecheck([], OPTIONS);
+    expect(precheck.passed).toBe(false);
+    expect(precheck.state).toBe("empty");
+    expect(precheck.checks).toEqual(["暂无拆分项，无法执行来源预检"]);
     expect(splitArtifactCanAccept([], precheck, [])).toBe(false);
     const broken = buildSplitArtifactFeatures([story({ sources: [] })]).flatMap(
       (feature) => feature.stories,

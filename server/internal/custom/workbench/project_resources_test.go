@@ -220,10 +220,7 @@ func TestProjectQuestionAttachesProjectResourcesForResearchStagesOnly(t *testing
 		if len(runner.enqueued) != 1 {
 			t.Fatalf("stage %q enqueued %d tasks, want 1", tc.stage, len(runner.enqueued))
 		}
-		ctx, ok := ParseTaskContext(runner.enqueued[0].Context)
-		if !ok {
-			t.Fatalf("stage %q task context is not a workbench task context", tc.stage)
-		}
+		ctx := parseEnqueuedContext(t, runner.enqueued[0].Context)
 		if ctx.AttachProjectResources != tc.want {
 			t.Fatalf("stage %q attach = %t, want %t", tc.stage, ctx.AttachProjectResources, tc.want)
 		}

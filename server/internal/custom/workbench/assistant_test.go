@@ -133,6 +133,31 @@ func (s *fakeStore) ListCommentsForIssue(_ context.Context, _ db.ListCommentsFor
 	return s.comments, nil
 }
 
+func (s *fakeStore) CreateComment(_ context.Context, arg db.CreateCommentParams) (db.CreateCommentRow, error) {
+	s.read("CreateComment")
+	comment := db.Comment{
+		ID:           arg.ID,
+		IssueID:      arg.IssueID,
+		WorkspaceID:  arg.WorkspaceID,
+		AuthorType:   arg.AuthorType,
+		AuthorID:     arg.AuthorID,
+		Content:      arg.Content,
+		Type:         arg.Type,
+		SourceTaskID: arg.SourceTaskID,
+	}
+	s.comments = append(s.comments, comment)
+	return db.CreateCommentRow{
+		ID:           arg.ID,
+		IssueID:      arg.IssueID,
+		WorkspaceID:  arg.WorkspaceID,
+		AuthorType:   arg.AuthorType,
+		AuthorID:     arg.AuthorID,
+		Content:      arg.Content,
+		Type:         arg.Type,
+		SourceTaskID: arg.SourceTaskID,
+	}, nil
+}
+
 func (s *fakeStore) ListAttachmentsByIssue(_ context.Context, _ db.ListAttachmentsByIssueParams) ([]db.Attachment, error) {
 	s.read("ListAttachmentsByIssue")
 	return s.attachments, nil
@@ -227,23 +252,29 @@ func (m *fakeModel) ResolveAssistant(_ context.Context, _ Actor, _ string, _ str
 	return AgentRef{}, nil
 }
 
-func (m *fakeModel) EnqueueTask(ctx context.Context, req TaskEnqueue) (string, error) {
+func (m *fakeModel) EnqueueWorkbenchChat(ctx context.Context, req ChatTurnEnqueue) (ChatTurnReceipt, error) {
 	m.calls++
-	m.systemPrompt = req.SystemPrompt
-	m.userPrompt = req.UserPrompt
+	m.systemPrompt = req.Context.SystemPrompt
+	m.userPrompt = req.Context.UserPrompt
 	if m.block {
 		<-ctx.Done()
-		return "", ctx.Err()
+		return ChatTurnReceipt{}, ctx.Err()
 	}
 	if m.err != nil {
-		return "", m.err
+		return ChatTurnReceipt{}, m.err
 	}
 	if m.tasks == nil {
 		m.tasks = map[string]TaskState{}
 	}
 	result, _ := json.Marshal(map[string]string{"output": m.raw})
-	m.tasks[req.ID] = TaskState{ID: req.ID, Status: "completed", Context: req.Context, Result: result}
-	return req.ID, nil
+	tc := req.Context
+	tc.CarrierChatSessionID = testCarrierChatSessionID
+	raw, err := MarshalChatTurnContext(tc)
+	if err != nil {
+		return ChatTurnReceipt{}, err
+	}
+	m.tasks[req.TaskID] = TaskState{ID: req.TaskID, Status: "completed", Context: raw, Result: result}
+	return ChatTurnReceipt{TaskID: req.TaskID, ChatSessionID: testCarrierChatSessionID}, nil
 }
 
 func (m *fakeModel) LoadTask(_ context.Context, taskID string) (TaskState, error) {

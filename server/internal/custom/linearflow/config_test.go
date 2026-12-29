@@ -136,12 +136,9 @@ func TestDefaultConfigLoadsLikeCurrentDeclaration(t *testing.T) {
 		}
 	}
 
-	skippable := map[string]bool{
-		SelfReviewStatusKey: true, TestStatusKey: true,
-	}
 	for _, column := range decl.Columns {
-		if column.Skippable != skippable[column.Key] {
-			t.Errorf("%s skippable = %v, want %v", column.Key, column.Skippable, skippable[column.Key])
+		if column.Skippable {
+			t.Errorf("%s skippable = true, want every stage kept (the gates carry per-stage instructions)", column.Key)
 		}
 	}
 	if !byKey[BlockedStatusKey].MemberExit {
@@ -153,7 +150,7 @@ func TestDefaultConfigLoadsLikeCurrentDeclaration(t *testing.T) {
 		SelfReviewStatusKey: true, TestStatusKey: true, MergeStatusKey: true,
 	}
 	maxReturns := map[string]int{
-		DesignStatusKey: 3, DevStatusKey: 3, SelfReviewStatusKey: 3, TestStatusKey: 3, MergeStatusKey: 3,
+		DevStatusKey: 3, SelfReviewStatusKey: 3, TestStatusKey: 3, MergeStatusKey: 3,
 	}
 	for _, column := range decl.Columns {
 		if column.Strict != strict[column.Key] {
@@ -167,7 +164,7 @@ func TestDefaultConfigLoadsLikeCurrentDeclaration(t *testing.T) {
 	routes := map[string][2]string{
 		BacklogStatusKey:      {InitialStatusKey, ""},
 		InitialStatusKey:      {DesignReviewStatusKey, ""},
-		DesignStatusKey:       {DesignReviewStatusKey, InitialStatusKey},
+		DesignStatusKey:       {DesignReviewStatusKey, ""},
 		DesignReviewStatusKey: {DevStatusKey, DesignStatusKey},
 		DevStatusKey:          {SelfReviewStatusKey, DesignStatusKey},
 		SelfReviewStatusKey:   {TestStatusKey, DevStatusKey},
@@ -184,22 +181,28 @@ func TestDefaultConfigLoadsLikeCurrentDeclaration(t *testing.T) {
 		}
 	}
 
-	// The circuit breaker is appended to stages with a back route and no
-	// breaker of their own, but not to the blocked column or stages that state
-	// their own rule.
+	// The shared circuit breaker is appended only to agent stages that send
+	// issues back and carry no breaker of their own.
 	breaker := "熔断规则：同一问题在同一环节被反复打回或连续失败达到 3 次时"
-	for _, key := range []string{DesignStatusKey, DevStatusKey, MergeStatusKey} {
+	for _, key := range []string{DevStatusKey, MergeStatusKey} {
 		if got := byKey[key].Instructions; !strings.Contains(got, breaker) {
 			t.Errorf("%s instructions do not carry the circuit breaker", key)
 		}
 	}
-	for _, key := range []string{DesignReviewStatusKey, ReviewStatusKey, SelfReviewStatusKey, TestStatusKey, BlockedStatusKey} {
+	for _, key := range []string{InitialStatusKey, DesignStatusKey, DesignReviewStatusKey, ReviewStatusKey, SelfReviewStatusKey, TestStatusKey, BlockedStatusKey} {
 		if got := byKey[key].Instructions; strings.Contains(got, breaker) {
 			t.Errorf("%s instructions should not carry the shared circuit breaker: %q", key, got)
 		}
 	}
-	if got := byKey[BlockedStatusKey].Instructions; !strings.Contains(got, "达到 3 次") || got != byKey[BlockedStatusKey].Description {
-		t.Errorf("阻塞/需介入 instructions = %q, want its description", got)
+	// The blocked column documents the breaker count in its own instructions
+	// file and in its status description.
+	if got := byKey[BlockedStatusKey].Instructions; !strings.Contains(got, "达到 3 次") || !strings.Contains(byKey[BlockedStatusKey].Description, "达到 3 次") {
+		t.Errorf("阻塞/需介入 instructions = %q, want the breaker count in its instructions and description", got)
+	}
+	for _, key := range []string{DesignReviewStatusKey, ReviewStatusKey, BlockedStatusKey} {
+		if got := byKey[key].Instructions; got == byKey[key].Description {
+			t.Errorf("%s instructions = its description, want a dedicated gate brief", key)
+		}
 	}
 
 	wantAgents := map[string]string{
@@ -308,6 +311,36 @@ func TestExternalConfigOverridesDefault(t *testing.T) {
 	}
 	if strings.Contains(designer.Instructions, humanOwnerPlaceholder) {
 		t.Errorf("FlowDesigner prompt still carries the placeholder: %q", designer.Instructions)
+	}
+}
+
+func TestMaxReturnsPlaceholderFallsBackWhenNoColumnSetsIt(t *testing.T) {
+	dir := writeDefaultConfigDir(t)
+	for i := 0; i < 4; i++ {
+		editConfigFile(t, dir, "pipeline.yaml", "    max_returns: 3\n", "    max_returns: 0\n")
+	}
+	t.Setenv(EnvConfigDir, dir)
+
+	cfg, err := FromEnv()
+	if err != nil {
+		t.Fatalf("FromEnv: %v", err)
+	}
+	decl := cfg.Declaration
+	for _, column := range decl.Columns {
+		if strings.Contains(column.Instructions, maxReturnsPlaceholder) || strings.Contains(column.Description, maxReturnsPlaceholder) {
+			t.Errorf("column %q still carries the max_returns placeholder", column.Key)
+		}
+		if column.Key == BlockedStatusKey && !strings.Contains(column.Description, "达到 3 次") {
+			t.Errorf("blocked description = %q, want the default breaker count", column.Description)
+		}
+	}
+	for _, agent := range decl.Agents {
+		if strings.Contains(agent.Instructions, maxReturnsPlaceholder) {
+			t.Errorf("agent %q still carries the max_returns placeholder", agent.Name)
+		}
+		if agent.Name == devAgent && !strings.Contains(agent.Instructions, "达到 3 次") {
+			t.Errorf("%s prompt = %q, want the default breaker count", devAgent, agent.Instructions)
+		}
 	}
 }
 
@@ -499,7 +532,7 @@ func TestConfigValidationFailures(t *testing.T) {
 			name: "status description missing",
 			edit: func(t *testing.T, dir string) {
 				editConfigFile(t, dir, "pipeline.yaml",
-					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"拆解任务、生成技术方案与接口契约（Spec）。\"",
+					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"拆解任务、生成技术方案与接口契约（Spec）。方案被打回后在此列重做；本列只向前流转到方案确认，确需人工介入时转阻塞。\"",
 					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"\"")
 			},
 			want: []string{`status "flow_design"`, "description must not be empty"},
@@ -522,8 +555,8 @@ func TestConfigValidationFailures(t *testing.T) {
 			name: "next route missing",
 			edit: func(t *testing.T, dir string) {
 				editConfigFile(t, dir, "pipeline.yaml",
-					"    strict: true\n    max_returns: 3\n    next_status_key: \"flow_design_review\"\n    back_status_key: \"todo\"",
-					"    strict: true\n    max_returns: 3\n    next_status_key: \"flow_xxx\"\n    back_status_key: \"todo\"")
+					"    strict: true\n    next_status_key: \"flow_design_review\"\n  - key: \"flow_design_review\"",
+					"    strict: true\n    next_status_key: \"flow_xxx\"\n  - key: \"flow_design_review\"")
 			},
 			want: []string{`column "flow_design" routes to "flow_xxx"`},
 		},

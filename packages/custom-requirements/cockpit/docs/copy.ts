@@ -255,6 +255,28 @@ export const DOCS_COPY = {
     documentEmptyHint: (artifactName: string) =>
       `在对话里描述素材或要求，生成完成后${artifactName}会显示在这里。`,
   },
+  // 「其他」分类：来自全局聊天 / 悬浮聊天 / 其他工作台等非文档工作台入口的会话。
+  otherSession: {
+    panelTitle: "其他入口会话",
+    badgeLabel: "其他",
+    description:
+      "该会话来自全局聊天、悬浮聊天或其他工作台，不属于文档工作台的写作场景；右侧不展示场景产物。",
+    summaryTitle: "会话概要",
+    sessionTitleLabel: "会话标题",
+    untitledSession: "未命名会话",
+    lastMessageLabel: "最近消息",
+    noMessages: "暂无消息",
+    messageCount: (n: number) => `共 ${n} 条消息`,
+    guidance:
+      "如需继续生成场景产物，请选择写作场景：新开文档场景，或把当前会话转为某个写作场景。",
+    startNewAction: "新开文档场景",
+    convertLabel: "转为场景",
+    convertAction: (scenarioLabel: string) => `转为「${scenarioLabel}」`,
+    composerPlaceholder: "当前会话来自其他入口，请先选择文档场景后再发送",
+    sendBlocked:
+      "当前会话来自「其他」分类，请先选择写作场景（新开会话或在当前会话转为某场景）后再发送",
+    menuNote: "「其他」是只读分类，不是写作场景；请选择一个写作场景继续。",
+  },
   // 右侧产物区：版本与状态、编辑草稿、门禁与确认卡片。
   artifactPanel: {
     regionLabel: "产物区",
@@ -368,8 +390,12 @@ export const DOCS_COPY = {
     precheckTitle: "来源预检",
     precheckPassed: "已通过",
     precheckBlocked: "待补齐",
+    precheckEmpty: "待生成拆分项",
     precheckMissing: (storyId: string) => `${storyId} 缺少可追溯来源`,
     precheckInvalid: (storyId: string, source: string) => `${storyId} 的来源 ${source} 已失效`,
+    splitProblemsTitle: (count: number) => `AI 拆分建议未通过校验（${count} 条）`,
+    splitProblemsHint: "被拒绝的建议不会进入拆分树；请按原因调整来源或重新生成。",
+    aiRejectedEmpty: "AI 返回的拆分建议均被校验拒绝，请查看上方原因后调整来源或重新生成",
     fixSource: "补齐来源",
     detailTitle: "说明与来源",
     detailScope: "说明：",

@@ -249,6 +249,9 @@ export interface KnowledgeNavProps {
   diffEnabled: boolean;
   changedCount: number;
   hasEntries: boolean;
+  /** Latest extraction batch proposal count; omitted when no batch is active. */
+  currentExtractionCount?: number;
+  onOpenCurrentExtraction?: () => void;
   // Directory: single instance created by the parent
   directory: React.ReactNode;
   isWide: boolean;
@@ -286,6 +289,8 @@ export function KnowledgeNav({
   diffEnabled,
   changedCount,
   hasEntries,
+  currentExtractionCount,
+  onOpenCurrentExtraction,
   directory,
   isWide,
   dirOpen,
@@ -339,6 +344,18 @@ export function KnowledgeNav({
                   pendingCount={pendingCount}
                   conflictCount={conflictCount}
                 />
+                {typeof currentExtractionCount === "number" ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-knowledge-extraction-hint
+                    aria-pressed={view === "review"}
+                    onClick={onOpenCurrentExtraction}
+                  >
+                    {RESEARCH_COPY.review.knowledgeExtractionHint(currentExtractionCount)}
+                  </Button>
+                ) : null}
               </div>
             }
           />

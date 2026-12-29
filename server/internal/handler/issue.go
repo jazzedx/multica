@@ -3868,45 +3868,41 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Outside any project the issue takes the Default's statuses. (MUL-8250)
+	var outside *issueworkflow.Definition
 	if !workflowProjectID.Valid {
-		outside, err := issueworkflow.OutsideProject(r.Context(), h.Queries, wsUUID)
+		var err error
+		outside, err = issueworkflow.OutsideProject(r.Context(), h.Queries, wsUUID)
 		if err != nil {
 			slog.Error("create issue: resolve default workflow", append(logger.RequestAttrs(r), "error", err)...)
 			writeError(w, http.StatusInternalServerError, "failed to resolve project workflow")
 			return
 		}
-		if err := issueworkflow.CheckStatusOutsideProject(outside, status); err != nil {
-			if !statusExplicit && outside != nil {
-				initial := outside.DefaultStatus()
-				if initial != status {
-					status, ok = h.resolveIssueStatusKey(w, r, wsUUID, initial)
-					if !ok {
-						return
-					}
-				}
-			}
-			if err := issueworkflow.CheckStatusOutsideProject(outside, status); err != nil {
-				writeIssueWorkflowError(w, err)
+	}
+	// An issue created without a status starts on the resolved workflow's own
+	// initial column: its configured initial_status_key, else todo, else its
+	// first status. Only an explicit request status keeps the plain todo
+	// default; the step handoff further below works on this final status.
+	if !statusExplicit {
+		initial := issueworkflow.StartStatus
+		if createWorkflow != nil {
+			initial = createWorkflow.DefaultStatus()
+		} else if outside != nil {
+			initial = outside.DefaultStatus()
+		}
+		if initial != status {
+			status, ok = h.resolveIssueStatusKey(w, r, wsUUID, initial)
+			if !ok {
 				return
 			}
 		}
 	}
-	if createWorkflow != nil {
-		if err := issueworkflow.CheckStatus(createWorkflow, status); err != nil {
-			if !statusExplicit {
-				initial := createWorkflow.DefaultStatus()
-				if initial != status {
-					status, ok = h.resolveIssueStatusKey(w, r, wsUUID, initial)
-					if !ok {
-						return
-					}
-				}
-			}
-			if err := issueworkflow.CheckStatus(createWorkflow, status); err != nil {
-				writeIssueWorkflowError(w, err)
-				return
-			}
-		}
+	if err := issueworkflow.CheckStatusOutsideProject(outside, status); err != nil {
+		writeIssueWorkflowError(w, err)
+		return
+	}
+	if err := issueworkflow.CheckStatus(createWorkflow, status); err != nil {
+		writeIssueWorkflowError(w, err)
+		return
 	}
 	// Project existence and the final parent boundary check are enforced inside
 	// IssueService.Create atomically with the create. The handler preloads a

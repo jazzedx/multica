@@ -24,6 +24,7 @@ import {
   type MaterialStatusFilter,
 } from "./evidence-model";
 import { MaterialDetail } from "./material-detail";
+import type { ExtractionBatchSummary } from "./review-model";
 import {
   materialRefinementState,
   type ExtractionStore,
@@ -66,6 +67,9 @@ export interface MaterialsZoneProps {
   onOpenKnowledgeEntry: (entryId: string) => void;
   onOpenImport: () => void;
   onOpenDeliver: (trigger?: HTMLElement | null) => void;
+  extractionBatch?: ExtractionBatchSummary | null;
+  onOpenReviewQueue?: (materialId: string) => void;
+  onRetryExtract?: (material: DraftMaterialInput) => void;
 }
 
 /** Evidence-layer primary view: material list (left) + material detail (right). */
@@ -97,6 +101,9 @@ export function MaterialsZone({
   onOpenKnowledgeEntry,
   onOpenImport,
   onOpenDeliver,
+  extractionBatch,
+  onOpenReviewQueue,
+  onRetryExtract,
 }: MaterialsZoneProps) {
   const pendingDraftCountByMaterial = new Map<string, number>();
   for (const draft of pendingDrafts) {
@@ -277,7 +284,7 @@ export function MaterialsZone({
           <h2 className="flex flex-wrap items-baseline gap-2 font-heading text-title-sm font-semibold">
             <span>{RESEARCH_COPY.zoneLabels.materials}</span>
             <span data-material-count className="text-caption font-normal text-muted-foreground">
-              {`${RESEARCH_COPY.evidence.layerLabel} · ${catalog.materials.length} 份材料`}
+              {RESEARCH_COPY.evidence.materialsCount(catalog.materials.length)}
             </span>
           </h2>
           <p className="mt-0.5 text-caption text-muted-foreground">
@@ -545,6 +552,9 @@ export function MaterialsZone({
               onLiveStateReset={() => onLiveStateReset?.(selectedMaterial.materialId)}
               onOpenKnowledgeEntry={onOpenKnowledgeEntry}
               highlightAnchor={highlightAnchor}
+              extractionBatch={extractionBatch}
+              onOpenReviewQueue={onOpenReviewQueue}
+              onRetryExtract={onRetryExtract ? () => onRetryExtract(selectedMaterial) : undefined}
             />
           ) : (
             <p className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-caption text-muted-foreground">

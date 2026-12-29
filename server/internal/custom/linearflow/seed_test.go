@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +34,9 @@ func mustDefaultConfig(t *testing.T) Config {
 }
 
 // mustDefaultFile returns the text of a file from the built-in default
-// configuration, trimmed the way the loader trims it.
+// configuration, with the placeholders substituted the way the loader does:
+// {{human_owner}} by the default owner name and {{max_returns}} by the
+// workflow's largest configured return limit.
 func mustDefaultFile(t *testing.T, path string) string {
 	t.Helper()
 	fsys, err := fs.Sub(defaultConfigRoot, "config/default")
@@ -44,7 +47,14 @@ func mustDefaultFile(t *testing.T, path string) string {
 	if err != nil {
 		t.Fatalf("read embedded config file %q: %v", path, err)
 	}
-	return strings.ReplaceAll(strings.TrimRight(string(data), "\r\n"), humanOwnerPlaceholder, "负责人")
+	maxReturns := 0
+	for _, column := range mustDefaultConfig(t).Declaration.Columns {
+		if column.MaxReturns > maxReturns {
+			maxReturns = column.MaxReturns
+		}
+	}
+	text := strings.ReplaceAll(strings.TrimRight(string(data), "\r\n"), humanOwnerPlaceholder, "负责人")
+	return strings.ReplaceAll(text, maxReturnsPlaceholder, strconv.Itoa(maxReturns))
 }
 
 // columnInstructions returns the declared instructions of one column.
@@ -63,14 +73,15 @@ func columnInstructions(t *testing.T, decl pipeline.Declaration, key string) str
 // the rows Ensure reads and writes and enforces the uniqueness rules seeding
 // can trip over.
 type fakeStore struct {
-	statuses        []db.IssueStatus
-	agents          []db.Agent
-	squads          []db.Squad
-	squadMembers    []db.SquadMember
-	workflows       []db.IssueWorkflow
-	projects        []db.Project
-	workflowUpdates int
-	locks           int
+	statuses          []db.IssueStatus
+	agents            []db.Agent
+	invocationTargets []db.AgentInvocationTarget
+	squads            []db.Squad
+	squadMembers      []db.SquadMember
+	workflows         []db.IssueWorkflow
+	projects          []db.Project
+	workflowUpdates   int
+	locks             int
 }
 
 func (f *fakeStore) LockIssueStatusCatalog(context.Context, pgtype.UUID) error {
@@ -127,6 +138,7 @@ func (f *fakeStore) CreateAgent(_ context.Context, arg db.CreateAgentParams) (db
 			return db.Agent{}, errors.New("duplicate agent name")
 		}
 	}
+	permissionMode, _ := arg.PermissionMode.(string)
 	created := db.Agent{
 		ID:                 newUUID(),
 		WorkspaceID:        arg.WorkspaceID,
@@ -136,7 +148,7 @@ func (f *fakeStore) CreateAgent(_ context.Context, arg db.CreateAgentParams) (db
 		Instructions:       arg.Instructions,
 		Visibility:         arg.Visibility,
 		OwnerID:            arg.OwnerID,
-		PermissionMode:     "private",
+		PermissionMode:     permissionMode,
 		MaxConcurrentTasks: arg.MaxConcurrentTasks,
 	}
 	f.agents = append(f.agents, created)
@@ -151,10 +163,31 @@ func (f *fakeStore) UpdateAgent(_ context.Context, arg db.UpdateAgentParams) (db
 		if arg.Instructions.Valid {
 			row.Instructions = arg.Instructions.String
 		}
+		if arg.PermissionMode.Valid {
+			row.PermissionMode = arg.PermissionMode.String
+		}
 		f.agents[i] = row
 		return row, nil
 	}
 	return db.Agent{}, errors.New("agent not found")
+}
+
+func (f *fakeStore) CreateAgentInvocationTarget(_ context.Context, arg db.CreateAgentInvocationTargetParams) error {
+	for i, row := range f.invocationTargets {
+		if row.AgentID == arg.AgentID && row.TargetType == arg.TargetType && row.TargetID == arg.TargetID {
+			row.CreatedBy = arg.CreatedBy
+			f.invocationTargets[i] = row
+			return nil
+		}
+	}
+	f.invocationTargets = append(f.invocationTargets, db.AgentInvocationTarget{
+		ID:         newUUID(),
+		AgentID:    arg.AgentID,
+		TargetType: arg.TargetType,
+		TargetID:   arg.TargetID,
+		CreatedBy:  arg.CreatedBy,
+	})
+	return nil
 }
 
 func (f *fakeStore) ListSquads(context.Context, pgtype.UUID) ([]db.Squad, error) {
@@ -349,9 +382,9 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	reviewInstructions := mustDefaultFile(t, "instructions/review.md")
 	testInstructions := mustDefaultFile(t, "instructions/test.md")
 	mergeInstructions := mustDefaultFile(t, "instructions/merge.md")
-	circuitBreakerRule := strings.TrimPrefix(byKey[DesignStatusKey].Instructions, designInstructions+"\n\n")
-	if circuitBreakerRule == "" || circuitBreakerRule == byKey[DesignStatusKey].Instructions || !strings.Contains(circuitBreakerRule, "熔断规则") {
-		t.Fatalf("方案设计 instructions = %q, want the design brief followed by the circuit breaker", byKey[DesignStatusKey].Instructions)
+	circuitBreakerRule := strings.TrimPrefix(byKey[DevStatusKey].Instructions, devInstructions+"\n\n")
+	if circuitBreakerRule == "" || circuitBreakerRule == byKey[DevStatusKey].Instructions || !strings.Contains(circuitBreakerRule, "熔断规则") {
+		t.Fatalf("开发中 instructions = %q, want the dev brief followed by the circuit breaker", byKey[DevStatusKey].Instructions)
 	}
 	if got := byKey[BacklogStatusKey].Executor.Kind; got != pipeline.ExecutorNone {
 		t.Errorf("需求池 executor = %q, want none", got)
@@ -376,18 +409,13 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 			t.Errorf("%s ConfirmBeforeAdvance = true, want false", key)
 		}
 	}
-	for _, key := range []string{SelfReviewStatusKey, TestStatusKey} {
-		if !byKey[key].Skippable {
-			t.Errorf("%s should be skippable", key)
-		}
-	}
-	for _, key := range []string{InitialStatusKey, DesignStatusKey, DesignReviewStatusKey, DevStatusKey, ReviewStatusKey, MergeStatusKey, BlockedStatusKey, DoneStatusKey, CancelledStatusKey} {
+	for _, key := range []string{SelfReviewStatusKey, TestStatusKey, InitialStatusKey, DesignStatusKey, DesignReviewStatusKey, DevStatusKey, ReviewStatusKey, MergeStatusKey, BlockedStatusKey, DoneStatusKey, CancelledStatusKey} {
 		if byKey[key].Skippable {
 			t.Errorf("%s should not be skippable", key)
 		}
 	}
-	if byKey[DesignStatusKey].NextStatusKey != DesignReviewStatusKey || byKey[DesignStatusKey].BackStatusKey != InitialStatusKey {
-		t.Errorf("方案设计 routes = next %q back %q", byKey[DesignStatusKey].NextStatusKey, byKey[DesignStatusKey].BackStatusKey)
+	if byKey[DesignStatusKey].NextStatusKey != DesignReviewStatusKey || byKey[DesignStatusKey].BackStatusKey != "" {
+		t.Errorf("方案设计 routes = next %q back %q, want no back route", byKey[DesignStatusKey].NextStatusKey, byKey[DesignStatusKey].BackStatusKey)
 	}
 	if byKey[BacklogStatusKey].NextStatusKey != InitialStatusKey {
 		t.Errorf("需求池 next = %q, want %q", byKey[BacklogStatusKey].NextStatusKey, InitialStatusKey)
@@ -398,8 +426,8 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	if got := byKey[InitialStatusKey].Instructions; got != designInstructions {
 		t.Errorf("待办 instructions = %q, want the design brief", got)
 	}
-	if got := byKey[DesignStatusKey].Instructions; got != designInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "范围边界") || !strings.Contains(got, "<details>") {
-		t.Errorf("方案设计 instructions = %q, want the structured design brief plus the circuit breaker", got)
+	if got := byKey[DesignStatusKey].Instructions; got != designInstructions || !strings.Contains(got, "<details>") || strings.Contains(got, "熔断规则") {
+		t.Errorf("方案设计 instructions = %q, want the structured design brief without the appended circuit breaker", got)
 	}
 	if got := byKey[DevStatusKey].Instructions; got != devInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "docs/branch-naming.md") || !strings.Contains(got, "origin/vertex-dev") || !strings.Contains(got, "异常处理") {
 		t.Errorf("开发中 instructions = %q, want the structured dev brief plus the circuit breaker", got)
@@ -463,6 +491,19 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if len(store.agents) != 5 {
 		t.Fatalf("got %d agents, want 5", len(store.agents))
 	}
+	for _, agent := range store.agents {
+		if agent.PermissionMode != "public_to" {
+			t.Errorf("agent %q permission mode = %q, want public_to", agent.Name, agent.PermissionMode)
+		}
+	}
+	if len(store.invocationTargets) != 5 {
+		t.Fatalf("got %d invocation targets, want one per seeded agent", len(store.invocationTargets))
+	}
+	for _, target := range store.invocationTargets {
+		if target.TargetType != "workspace" || target.TargetID != workspaceID || target.CreatedBy != ownerID {
+			t.Errorf("invocation target = %+v, want the workspace target created by the owner", target)
+		}
+	}
 	if len(store.squads) != 1 {
 		t.Fatalf("got %d squads, want 1", len(store.squads))
 	}
@@ -520,11 +561,11 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	}
 	if selfReview := byKey[SelfReviewStatusKey]; selfReview.Handler.Type != issueworkflow.HandlerAgent ||
 		selfReview.Handler.ID != pipeline.UUIDText(store.agentIDByName(t, reviewAgent)) ||
-		selfReview.ConfirmBeforeAdvance || !selfReview.Skippable || selfReview.NextStatusKey != TestStatusKey || selfReview.BackStatusKey != DevStatusKey {
-		t.Errorf("AI 代码自审 step = %+v, want skippable agent with next %q and back %q", selfReview, TestStatusKey, DevStatusKey)
+		selfReview.ConfirmBeforeAdvance || selfReview.Skippable || selfReview.NextStatusKey != TestStatusKey || selfReview.BackStatusKey != DevStatusKey {
+		t.Errorf("AI 代码自审 step = %+v, want a non-skippable agent with next %q and back %q", selfReview, TestStatusKey, DevStatusKey)
 	}
-	if design.ConfirmBeforeAdvance || design.Skippable || !design.Strict || design.MaxReturns != 3 || design.NextStatusKey != DesignReviewStatusKey || design.BackStatusKey != InitialStatusKey {
-		t.Errorf("方案设计 step = %+v", design)
+	if design.ConfirmBeforeAdvance || design.Skippable || !design.Strict || design.MaxReturns != 0 || design.NextStatusKey != DesignReviewStatusKey || design.BackStatusKey != "" {
+		t.Errorf("方案设计 step = %+v, want a strict agent with no return route", design)
 	}
 	if todo := byKey[InitialStatusKey]; !todo.Strict || todo.MaxReturns != 0 {
 		t.Errorf("待办 step = %+v, want strict without max_returns", todo)
@@ -553,8 +594,8 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	// prompt ends with the shared squad collaboration contract.
 	squadCollabContract := mustDefaultFile(t, "instructions/collaboration-contract.md")
 	circuitBreakerRule := strings.TrimPrefix(
-		columnInstructions(t, decl, DesignStatusKey),
-		mustDefaultFile(t, "instructions/design.md")+"\n\n",
+		columnInstructions(t, decl, DevStatusKey),
+		mustDefaultFile(t, "instructions/dev.md")+"\n\n",
 	)
 	wantPrompts := map[string]string{
 		designAgent: mustDefaultFile(t, "agents/FlowDesigner.md"),
@@ -603,9 +644,10 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 		t.Fatalf("second Ensure: %v", err)
 	}
 	if len(store.workflows) != 1 || len(store.projects) != 0 || len(store.agents) != 5 || len(store.squads) != 1 ||
-		len(store.squadMembers) != 5 || len(store.statuses) != len(mustDefaultConfig(t).Declaration.Columns) {
-		t.Fatalf("second Ensure wrote rows: statuses=%d agents=%d squads=%d squad members=%d workflows=%d projects=%d",
-			len(store.statuses), len(store.agents), len(store.squads), len(store.squadMembers),
+		len(store.squadMembers) != 5 || len(store.statuses) != len(mustDefaultConfig(t).Declaration.Columns) ||
+		len(store.invocationTargets) != 5 {
+		t.Fatalf("second Ensure wrote rows: statuses=%d agents=%d targets=%d squads=%d squad members=%d workflows=%d projects=%d",
+			len(store.statuses), len(store.agents), len(store.invocationTargets), len(store.squads), len(store.squadMembers),
 			len(store.workflows), len(store.projects))
 	}
 }
@@ -650,10 +692,6 @@ func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 	reviewInstructions := mustDefaultFile(t, "instructions/review.md")
 	testInstructions := mustDefaultFile(t, "instructions/test.md")
 	mergeInstructions := mustDefaultFile(t, "instructions/merge.md")
-	circuitBreakerRule := strings.TrimPrefix(
-		columnInstructions(t, decl, DesignStatusKey),
-		mustDefaultFile(t, "instructions/design.md")+"\n\n",
-	)
 	steps, err := issueworkflow.DecodeSteps(workflow.Steps)
 	if err != nil {
 		t.Fatalf("upgraded steps do not decode: %v", err)
@@ -673,11 +711,11 @@ func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 	if got := byKey[DesignReviewStatusKey]; got.Handler.Type != issueworkflow.HandlerMember || got.NextStatusKey != DevStatusKey || got.BackStatusKey != DesignStatusKey {
 		t.Errorf("方案确认 step = %+v", got)
 	}
-	if got := byKey[DesignStatusKey]; got.NextStatusKey != DesignReviewStatusKey || got.BackStatusKey != InitialStatusKey || got.ConfirmBeforeAdvance || got.Skippable {
-		t.Errorf("方案设计 step = %+v", got)
+	if got := byKey[DesignStatusKey]; got.NextStatusKey != DesignReviewStatusKey || got.BackStatusKey != "" || got.ConfirmBeforeAdvance || got.Skippable {
+		t.Errorf("方案设计 step = %+v, want no back route", got)
 	}
-	if got := byKey[SelfReviewStatusKey]; got.NextStatusKey != TestStatusKey || got.BackStatusKey != DevStatusKey || got.ConfirmBeforeAdvance || !got.Skippable {
-		t.Errorf("AI 代码自审 step = %+v", got)
+	if got := byKey[SelfReviewStatusKey]; got.NextStatusKey != TestStatusKey || got.BackStatusKey != DevStatusKey || got.ConfirmBeforeAdvance || got.Skippable {
+		t.Errorf("AI 代码自审 step = %+v, want a non-skippable agent stage", got)
 	}
 	if got := byKey[SelfReviewStatusKey].Instructions; !strings.Contains(got, reviewInstructions) {
 		t.Errorf("upgraded AI 代码自审 instructions = %q, want the review brief", got)
@@ -685,8 +723,8 @@ func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 	if got := byKey[TestStatusKey].Instructions; !strings.Contains(got, testInstructions) {
 		t.Errorf("upgraded 业务验证 instructions = %q, want the validation brief", got)
 	}
-	if got := byKey[DesignStatusKey].Instructions; !strings.Contains(got, circuitBreakerRule) || !strings.Contains(got, "<details>") {
-		t.Errorf("upgraded 方案设计 instructions = %q, want the design brief and circuit breaker", got)
+	if got := byKey[DesignStatusKey].Instructions; got != columnInstructions(t, decl, DesignStatusKey) || !strings.Contains(got, "<details>") {
+		t.Errorf("upgraded 方案设计 instructions = %q, want the design brief", got)
 	}
 	if got := byKey[BlockedStatusKey]; got.Handler.Type != issueworkflow.HandlerMember || got.NextStatusKey != DevStatusKey || got.BackStatusKey != DesignStatusKey {
 		t.Errorf("阻塞/需介入 step = %+v", got)

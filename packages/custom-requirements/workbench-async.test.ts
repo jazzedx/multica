@@ -15,7 +15,9 @@ vi.mock("@multica/core/api", () => ({
 import {
   WorkbenchTransportError,
   isPendingWorkbenchResponse,
+  pollWorkbenchRequest,
   requestWorkbenchEndpoint,
+  submitWorkbenchRequest,
 } from "./workbench-async";
 
 describe("workbench async transport", () => {
@@ -193,8 +195,7 @@ describe("workbench async transport", () => {
     expect(mocks.request).toHaveBeenCalledTimes(4);
   });
 
-  it("reports poll_timeout with the requestId when the poll budget is exhausted", async () => {
-    mocks.request.mockImplementation(async (path: string) =>
+  it("reports poll_timeout with the requestId when the poll budget is exhausted", async () => {    mocks.request.mockImplementation(async (path: string) =>
       path.includes("/requests/")
         ? { available: false, pending: true, requestId: "req-slow" }
         : { available: false, pending: true, requestId: "req-slow" },
@@ -213,5 +214,74 @@ describe("workbench async transport", () => {
       retryable: true,
       unknownInFlight: true,
     });
+  });
+
+  it("submit returns pending immediately without polling", async () => {
+    mocks.request.mockResolvedValueOnce({ available: false, pending: true, requestId: "req-split" });
+    const phases: string[] = [];
+
+    const result = await submitWorkbenchRequest(
+      "/api/workbench/assistant",
+      { method: "POST", body: "{}" },
+      { onPhase: (phase) => phases.push(phase) },
+    );
+
+    expect(result).toEqual({ kind: "pending", requestId: "req-split" });
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(phases).toEqual(["submitting", "pending"]);
+  });
+
+  it("submit returns a terminal payload without polling", async () => {
+    mocks.request.mockResolvedValueOnce({ available: true, reply: "同步完成" });
+    const phases: string[] = [];
+
+    const result = await submitWorkbenchRequest(
+      "/api/workbench/assistant",
+      { method: "POST", body: "{}" },
+      { onPhase: (phase) => phases.push(phase) },
+    );
+
+    expect(result).toEqual({ kind: "terminal", raw: { available: true, reply: "同步完成" } });
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(phases).toEqual(["submitting", "completed"]);
+  });
+
+  it("poll fetches the terminal payload for an already accepted request", async () => {
+    mocks.request
+      .mockResolvedValueOnce({ available: false, pending: true, requestId: "req-ok" })
+      .mockResolvedValueOnce({ available: true, reply: "轮询完成" });
+    const phases: string[] = [];
+
+    const raw = await pollWorkbenchRequest("req-ok", {
+      pollIntervalMs: 1,
+      onPhase: (phase) => phases.push(phase),
+    });
+
+    expect(raw).toEqual({ available: true, reply: "轮询完成" });
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+    expect(mocks.request.mock.calls[0]?.[0]).toBe("/api/workbench/assistant/requests/req-ok");
+    expect(phases).toEqual(["pending", "completed"]);
+  });
+
+  it("poll abort posts the cancel endpoint and rejects with AbortError", async () => {
+    const controller = new AbortController();
+    mocks.request
+      .mockImplementationOnce(async (_path: string, init?: { signal?: AbortSignal }) => {
+        controller.abort();
+        const error = new Error("aborted");
+        error.name = "AbortError";
+        void init;
+        throw error;
+      })
+      .mockResolvedValueOnce({ cancelled: true });
+
+    await expect(
+      pollWorkbenchRequest("req-cancel", { signal: controller.signal, pollIntervalMs: 1 }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+
+    expect(mocks.request).toHaveBeenLastCalledWith(
+      "/api/workbench/assistant/requests/req-cancel/cancel",
+      { method: "POST" },
+    );
   });
 });

@@ -11,6 +11,7 @@ import {
   buildAnalysisPackage,
   buildSplitSourceOptions,
   parseLatestAnalysisSplitDraft,
+  parseLatestSplitSuggestions,
   analysisSplitComment,
   analysisSplitDraftComment,
   hasAnalysisSplitConfirmation,
@@ -105,6 +106,21 @@ export function DocsSplitArtifactPanel({
     () => hasAnalysisSplitConfirmation(comments, requirement.id),
     [comments, requirement.id],
   );
+  const recoveredSuggestions = useMemo(
+    () => parseLatestSplitSuggestions(comments, requirement.id),
+    [comments, requirement.id],
+  );
+  // Live suggestions from the current reply win; otherwise restore the last
+  // persisted AI split snapshot from the requirement timeline.
+  const effectiveSuggestions = useMemo(() => {
+    const liveSuggestions = suggestions?.splitSuggestions ?? [];
+    const liveProblems = suggestions?.splitProblems ?? [];
+    if (liveSuggestions.length > 0 || liveProblems.length > 0) {
+      return { splitSuggestions: liveSuggestions, splitProblems: liveProblems };
+    }
+    return recoveredSuggestions;
+  }, [suggestions, recoveredSuggestions]);
+  const splitProblems = effectiveSuggestions?.splitProblems ?? [];
 
   const [stories, setStories] = useState<SplitArtifactStory[] | null>(null);
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
@@ -127,8 +143,8 @@ export function DocsSplitArtifactPanel({
 
   const draftKey = draftSnapshot ? JSON.stringify(draftSnapshot) : null;
   const suggestionsKey = useMemo(
-    () => JSON.stringify(suggestions?.splitSuggestions ?? []),
-    [suggestions],
+    () => JSON.stringify(effectiveSuggestions?.splitSuggestions ?? []),
+    [effectiveSuggestions],
   );
 
   // A saved draft/confirmed snapshot always wins over ephemeral AI suggestions.
@@ -138,14 +154,16 @@ export function DocsSplitArtifactPanel({
     setStories(draftSnapshot ? splitArtifactStoriesFromDraft(draftSnapshot.children) : null);
   }, [draftKey, draftSnapshot]);
 
-  // AI suggestions fill the panel only while there is no saved split record.
+  // AI suggestions (live or restored from the timeline) fill the panel only
+  // while there is no saved split record.
   useEffect(() => {
     if (draftKey || appliedSuggestionsKey.current === suggestionsKey) return;
-    if ((suggestions?.splitSuggestions ?? []).length === 0) return;
+    const nextSuggestions = effectiveSuggestions?.splitSuggestions ?? [];
+    if (nextSuggestions.length === 0) return;
     appliedSuggestionsKey.current = suggestionsKey;
     if ((storiesRef.current ?? []).length > 0) return;
-    setStories(splitArtifactStoriesFromSuggestions(suggestions?.splitSuggestions ?? []));
-  }, [draftKey, suggestionsKey, suggestions]);
+    setStories(splitArtifactStoriesFromSuggestions(nextSuggestions));
+  }, [draftKey, suggestionsKey, effectiveSuggestions]);
 
   const analysisPackage = useMemo(
     () =>
@@ -349,8 +367,35 @@ export function DocsSplitArtifactPanel({
 
       {!stories && !timeline.isFetching ? (
         <p data-split-artifact-empty className="text-caption text-muted-foreground">
-          {copy.aiEmpty}
+          {splitProblems.length > 0 ? copy.aiRejectedEmpty : copy.aiEmpty}
         </p>
+      ) : null}
+
+      {splitProblems.length > 0 ? (
+        <section
+          data-split-problems
+          className="grid gap-1.5 rounded-lg border border-dashed bg-background p-2.5"
+        >
+          <div className="flex items-center gap-1.5 text-caption text-muted-foreground">
+            <AlertCircle className="size-3" aria-hidden="true" />
+            <span className="font-medium text-foreground">
+              {copy.splitProblemsTitle(splitProblems.length)}
+            </span>
+          </div>
+          <ul className="grid gap-1">
+            {splitProblems.map((problem, index) => (
+              <li
+                key={`${index}-${problem}`}
+                data-split-problem-index={index}
+                className="flex min-w-0 items-start gap-1.5 text-caption text-foreground"
+              >
+                <AlertCircle className="mt-0.5 size-3 shrink-0 text-destructive" aria-hidden="true" />
+                <span className="min-w-0 flex-1 break-words">{problem}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="break-words text-caption text-muted-foreground">{copy.splitProblemsHint}</p>
+        </section>
       ) : null}
 
       <div ref={precheckAnchorRef} data-split-precheck>
@@ -358,11 +403,15 @@ export function DocsSplitArtifactPanel({
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
             <span className="text-label font-medium text-foreground">{copy.precheckTitle}</span>
             <Badge
-              variant={precheck.passed ? "secondary" : "outline"}
-              data-split-precheck-state={precheck.passed ? "passed" : "blocked"}
+              variant={precheck.state === "passed" ? "secondary" : "outline"}
+              data-split-precheck-state={precheck.state}
             >
-              {precheck.passed ? <Check className="size-3" aria-hidden="true" /> : null}
-              {precheck.passed ? copy.precheckPassed : copy.precheckBlocked}
+              {precheck.state === "passed" ? <Check className="size-3" aria-hidden="true" /> : null}
+              {precheck.state === "passed"
+                ? copy.precheckPassed
+                : precheck.state === "empty"
+                  ? copy.precheckEmpty
+                  : copy.precheckBlocked}
             </Badge>
           </div>
           {precheck.checks.map((line) => (
