@@ -1,6 +1,8 @@
 package connectedapps
 
 import (
+	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -182,8 +184,12 @@ func TestSiteAdapterAuth(t *testing.T) {
 		t.Errorf("confluence auth = %+v, want basic login", auth)
 	}
 	conn.AccessToken = "confluence-pat"
-	if auth := siteAdapterAuth(conn, "confluence"); auth.PAT != "confluence-pat" || auth.Username != "" || auth.Secret != "" {
-		t.Errorf("confluence token auth = %+v, want PAT only", auth)
+	if auth := siteAdapterAuth(conn, "confluence"); auth.Token != "confluence-pat" || auth.Username != "alice" || auth.Secret != "pw" || auth.PAT != "" {
+		t.Errorf("confluence token auth = %+v, want basic login plus cached token", auth)
+	}
+	patOnly := siteAppConnection{Username: "alice", AccessToken: "confluence-pat"}
+	if auth := siteAdapterAuth(patOnly, "confluence"); auth.PAT != "confluence-pat" || auth.Token != "" || auth.Username != "" || auth.Secret != "" {
+		t.Errorf("confluence PAT auth = %+v, want PAT only", auth)
 	}
 	conn.AccessToken = "devops-token"
 	if auth := siteAdapterAuth(conn, "devops"); auth.Token != "devops-token" || auth.Username != "alice" || auth.Secret != "pw" {
@@ -255,5 +261,24 @@ func TestSiteAppOnesAdapterAuthReusesStoredTokens(t *testing.T) {
 	conn.ApiKey = ""
 	if got := siteAdapterAuth(conn, "ones-wiki"); got.Username != "alice" || got.Secret != "pw" || got.PAT != "" {
 		t.Fatalf("legacy ones-wiki auth = %+v, want the password fallback", got)
+	}
+}
+
+func TestVerifyConfluencePATRefreshesAnExpiredToken(t *testing.T) {
+	var gotAuth [4]string
+	s := &Service{site: &siteAppSupport{run: func(ctx context.Context, adapter, username, secret, token, pat string, rpc json.RawMessage) (json.RawMessage, string, error) {
+		gotAuth = [4]string{adapter, username, secret, token}
+		return json.RawMessage(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"access_token\":\"fresh-pat\"}"}]}}`), "", nil
+	}}}
+	conn := siteAppConnection{AppSlug: SiteAppConfluence, Username: "alice", Password: "pw", AccessToken: "expired-pat"}
+	tokens, err := s.verifyConfluencePAT(context.Background(), conn)
+	if err != nil {
+		t.Fatalf("verifyConfluencePAT: %v", err)
+	}
+	if gotAuth != [4]string{"confluence", "alice", "pw", "expired-pat"} {
+		t.Fatalf("adapter auth = %#v, want the domain login plus the stored token", gotAuth)
+	}
+	if tokens.AccessToken != "fresh-pat" {
+		t.Fatalf("tokens = %+v, want the reissued personal access token", tokens)
 	}
 }

@@ -35,31 +35,88 @@ class SiteProvisionTest(unittest.TestCase):
         self.assertEqual(value, {'mcp_token': 'mcp-token', 'api_key': 'api-key'})
         self.assertIsNone(issued)
 
-    def confluence(self, user=None, error=None):
+    def confluence(self, user=None, error=None, pat='new-pat', token_ok=True):
         with patch('http.client.HTTPSConnection') as connect, \
-                patch('adapters.confluence.get_json', return_value=user, side_effect=error) as get:
+                patch('adapters.confluence.get_json', return_value=user, side_effect=error) as get, \
+                patch.object(relay_mcp, '_confluence_token_ok', return_value=token_ok) as token_ok_check, \
+                patch.object(relay_mcp, '_confluence_pat_create', return_value=pat) as create:
             reply, issued = relay_mcp.respond(envelope('confluence'))
         self.assertNotIn('error', reply)
         self.assertIsNone(issued)
-        connect.return_value.close.assert_called_once_with()
-        return reply['result'], get
+        return reply['result'], get, create, token_ok_check, connect
 
-    def test_confluence_provision_checks_the_login_without_creating_a_token(self):
-        result, get = self.confluence({'type': 'known', 'username': 'alice'})
+    def test_confluence_provision_issues_a_personal_access_token(self):
+        result, get, create, _, connect = self.confluence({'type': 'known', 'username': 'alice'})
         self.assertNotIn('isError', result)
-        self.assertEqual(json.loads(result['content'][0]['text']), {})
+        self.assertEqual(json.loads(result['content'][0]['text']), {'access_token': 'new-pat'})
         # One read of the current user, signed in with the domain account.
         get.assert_called_once()
         _, headers, path = get.call_args[0]
         self.assertEqual(path, '/rest/api/user/current')
         self.assertEqual(headers['Authorization'], 'Basic YWxpY2U6cHc=')
+        create.assert_called_once_with('alice', 'pw')
+        connect.return_value.close.assert_called_once_with()
+
+    def test_confluence_provision_reuses_a_valid_stored_token(self):
+        stored = envelope('confluence')
+        stored['token'] = 'stored-pat'
+        with patch('http.client.HTTPSConnection'), \
+                patch.object(relay_mcp, '_confluence_token_ok', return_value=True), \
+                patch.object(relay_mcp, '_confluence_pat_create', side_effect=AssertionError('should not issue')):
+            reply, issued = relay_mcp.respond(stored)
+        self.assertNotIn('error', reply)
+        self.assertEqual(json.loads(reply['result']['content'][0]['text']), {'access_token': 'stored-pat'})
+        self.assertIsNone(issued)
+
+    def test_confluence_provision_replaces_an_invalid_stored_token(self):
+        stored = envelope('confluence')
+        stored['token'] = 'expired-pat'
+        with patch('http.client.HTTPSConnection'), \
+                patch('adapters.confluence.get_json', return_value={'type': 'known', 'username': 'alice'}), \
+                patch.object(relay_mcp, '_confluence_token_ok', return_value=False), \
+                patch.object(relay_mcp, '_confluence_pat_create', return_value='fresh-pat'):
+            reply, issued = relay_mcp.respond(stored)
+        self.assertNotIn('error', reply)
+        self.assertEqual(json.loads(reply['result']['content'][0]['text']), {'access_token': 'fresh-pat'})
+        self.assertIsNone(issued)
+
+    def test_confluence_provision_falls_back_to_password_when_pat_creation_fails(self):
+        with patch('http.client.HTTPSConnection'), \
+                patch('adapters.confluence.get_json', return_value={'type': 'known', 'username': 'alice'}), \
+                patch.object(relay_mcp, '_confluence_pat_create', side_effect=ValueError('disabled')):
+            reply, issued = relay_mcp.respond(envelope('confluence'))
+        self.assertNotIn('error', reply)
+        self.assertEqual(json.loads(reply['result']['content'][0]['text']), {})
+        self.assertIsNone(issued)
+
+    def test_confluence_pat_creation_uses_the_rest_endpoint(self):
+        class Response:
+            status = 201
+            def read(self, _limit):
+                return json.dumps({'id': 7, 'rawToken': 'issued-pat'}).encode()
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                return False
+        with patch('http.client.HTTPSConnection') as connect:
+            connect.return_value.getresponse.return_value = Response()
+            token = relay_mcp._confluence_pat_create('alice', 'pw')
+        self.assertEqual(token, 'issued-pat')
+        method, path = connect.return_value.request.call_args[0][:2]
+        self.assertEqual((method, path), ('POST', '/rest/pat/latest/tokens'))
+        headers = connect.return_value.request.call_args[1]['headers']
+        self.assertEqual(headers['Authorization'], 'Basic YWxpY2U6cHc=')
+        self.assertEqual(headers['X-Atlassian-Token'], 'no-check')
+        body = json.loads(connect.return_value.request.call_args[1]['body'])
+        self.assertEqual(body, {'name': 'multica-relay'})
+        connect.return_value.close.assert_called_once_with()
 
     def test_confluence_provision_refuses_a_failed_or_anonymous_login(self):
         from adapters.confluence import QueryError
         for user, error, message in ((None, QueryError('Request refused (HTTP 401).'), 'refused the sign-in'),
                                      (None, OSError('no route'), 'unreachable'),
                                      ({'type': 'anonymous'}, None, 'did not recognise')):
-            result, _ = self.confluence(user, error)
+            result, *_ = self.confluence(user, error)
             self.assertTrue(result['isError'])
             self.assertIn(message, result['content'][0]['text'])
 
