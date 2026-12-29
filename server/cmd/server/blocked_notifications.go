@@ -42,12 +42,13 @@ type blockedNotifier struct {
 // welinkBlockedJob carries what the WeLink hook needs to enqueue a blocked
 // task notification for a workspace's policy recipients.
 type welinkBlockedJob struct {
-	workspaceID string
-	issueID     string
-	title       string
-	content     string
-	link        string
-	allow       func(context.Context, string) (bool, error)
+	workspaceID   string
+	workspaceName string
+	issueID       string
+	identifier    string
+	title         string
+	link          string
+	allow         func(context.Context, string) (bool, error)
 }
 
 func startBlockedNotices(ctx context.Context, bus *events.Bus, q *db.Queries, h *handler.Handler) {
@@ -64,7 +65,7 @@ func startBlockedNotices(ctx context.Context, bus *events.Bus, q *db.Queries, h 
 		cfg := h.WelinkConfig
 		pool := h.DB
 		n.welink = func(ctx context.Context, job welinkBlockedJob) error {
-			_, err := welink.EnqueueBlockedTask(ctx, pool, cfg, job.workspaceID, job.issueID, job.title, job.content, job.link, job.allow, time.Now())
+			_, err := welink.EnqueueBlockedTask(ctx, pool, cfg, welink.Workspace{ID: job.workspaceID, Name: job.workspaceName}, job.issueID, job.identifier, job.title, job.link, job.allow, time.Now())
 			return err
 		}
 	}
@@ -298,14 +299,14 @@ func (n blockedNotifier) enqueueWelinkBlocked(ctx context.Context, ws pgtype.UUI
 		}
 		return hidden.CanSeeProject(projectID), nil
 	}
-	msg := welink.BlockedTaskMessage(identifier, issue.Title, n.appURL)
 	if err := n.welink(ctx, welinkBlockedJob{
-		workspaceID: util.UUIDToString(ws),
-		issueID:     util.UUIDToString(issue.ID),
-		title:       msg.Title,
-		content:     msg.Content,
-		link:        link,
-		allow:       allow,
+		workspaceID:   util.UUIDToString(ws),
+		workspaceName: workspace.Name,
+		issueID:       util.UUIDToString(issue.ID),
+		identifier:    identifier,
+		title:         issue.Title,
+		link:          link,
+		allow:         allow,
 	}); err != nil {
 		slog.Warn("blocked notice WeLink enqueue failed", "issue_id", util.UUIDToString(issue.ID), "error", err)
 	}

@@ -37,9 +37,6 @@ CREATE TABLE IF NOT EXISTS welink_recipient_group (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS idx_welink_recipient_group_workspace
-    ON welink_recipient_group (workspace_id);
-
 -- Per-workspace event rule: the event-level enable switch, the condition
 -- schema edited on the Events & rules tab, and the notification template.
 CREATE TABLE IF NOT EXISTS welink_event_rule (

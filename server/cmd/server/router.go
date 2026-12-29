@@ -2471,7 +2471,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Get("/relay-pool", h.RelayPool)
 					r.With(handler.RequireHumanActor).Put("/relay-pool", h.RelayPool)
 					r.With(handler.RequireHumanActor).Post("/relays", h.CreateWorkspaceRelay)
-					r.With(handler.RequireHumanActor).Post("/relays/{relayID}/enrollment", h.CreateWorkspaceRelayEnrollment)
 					r.With(handler.RequireHumanActor).Put("/relays/{relayID}/pause", h.SetWorkspaceRelayPaused)
 					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}", h.RevokeWorkspaceRelay)
 					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}/record", h.DeleteWorkspaceRelayRecord)
@@ -3349,10 +3348,13 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Use(handler.RequireHumanActor)
 				r.Get("/config", h.GetWelinkNotifyConfig)
 				r.Put("/policies", h.SaveWelinkNotifyPolicies)
-				// VTX-524: recipient groups and per-event rules (switch,
-				// condition schema, notification template).
+				r.Post("/policies", h.CreateWelinkNotifyPolicy)
+				r.Put("/policies/{policyId}", h.UpdateWelinkNotifyPolicy)
+				r.Delete("/policies/{policyId}", h.DeleteWelinkNotifyPolicy)
 				r.Put("/groups", h.SaveWelinkNotifyGroups)
-				r.Put("/event-rules", h.SaveWelinkNotifyEventRules)
+				r.Post("/groups", h.CreateWelinkNotifyGroup)
+				r.Put("/groups/{groupId}", h.UpdateWelinkNotifyGroup)
+				r.Delete("/groups/{groupId}", h.DeleteWelinkNotifyGroup)
 				// VTX-410 B: instance-wide app credentials and connection test.
 				r.Put("/installation", h.SaveWelinkInstallation)
 				r.Post("/installation/test", h.TestWelinkInstallation)
