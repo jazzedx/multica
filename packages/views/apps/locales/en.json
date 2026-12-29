@@ -39,8 +39,14 @@
       "connect_failed": "The sign-in to {{app}} did not complete. Usual causes: a wrong account or password, the site asking for a verification code, or the site being unreachable from the server or relay station. An admin can find the reason in the server log.",
       "membership_required": "You are no longer a full member of this workspace, so the {{app}} account was not saved. Ask an admin if you still need access.",
       "personal_account_missing": "No personal account is saved. Save one in Apps › Accounts, or enter the domain account manually.",
-      "personal_account_unavailable": "The personal account service is unavailable. Enter the domain account manually or ask an administrator."
-    }
+      "personal_account_unavailable": "The personal account service is unavailable. Enter the domain account manually or ask an administrator.",
+      "confluence_pat_invalid": "Enter a valid Confluence personal access token with wiki access.",
+      "confluence_browser_required": "Sign in to Multica in a browser to connect your Confluence personal access token."
+    },
+    "confluence_description": "Connect with your domain account or a personal access token. Multica encrypts your credentials on the server and deletes them when you disconnect.",
+    "confluence_token_mode": "Use a personal access token",
+    "confluence_pat_label": "Confluence personal access token",
+    "confluence_pat_hint": "Create a token on your Confluence personal access tokens page. The token is reused for Confluence tool calls instead of signing in each time."
   },
   "catalog": {
     "partial": "Some apps could not be loaded. The apps below still work.",

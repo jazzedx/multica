@@ -26,8 +26,8 @@ func connectionFromSiteApp(row db.SiteAppConnection) AppConnectionResponse {
 		ConnectedAt: timestampToString(row.ConnectedAt),
 		LastUsedAt:  timestampToPtr(row.LastUsedAt),
 		Metadata: &AppConnectionMetadata{
-			Brand:       row.AppSlug,
-			AccountName: row.Username,
+			Brand:          row.AppSlug,
+			AccountName:    row.Username,
 			SiteURL:        row.SiteUrl,
 			AuthMode:       "site_login",
 			ConnectionMode: connectionModeOrDefault(row.ConnectionMode),
@@ -39,6 +39,9 @@ func connectionFromSiteApp(row db.SiteAppConnection) AppConnectionResponse {
 	if row.AppSlug == connectedapps.SiteAppOnes && len(row.Password) == 0 &&
 		(len(row.McpToken) != 0 || len(row.ApiKey) != 0) {
 		conn.Metadata.AuthMode = "ones_personal_token"
+	}
+	if row.AppSlug == connectedapps.SiteAppConfluence && len(row.Password) == 0 && len(row.AccessToken) != 0 {
+		conn.Metadata.AuthMode = "confluence_personal_token"
 	}
 	return conn
 }
@@ -117,6 +120,7 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 		Password           string  `json:"password"`
 		OnesMCPToken       *string `json:"ones_mcp_token"`
 		OnesAPIKey         *string `json:"ones_api_key"`
+		ConfluencePAT      *string `json:"confluence_pat"`
 		UsePersonalAccount bool    `json:"use_personal_account"`
 		UseRelay           bool    `json:"use_relay"`
 		RelayID            string  `json:"relay_id"`
@@ -126,11 +130,16 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	var onesToken, onesAPIKey string
-	if req.OnesMCPToken != nil || req.OnesAPIKey != nil {
+	var onesToken, onesAPIKey, confluencePAT string
+	tokenRequest := req.OnesMCPToken != nil || req.OnesAPIKey != nil || req.ConfluencePAT != nil
+	if tokenRequest {
 		user, verified := poissonVerifiedBrowserUser(r)
+		browserCode := "ones_browser_required"
+		if req.ConfluencePAT != nil {
+			browserCode = "confluence_browser_required"
+		}
 		if !verified || user != uuidToString(member.UserID) || !h.secureBrowserRequest(r) || !auth.ValidateCSRF(r) {
-			writeErrorCode(w, http.StatusForbidden, "ones_browser_required", "verified browser required")
+			writeErrorCode(w, http.StatusForbidden, browserCode, "verified browser required")
 			return
 		}
 		if req.OnesMCPToken != nil {
@@ -139,7 +148,16 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 		if req.OnesAPIKey != nil {
 			onesAPIKey = strings.TrimSpace(*req.OnesAPIKey)
 		}
-		if req.UsePersonalAccount || (onesToken == "" && onesAPIKey == "") {
+		if req.ConfluencePAT != nil {
+			confluencePAT = strings.TrimSpace(*req.ConfluencePAT)
+		}
+		if req.ConfluencePAT != nil {
+			if req.UsePersonalAccount || slug != connectedapps.SiteAppConfluence || confluencePAT == "" ||
+				onesToken != "" || onesAPIKey != "" || req.Username != "" || req.Password != "" {
+				writeErrorCode(w, http.StatusBadRequest, "confluence_pat_invalid", "supply only a Confluence personal access token")
+				return
+			}
+		} else if req.UsePersonalAccount || (onesToken == "" && onesAPIKey == "") {
 			writeErrorCode(w, http.StatusBadRequest, "ones_token_invalid", "supply only personal ONES tokens")
 			return
 		}
@@ -189,7 +207,8 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 			relayID = primary
 		}
 	}
-	login := connectedapps.SiteAppLogin{Username: req.Username, Password: req.Password, OnesMCPToken: onesToken, OnesAPIKey: onesAPIKey}
+	login := connectedapps.SiteAppLogin{Username: req.Username, Password: req.Password,
+		OnesMCPToken: onesToken, OnesAPIKey: onesAPIKey, ConfluencePAT: confluencePAT}
 	row, err := h.ConnectedApps.ConnectSiteApp(r.Context(), slug, workspaceID, member.UserID, member.UserID, req.SiteURL, login, relayID, connectionMode)
 	if err != nil {
 		writeSiteAppConnectError(w, r, err)

@@ -8925,12 +8925,16 @@ export class ApiClient {
     body: SiteAppConnectRequest,
   ): Promise<{ connection: AppConnection }> {
     const endpoint = `/api/apps/site/${encodeURIComponent(slug)}/connect`;
-    const usesOnesTokens = body.ones_mcp_token !== undefined || body.ones_api_key !== undefined;
-    if (usesOnesTokens && (
-      slug !== "ones" || typeof window === "undefined" || window.location.protocol !== "https:" ||
+    const usesTokens = body.ones_mcp_token !== undefined || body.ones_api_key !== undefined ||
+      body.confluence_pat !== undefined;
+    if (usesTokens && (
+      (slug !== "ones" && slug !== "confluence") || typeof window === "undefined" ||
+      window.location.protocol !== "https:" ||
       !this.passwordTransportAvailable() || this.getToken() || !this.readCsrfValue()
     )) {
-      throw new ApiError("Secure browser session required", 0, "", { code: "ones_browser_required" });
+      throw new ApiError("Secure browser session required", 0, "", {
+        code: slug === "confluence" ? "confluence_browser_required" : "ones_browser_required",
+      });
     }
     const raw = await this.fetch<unknown>(endpoint, {
       method: "POST",

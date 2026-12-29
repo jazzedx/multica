@@ -151,12 +151,12 @@ def _degraded_upstream_list(adapter, basic):
     return tools
 
 
-def adapter_tools(adapter, username=None, secret=None):
+def adapter_tools(adapter, username=None, secret=None, pat=None):
     """The tools this adapter advertises, which is exactly what it can dispatch."""
-    return _advertised(adapter, username, secret)[0]
+    return _advertised(adapter, username, secret, pat)[0]
 
 
-def _advertised(adapter, username, secret):
+def _advertised(adapter, username, secret, pat=None):
     """The advertised tools, and whether the service's own list is missing from them."""
     basic = basic_tools(adapter)
     if adapter == 'sonarqube':
@@ -169,13 +169,13 @@ def _advertised(adapter, username, secret):
         # space listing stay callable but uncounted.
         return [tool for tool in basic if tool['name'] not in BUILTIN_ONLY['ones-wiki']], False
     upstream = UPSTREAM.get(adapter)
-    if upstream is None or not username or not secret:
+    if upstream is None or not (pat or (username and secret)):
         return basic, False
     pinned = {tool['name'] for tool in basic}
     if adapter in STATUS:
         pinned.add(STATUS[adapter])
     try:
-        extra = upstream.tools(username, secret)
+        extra = upstream.tools('', '', pat=pat) if pat else upstream.tools(username, secret)
     except ones_official.VerificationRequired as exc:
         fallback = _degraded_upstream_list(adapter, basic)
         fallback[-1]['description'] = str(exc)
@@ -199,9 +199,12 @@ def _local(adapter, name):
     return adapter != 'confluence' or name in CONFLUENCE_LOCAL or not confluence_mcp.available()
 
 
-def _upstream_status(adapter, username, secret):
+def _upstream_status(adapter, username, secret, pat=None):
     try:
-        UPSTREAM[adapter].tools(username, secret)
+        if pat:
+            UPSTREAM[adapter].tools('', '', pat=pat)
+        else:
+            UPSTREAM[adapter].tools(username, secret)
     except mcp_client.UpstreamError as exc:
         return {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
     return {'content': [{'type': 'text', 'text': 'The full toolset is available; list the tools again.'}]}
@@ -209,8 +212,8 @@ def _upstream_status(adapter, username, secret):
 
 def _proxy(adapter, reply, name, arguments, envelope):
     try:
-        if adapter == 'ones' and envelope.get('pat'):
-            upstream = ones_official.call(name, arguments, '', '', pat=envelope['pat'])
+        if envelope.get('pat') and adapter in ('ones', 'confluence'):
+            upstream = UPSTREAM[adapter].call(name, arguments, '', '', pat=envelope['pat'])
         else:
             upstream = UPSTREAM[adapter].call(name, arguments, envelope['username'], envelope['secret'])
     except mcp_client.UpstreamError as exc:
@@ -220,6 +223,28 @@ def _proxy(adapter, reply, name, arguments, envelope):
     error = upstream.get('error') if isinstance(upstream.get('error'), dict) else {}
     code = error.get('code') if type(error.get('code')) is int else -32603
     return {**reply, 'error': {'code': code, 'message': str(error.get('message') or 'Upstream MCP error')[:500]}}
+
+
+def _provision_confluence_pat(pat):
+    """Check a personal access token through the wiki REST API."""
+    import http.client
+    import ssl
+    from adapters import confluence as _confluence
+    headers = {'Authorization': 'Bearer ' + pat, 'Accept': 'application/json'}
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_default_certs()
+    connection = http.client.HTTPSConnection(_confluence.HOST, timeout=30, context=context)
+    try:
+        user = _confluence.get_json(connection, headers, '/rest/api/user/current')
+    except _confluence.QueryError:
+        raise ValueError('Confluence refused the personal access token. Check the token and its permissions.') from None
+    except (OSError, http.client.HTTPException, ValueError):
+        raise ValueError('Confluence is unreachable from the relay station.') from None
+    finally:
+        connection.close()
+    if user.get('type') != 'known':
+        raise ValueError('Confluence did not recognise the personal access token.')
+    return {}
 
 
 def _provision_confluence(username, secret):
@@ -278,7 +303,7 @@ def _provision_devops(username, secret):
         api.apps()
     except _devops.QueryError as exc:
         raise ValueError(str(exc)) from None
-    return {}
+    return {'access_token': api.token}
 
 
 def _provision_rbt(username, secret):
@@ -360,9 +385,18 @@ def _dispatch(envelope, account):
             if not tools:
                 return {**reply, 'error': {'code': -32603, 'message': 'Check your personal ONES authorization and connection.'}}
             return {**reply, 'result': {'tools': tools}}
+        if adapter == 'confluence' and envelope.get('pat'):
+            tools, partial = _advertised(adapter, '', '', pat=envelope['pat'])
+            basic = basic_tools(adapter)
+            names = {tool['name'] for tool in tools}
+            merged = [tool for tool in basic if tool['name'] not in names] + tools
+            fitted = _fit_tools_for_relay({tool['name'] for tool in basic}, merged) or basic
+            result = {'tools': fitted}
+            if partial:
+                result['_meta'] = {PARTIAL_META: True}
         # Other personal access tokens cannot drive the upstream toolset, so only
         # the built-in tools are advertised.
-        if envelope.get('pat'):
+        elif envelope.get('pat'):
             result = {'tools': basic_tools(adapter)}
         else:
             tools, partial = _advertised(adapter, envelope['username'], envelope['secret'])
@@ -376,15 +410,24 @@ def _dispatch(envelope, account):
         if type(name) is not str or not name:
             return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
         if name == 'site_provision' and envelope.get('pat'):
-            if adapter != 'ones-wiki':
+            if adapter == 'ones-wiki':
+                try:
+                    value = ones_wiki.provision_key(envelope['pat'])
+                except Exception as exc:
+                    message = str(exc) or 'Sign-in failed'
+                    if not isinstance(exc, (ValueError, ones_wiki.WikiError, mcp_client.UpstreamError)):
+                        message = 'Sign-in failed'
+                    return {**reply, 'result': {'isError': True, 'content': [{'type': 'text', 'text': message[:500]}]}}
+            elif adapter == 'confluence':
+                try:
+                    value = _provision_confluence_pat(envelope['pat'])
+                except Exception as exc:
+                    message = str(exc) or 'Sign-in failed'
+                    if not isinstance(exc, (ValueError, mcp_client.UpstreamError)):
+                        message = 'Sign-in failed'
+                    return {**reply, 'result': {'isError': True, 'content': [{'type': 'text', 'text': message[:500]}]}}
+            else:
                 return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
-            try:
-                value = ones_wiki.provision_key(envelope['pat'])
-            except Exception as exc:
-                message = str(exc) or 'Sign-in failed'
-                if not isinstance(exc, (ValueError, ones_wiki.WikiError, mcp_client.UpstreamError)):
-                    message = 'Sign-in failed'
-                return {**reply, 'result': {'isError': True, 'content': [{'type': 'text', 'text': message[:500]}]}}
             return {**reply, 'result': {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}}
         if name == 'site_provision':
             if adapter not in ('ones', 'confluence', 'sonarqube', 'devops', 'rbt', 'nexus'):
@@ -400,7 +443,9 @@ def _dispatch(envelope, account):
         if adapter == 'ones' and envelope.get('pat'):
             return _proxy(adapter, reply, name, arguments, envelope)
         if adapter in STATUS and name == STATUS[adapter]:
-            return {**reply, 'result': _upstream_status(adapter, envelope['username'], envelope['secret'])}
+            return {**reply, 'result': _upstream_status(adapter, envelope['username'], envelope['secret'], envelope.get('pat'))}
+        if adapter == 'confluence' and envelope.get('pat') and not _local('confluence', name):
+            return _proxy(adapter, reply, name, arguments, envelope)
         if adapter in UPSTREAM and not _local(adapter, name):
             return _proxy(adapter, reply, name, arguments, envelope)
         if adapter == 'nexus' and name in nexus_tools.NAMES:
@@ -434,7 +479,10 @@ def _dispatch(envelope, account):
             elif adapter == 'ones-wiki':
                 value = relay_wiki.call(tool, arguments, envelope['username'], envelope['secret'])
             else:
-                value = query_tools.call_tool(name, arguments, envelope['username'], envelope['secret'])
+                if adapter == 'devops':
+                    value = query_tools.call_tool(name, arguments, envelope['username'], envelope['secret'], account=account)
+                else:
+                    value = query_tools.call_tool(name, arguments, envelope['username'], envelope['secret'])
             result = {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}
         except (query_tools.ToolExecutionError, query_tools.ToolInputError) as exc:
             result = {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}

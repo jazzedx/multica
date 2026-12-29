@@ -32,13 +32,15 @@ def available():
     return mcp_client.find_program('uvx') is not None
 
 
-def _session(username, password):
+def _session(username, password, pat=None):
     uvx = mcp_client.find_program('uvx')
     if not uvx:
         raise mcp_client.UpstreamError('uvx is not installed on the relay station; install uv to enable the full Confluence toolset.')
     workdir = tempfile.mkdtemp(prefix='multica-confluence-')
+    auth = ({'CONFLUENCE_PERSONAL_TOKEN': pat} if pat
+            else {'CONFLUENCE_USERNAME': username, 'CONFLUENCE_API_TOKEN': password})
     env = mcp_client.child_env({
-        'CONFLUENCE_URL': URL, 'CONFLUENCE_USERNAME': username, 'CONFLUENCE_API_TOKEN': password,
+        'CONFLUENCE_URL': URL, **auth,
         'CONFLUENCE_SSL_VERIFY': 'true', 'READ_ONLY_MODE': 'false', 'TRANSPORT': 'stdio', 'MCP_VERBOSE': 'false',
         'MCP_LOGGING_STDOUT': 'false', 'NO_COLOR': '1',
     })
@@ -106,8 +108,8 @@ def _multi_upload_schema(tool):
             'inputSchema': {**schema, 'properties': properties, 'required': required}}
 
 
-def tools(username, password):
-    session = _session(username, password)
+def tools(username, password, pat=None):
+    session = _session(username, password, pat)
     try:
         listed = []
         for tool in mcp_client.listed_tools(session):
@@ -189,14 +191,14 @@ def _multi_upload(session, upload):
     return {'result': {'content': [{'type': 'text', 'text': json.dumps(payload, ensure_ascii=False)}]}}
 
 
-def call(name, arguments, username, password):
+def call(name, arguments, username, password, pat=None):
     if name in STATION_FILE_TOOLS - {BASE64_UPLOAD, MULTI_UPLOAD}:
         return {'error': {'code': -32602, 'message': 'Uploading files from the relay station is not available.'}}
     if name == MULTI_UPLOAD:
         upload, problem = _upload_files(arguments)
         if problem:
             return {'error': {'code': -32602, 'message': problem}}
-        session = _session(username, password)
+        session = _session(username, password, pat)
         try:
             return _multi_upload(session, upload)
         finally:
@@ -212,7 +214,7 @@ def call(name, arguments, username, password):
         # Decoded size, without rejecting input mcp-atlassian would accept.
         if type(content) is str and len(content.rstrip('=')) * 3 // 4 > UPLOAD_LIMIT:
             return {'error': {'code': -32602, 'message': f'Send {UPLOAD_LIMIT_TEXT}.'}}
-    session = _session(username, password)
+    session = _session(username, password, pat)
     try:
         return session.request('tools/call', {'name': name, 'arguments': arguments or {}})
     finally:

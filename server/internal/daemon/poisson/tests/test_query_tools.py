@@ -157,6 +157,28 @@ class QueryToolsTest(unittest.TestCase):
         self.assertNotIn('session-cookie', str(error.exception))
         self.assertIsNone(error.exception.__context__)
 
+    def test_devops_client_reuses_the_cached_access_token(self):
+        from adapters import account as account_mod
+        account = account_mod.Account('caller', 'pw', token='devops-token')
+        api = Mock()
+        api.use_token.return_value = api
+        with patch.object(tools._devops, 'DevOpsClient', return_value=api) as client:
+            self.assertIs(tools._devops._client('caller', 'pw', account), api)
+        client.assert_called_once_with('caller', 'pw', account)
+        api.use_token.assert_called_once_with('devops-token')
+        api.login.assert_not_called()
+
+    def test_devops_login_caches_a_new_access_token_on_the_account(self):
+        from adapters import account as account_mod
+        account = account_mod.Account('caller', 'pw')
+        payload = {'code': 0, 'user_data': {'uid': 'u1', 'userName': 'Caller'},
+                   'token_data': {'access_token': 'fresh-token'}}
+        with patch.object(tools._devops, '_request', return_value=(200, payload)):
+            api = tools._devops.DevOpsClient('caller', 'pw', account).login()
+        self.assertEqual(api.auth, 'Bearer fresh-token')
+        self.assertEqual(account.token, 'fresh-token')
+        self.assertEqual(account.issued, 'fresh-token')
+
     def test_reviewboard_comment_ship_it_and_list_dispatch(self):
         with patch.object(tools._devops, 'list_reviews', return_value={'ok': True}) as fn:
             self.assertEqual(tools.call_tool('reviewboard_list_reviews', {'review_id': '42'}, 'caller', 'pw'),

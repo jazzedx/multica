@@ -358,7 +358,8 @@ class DevopsRbtAdapterTest(unittest.TestCase):
                                                        'arguments': {'build_id': '12', 'tail': '20'}})
         self.assertNotIn('error', reply)
         self.assertEqual(reply['result']['content'][0]['text'], '{"ok": true}')
-        call.assert_called_once_with('devops_get_build', {'build_id': '12', 'tail': '20'}, 'alice', 'pw')
+        self.assertEqual(call.call_args.args, ('devops_get_build', {'build_id': '12', 'tail': '20'}, 'alice', 'pw'))
+        self.assertEqual(call.call_args.kwargs['account'].username, 'alice')
 
     def test_rbt_adapter_lists_and_calls_reviewboard_tools(self):
         listed = self.rpc('rbt', 'tools/list', {})

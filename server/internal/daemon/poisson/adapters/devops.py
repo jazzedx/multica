@@ -92,12 +92,22 @@ def _identity_matches(username, candidate):
 
 
 class DevOpsClient:
-    def __init__(self, username, password):
+    def __init__(self, username, password, account=None):
         self.username = username
         self.password = password
+        self.account = account
         self.auth = None
+        self.token = None
         self.uid = username
         self.user_name = None
+
+    def use_token(self, token):
+        """Reuse the access token the server cached at authorization time."""
+        if not isinstance(token, str) or not token:
+            raise QueryError("DevOps access token is invalid.")
+        self.token = token
+        self.auth = "Bearer " + token
+        return self
 
     def login(self):
         _, payload = _request(
@@ -114,7 +124,10 @@ class DevOpsClient:
             raise QueryError("DevOps login did not return an access token.")
         self.uid = user_data.get("uid") if isinstance(user_data.get("uid"), str) and user_data.get("uid") else self.username
         self.user_name = user_data.get("userName") if isinstance(user_data, dict) else None
+        self.token = access
         self.auth = "Bearer " + access
+        if self.account is not None:
+            self.account.issue(access)
         return self
 
     def api(self, method, path, *, params=None, body=None):
@@ -318,7 +331,15 @@ def _short_deploy(d):
     }
 
 
-def check_logins(username, password):
+def _client(username, password, account=None):
+    """Use the cached token, or sign in with the password and cache the new one."""
+    api = DevOpsClient(username, password, account)
+    if account is not None and account.token:
+        return api.use_token(account.token)
+    return api.login()
+
+
+def check_logins(username, password, account=None):
     services = {}
     errors = []
 
@@ -367,7 +388,7 @@ def check_logins(username, password):
         errors.append(f"reviewboard: {exc}")
 
     try:
-        api = DevOpsClient(username, password).login()
+        api = _client(username, password, account)
         verify = api.get("/cmdb/paas/application/all/", merge="true", permit="true", build="true")
         if verify.get("code") != 0:
             raise QueryError("DevOps API is unavailable after login.")
@@ -387,8 +408,8 @@ def check_logins(username, password):
     }
 
 
-def list_apps(username, password, query=None):
-    api = DevOpsClient(username, password).login()
+def list_apps(username, password, query=None, account=None):
+    api = _client(username, password, account)
     apps = []
     for a in api.apps():
         repo = ""
@@ -406,8 +427,8 @@ def list_apps(username, password, query=None):
     return {"ok": True, "count": len(apps), "apps": apps[:100]}
 
 
-def get_options(username, password, app=None, repo=None, branch=None):
-    api = DevOpsClient(username, password).login()
+def get_options(username, password, app=None, repo=None, branch=None, account=None):
+    api = _client(username, password, account)
     application = api.resolve_app(app, repo)
     opts = api.options(application["id"])
     out = {
@@ -430,10 +451,10 @@ def get_options(username, password, app=None, repo=None, branch=None):
     return out
 
 
-def list_logs(username, password, kind, app=None, branch=None, size=10):
+def list_logs(username, password, kind, app=None, branch=None, size=10, account=None):
     if kind not in ("build", "merge", "deploy"):
         raise QueryError("Invalid log kind.")
-    api = DevOpsClient(username, password).login()
+    api = _client(username, password, account)
     path = {"build": "/cicd/build/log/list/", "merge": "/cicd/merge/log/list/", "deploy": "/cicd/deploy/log/list/"}[kind]
     params = {"size": min(int(size), 30), "name": app}
     if kind == "build" and branch:
@@ -455,8 +476,8 @@ def list_logs(username, password, kind, app=None, branch=None, size=10):
     return {"ok": True, "kind": kind, "count": len(items), "items": items}
 
 
-def get_build(username, password, build_id, tail=0):
-    api = DevOpsClient(username, password).login()
+def get_build(username, password, build_id, tail=0, account=None):
+    api = _client(username, password, account)
     b = api.get("/cicd/build/log/", id=int(build_id))
     if b.get("code") != 0:
         raise QueryError("Failed to read build log.")
@@ -482,8 +503,8 @@ def get_build(username, password, build_id, tail=0):
     return out
 
 
-def build_job(username, password, *, app=None, repo=None, branch=None, env=None, stages=None, deploy=None, confirm=False):
-    api = DevOpsClient(username, password).login()
+def build_job(username, password, *, app=None, repo=None, branch=None, env=None, stages=None, deploy=None, confirm=False, account=None):
+    api = _client(username, password, account)
     application = api.resolve_app(app, repo)
     opts = api.options(application["id"])
     if branch not in (opts.get("branchOptions") or []):
@@ -523,8 +544,8 @@ def build_job(username, password, *, app=None, repo=None, branch=None, env=None,
 
 
 def merge_job(username, password, *, app=None, repo=None, branch=None, trunk="main",
-              review_id=None, commit=None, keep_branch=False, confirm=False):
-    api = DevOpsClient(username, password).login()
+              review_id=None, commit=None, keep_branch=False, confirm=False, account=None):
+    api = _client(username, password, account)
     application = api.resolve_app(app, repo)
     opts = api.options(application["id"])
     if branch not in (opts.get("branchOptions") or []):
@@ -574,12 +595,12 @@ def merge_job(username, password, *, app=None, repo=None, branch=None, trunk="ma
     }
 
 
-def stop_build(username, password, build_id, confirm=False):
+def stop_build(username, password, build_id, confirm=False, account=None):
     payload = {"build_id": int(build_id)}
     if not confirm:
         return {"ok": True, "preview": True, "payload": payload,
                 "hint": "Set confirm=true after the requester approves stopping this build."}
-    api = DevOpsClient(username, password).login()
+    api = _client(username, password, account)
     resp = api.post("/cicd/build/stop/", payload)
     if resp.get("code") != 0:
         raise QueryError("Failed to stop DevOps build.")
@@ -613,10 +634,10 @@ def search_reviews(username, password, query=None, status="pending"):
     return {"ok": True, "count": len(items), "reviews": items}
 
 
-def get_ai_review(username, password, review_id):
+def get_ai_review(username, password, review_id, account=None):
     # Platform AI review endpoint does not require DevOps auth in team-code-submit,
     # but we still require domain login succeeded for the caller.
-    DevOpsClient(username, password).login()
+    _client(username, password, account)
     _, resp = _request(
         f"{DEVOPS_API}/ai_work/rbt/info/?{urllib.parse.urlencode({'rbt_id': int(review_id)})}"
     )
