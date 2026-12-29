@@ -8,6 +8,7 @@ describe("issue create settings store", () => {
   beforeEach(() => {
     useIssueCreateSettingsStore.setState({
       issueCreateFields: DEFAULT_ISSUE_CREATE_FIELDS,
+      showRelationSuggestions: true,
     });
   });
 
@@ -44,5 +45,19 @@ describe("issue create settings store", () => {
       useIssueCreateSettingsStore.getState(),
     );
     expect(merged.issueCreateFields).toEqual(["status", "project", "due_date"]);
+    expect(merged.showRelationSuggestions).toBe(true);
+  });
+
+  it("toggles and restores the related-task suggestion preference", () => {
+    const { setShowRelationSuggestions } = useIssueCreateSettingsStore.getState();
+    setShowRelationSuggestions(false);
+    expect(useIssueCreateSettingsStore.getState().showRelationSuggestions).toBe(false);
+
+    const options = useIssueCreateSettingsStore.persist.getOptions();
+    const merged = options.merge!(
+      { showRelationSuggestions: false },
+      useIssueCreateSettingsStore.getState(),
+    );
+    expect(merged.showRelationSuggestions).toBe(false);
   });
 });

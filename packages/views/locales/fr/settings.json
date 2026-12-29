@@ -198,6 +198,10 @@
     "classic_layout": "Utiliser l’ancienne interface",
     "classic_layout_description": "Sur cet appareil uniquement. Les projets conservent la nouvelle interface. L’ancienne interface sera supprimée à terme.",
     "region_title": "Langue et heure",
+    "show_relation_suggestions": {
+      "title": "Afficher les tâches liées",
+      "hint": "Suggère des tâches potentiellement liées lors de la création d'un ticket. Désactivez pour masquer le panneau de suggestions."
+    },
     "issue_fields_title": "Champs affichés à la création de tâches",
     "issue_fields": {
       "field": "Champ",

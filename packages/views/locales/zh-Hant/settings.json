@@ -197,6 +197,10 @@
     "classic_layout": "使用舊版配置",
     "classic_layout_description": "僅影響目前裝置，專案仍使用新版。舊版配置將在日後移除。",
     "region_title": "語言與時間",
+    "show_relation_suggestions": {
+      "title": "顯示關聯任務",
+      "hint": "建立任務時根據標題與描述提示可能關聯的任務；關閉後不再顯示關聯任務提示。"
+    },
     "issue_fields_title": "建立任務時顯示的欄位",
     "issue_fields": {
       "field": "欄位",

@@ -51,6 +51,9 @@ function toggle<F extends string>(all: F[], current: F[], field: F, visible: boo
 interface IssueCreateSettingsState {
   issueCreateFields: IssueCreateField[];
   setIssueCreateFieldVisible: (field: IssueCreateField, visible: boolean) => void;
+  /** Whether the create-issue forms show "possibly related tasks" suggestions. */
+  showRelationSuggestions: boolean;
+  setShowRelationSuggestions: (visible: boolean) => void;
 }
 
 export const useIssueCreateSettingsStore = create<IssueCreateSettingsState>()(
@@ -66,6 +69,8 @@ export const useIssueCreateSettingsStore = create<IssueCreateSettingsState>()(
             visible,
           ),
         })),
+      showRelationSuggestions: true,
+      setShowRelationSuggestions: (visible) => set({ showRelationSuggestions: visible }),
     }),
     {
       name: "multica_issue_create_settings",
@@ -81,6 +86,10 @@ export const useIssueCreateSettingsStore = create<IssueCreateSettingsState>()(
         return {
           ...currentState,
           issueCreateFields: migrated,
+          showRelationSuggestions:
+            typeof persisted.showRelationSuggestions === "boolean"
+              ? persisted.showRelationSuggestions
+              : currentState.showRelationSuggestions,
         };
       },
     },

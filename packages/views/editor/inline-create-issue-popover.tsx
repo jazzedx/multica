@@ -25,6 +25,7 @@ import { useReducedMotion } from "@multica/core/appearance";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueStatusCategory } from "@multica/core/issues";
 import { useCreateIssue } from "@multica/core/issues/mutations";
+import { useIssueCreateSettingsStore } from "@multica/core/issues/stores/issue-create-settings-store";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { api } from "@multica/core/api";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
@@ -117,9 +118,11 @@ export function InlineCreateIssuePopover({
   // through the same endpoint as the create-issue modal. A linked suggestion
   // is written atomically with the create.
   const [linkedRelation, setLinkedRelation] = useState<PendingIssueRelation | null>(null);
+  const showRelationSuggestions = useIssueCreateSettingsStore((s) => s.showRelationSuggestions);
   const relationSuggestions = useIssueRelationSuggestions({
     workspaceId: wsId,
     input: { title, description: "", attachmentIds: [], projectId: null, parentIssueId: null },
+    enabled: showRelationSuggestions,
   });
   const linkSuggestion = (item: IssueRelationSuggestion) => {
     if (item.relation_type === "weak") return;
@@ -337,27 +340,29 @@ export function InlineCreateIssuePopover({
         }}
       />
 
-      <IssueRelationSuggestionPanel
-        className="mx-0 mb-0"
-        items={relationSuggestions.items}
-        loading={relationSuggestions.loading}
-        failed={relationSuggestions.failed}
-        pending={linkedRelation ? [linkedRelation] : []}
-        onView={(item) => {
-          window.open(p.issueDetail(issueRouteRef(item.issue)), "_blank", "noopener,noreferrer");
-        }}
-        onAppend={(item) => {
-          void appendToExisting(item);
-        }}
-        onLink={linkSuggestion}
-        onUnlink={(issueId) => {
-          setLinkedRelation((prev) => (prev?.issue_id === issueId ? null : prev));
-        }}
-        onIgnore={() => {
-          relationSuggestions.dismiss();
-          setLinkedRelation(null);
-        }}
-      />
+      {showRelationSuggestions && (
+        <IssueRelationSuggestionPanel
+          className="mx-0 mb-0"
+          items={relationSuggestions.items}
+          loading={relationSuggestions.loading}
+          failed={relationSuggestions.failed}
+          pending={linkedRelation ? [linkedRelation] : []}
+          onView={(item) => {
+            window.open(p.issueDetail(issueRouteRef(item.issue)), "_blank", "noopener,noreferrer");
+          }}
+          onAppend={(item) => {
+            void appendToExisting(item);
+          }}
+          onLink={linkSuggestion}
+          onUnlink={(issueId) => {
+            setLinkedRelation((prev) => (prev?.issue_id === issueId ? null : prev));
+          }}
+          onIgnore={() => {
+            relationSuggestions.dismiss();
+            setLinkedRelation(null);
+          }}
+        />
+      )}
 
       <div className="flex flex-wrap items-center gap-1.5">
         <StatusPicker

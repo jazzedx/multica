@@ -1,6 +1,7 @@
 "use client";
 
 import { useIssueDraftStore } from "@multica/core/issues/stores/draft-store";
+import { useIssueCreateSettingsStore } from "@multica/core/issues/stores/issue-create-settings-store";
 import type { IssueRelationSuggestion } from "@multica/core/types";
 import { useIssueRelationSuggestions } from "./use-issue-relation-suggestions";
 import {
@@ -40,10 +41,13 @@ export function CreateIssueRelationSuggestions({
 }) {
   const title = useDraft((s) => s.draft.title);
   const description = useDraft((s) => s.draft.description);
+  const showRelationSuggestions = useIssueCreateSettingsStore((s) => s.showRelationSuggestions);
   const suggestions = useIssueRelationSuggestions({
     workspaceId,
     input: { title, description, attachmentIds, projectId, parentIssueId },
+    enabled: showRelationSuggestions,
   });
+  if (!showRelationSuggestions) return null;
   return (
     <IssueRelationSuggestionPanel
       items={suggestions.items}

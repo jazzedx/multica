@@ -208,6 +208,7 @@ const DEFAULT_ISSUE_CREATE_FIELDS: IssueCreateField[] = [
 
 const mockCreateSettingsStore = {
   issueCreateFields: DEFAULT_ISSUE_CREATE_FIELDS as IssueCreateField[],
+  showRelationSuggestions: true,
 };
 
 // The real handle mints an id when it inserts the placeholder and hands it to
