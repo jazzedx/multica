@@ -303,6 +303,59 @@ describe("ReviewQueue", () => {
     expect(screen.getByText("新建 业务流程 · 新流程")).toBeTruthy();
   });
 
+  it("highlights the current extraction batch, puts its cards first and filters to it", () => {
+    const other = proposal({
+      id: "CP-002",
+      candidateIds: ["CF-002"],
+      fingerprint: "pfp-2",
+      target: { kind: "new", categoryKey: "business_rule", title: "其它建议" },
+      kind: "new",
+    });
+    const batchProposal = proposal({ id: "CP-003", candidateIds: ["CF-003"], fingerprint: "pfp-3" });
+    const { container } = render(
+      <ReviewQueue
+        store={store(
+          [other, batchProposal],
+          [
+            candidate({ id: "CF-002", fingerprint: "fp-2" }),
+            candidate({ id: "CF-003", fingerprint: "fp-3" }),
+          ],
+        )}
+        catalog={baseCatalog}
+        actor="张三"
+        currentBatch={{
+          id: "MAT-001@2026-12-27T10:00:00.000Z",
+          materialId: "MAT-001",
+          materialName: "客户访谈",
+          at: "2026-12-27T10:00:00.000Z",
+          outcome: "applied",
+          addedCandidates: 1,
+          addedProposals: 1,
+          skipped: 2,
+          candidateIds: ["CF-003"],
+          proposalIds: ["CP-003"],
+          notice: "",
+        }}
+        {...queueHandlers()}
+      />,
+    );
+    const strip = byData(container, "[data-review-current-batch]")!;
+    expect(strip.textContent).toContain(copy.currentBatchTitle("客户访谈"));
+    expect(strip.textContent).toContain(copy.currentBatchStats(1, 1, 2));
+    const cards = Array.from(container.querySelectorAll("[data-review-card]"));
+    expect(cards.map((card) => card.getAttribute("data-review-card"))).toEqual(["CP-003", "CP-002"]);
+    expect(byData(cards[0] as HTMLElement, "[data-review-batch-badge]")?.textContent).toBe(
+      copy.currentBatchBadge,
+    );
+    expect(byData(cards[1] as HTMLElement, "[data-review-batch-badge]")).toBeNull();
+    fireEvent.click(byData<HTMLButtonElement>(container, "[data-review-batch-filter]")!);
+    expect(Array.from(container.querySelectorAll("[data-review-card]")).map((card) =>
+      card.getAttribute("data-review-card"),
+    )).toEqual(["CP-003"]);
+    fireEvent.click(byData<HTMLButtonElement>(container, "[data-review-batch-filter]")!);
+    expect(container.querySelectorAll("[data-review-card]")).toHaveLength(2);
+  });
+
   it("shows the empty state when nothing is pending", () => {
     render(
       <ReviewQueue store={store([])} catalog={baseCatalog} actor="张三" {...queueHandlers()} />,

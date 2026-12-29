@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -12,7 +13,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
-	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 // WorkbenchAssistantConfig returns the workspace's per-kind assistant agent
@@ -88,37 +88,42 @@ func (r *workbenchAgentRunner) ResolveAssistant(ctx context.Context, actor workb
 	if !h.canInvokeAgent(ctx, agent, actorType, actorID, "", util.UUIDToString(actor.WorkspaceID)) {
 		return workbench.AgentRef{}, &workbench.Unavailable{Reason: workbench.ReasonAssistantNotInvokable}
 	}
-	runtime, err := h.Queries.GetAgentRuntime(ctx, agent.RuntimeID)
-	if err != nil {
+	if _, err := h.Queries.GetAgentRuntime(ctx, agent.RuntimeID); err != nil {
 		return workbench.AgentRef{}, &workbench.Unavailable{Reason: workbench.ReasonUpstreamFailed, Retryable: true}
-	}
-	if !runtimeHasCapability(runtime.Metadata, protocol.DaemonCapabilityWorkbenchAssistantV1) {
-		return workbench.AgentRef{}, &workbench.Unavailable{Reason: workbench.ReasonAssistantRuntimeOutdated}
 	}
 	return workbench.AgentRef{ID: agent.ID, RuntimeID: agent.RuntimeID, Name: agent.Name}, nil
 }
 
-func (r *workbenchAgentRunner) EnqueueTask(ctx context.Context, req workbench.TaskEnqueue) (string, error) {
+func (r *workbenchAgentRunner) EnqueueWorkbenchChat(ctx context.Context, req workbench.ChatTurnEnqueue) (workbench.ChatTurnReceipt, error) {
 	h := r.h
-	id, err := util.ParseUUID(req.ID)
+	taskID, err := util.ParseUUID(req.TaskID)
 	if err != nil {
-		return "", err
+		return workbench.ChatTurnReceipt{}, err
 	}
-	task, err := h.Queries.CreateQuickCreateTask(ctx, db.CreateQuickCreateTaskParams{
-		ID:                id,
-		AgentID:           req.Agent.ID,
-		RuntimeID:         req.Agent.RuntimeID,
-		Priority:          req.Priority,
-		Context:           req.Context,
-		OriginatorUserID:  req.RequesterID,
-		AccountableUserID: req.RequesterID,
-		OriginatorSource:  pgtype.Text{String: "direct_human", Valid: true},
+	agent, err := h.Queries.GetAgent(ctx, req.Agent.ID)
+	if err != nil {
+		return workbench.ChatTurnReceipt{}, err
+	}
+	patch, err := json.Marshal(req.Context)
+	if err != nil {
+		return workbench.ChatTurnReceipt{}, err
+	}
+	task, session, err := h.TaskService.SendWorkbenchChatTurn(ctx, service.WorkbenchChatTurnParams{
+		TaskID:          taskID,
+		Agent:           agent,
+		WorkspaceID:     req.WorkspaceID,
+		InitiatorUserID: req.RequesterID,
+		Title:           req.Title,
+		Prompt:          req.Prompt,
+		ContextPatch:    patch,
 	})
 	if err != nil {
-		return "", err
+		return workbench.ChatTurnReceipt{}, err
 	}
-	h.TaskService.NotifyTaskEnqueued(ctx, task)
-	return util.UUIDToString(task.ID), nil
+	return workbench.ChatTurnReceipt{
+		TaskID:        util.UUIDToString(task.ID),
+		ChatSessionID: util.UUIDToString(session.ID),
+	}, nil
 }
 
 func (r *workbenchAgentRunner) LoadTask(ctx context.Context, taskID string) (workbench.TaskState, error) {

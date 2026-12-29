@@ -77,6 +77,7 @@ import {
 } from "./requirement-model";
 import type { RequirementPrdSource } from "../requirement-context";
 import {
+  MATERIAL_URL_RE,
   REQUIREMENT_VIEW_PARAMS,
   workbenchUrl,
   type RequirementViewKey,
@@ -232,9 +233,11 @@ import {
   buildAcceptPayload,
   buildArbitrationPayload,
   buildCandidateFacts,
+  buildExtractionBatchSummary,
   buildMarkConflictPayload,
   conflictProposals,
   emptyReviewStore,
+  latestExtractionBatchFromStore,
   mergeCandidateFacts,
   migrateLegacyDrafts,
   parseStoredReviewStore,
@@ -242,6 +245,7 @@ import {
   pendingProposals,
   researchReviewStorageKey,
   type ArbitrationDecisionCode,
+  type ExtractionBatchSummary,
   type ProposalProposed,
   type ReviewStore,
 } from "./review-model";
@@ -910,6 +914,8 @@ export function ResearchWorkbench({
   const [evidenceTarget, setEvidenceTarget] = useState<EvidenceTarget | null>(null);
   const [candidateSeed, setCandidateSeed] = useState<CandidateSeed | null>(null);
   const [extractingMaterialIds, setExtractingMaterialIds] = useState<readonly string[]>([]);
+  const [extractionBatches, setExtractionBatches] = useState<Record<string, ExtractionBatchSummary>>({});
+  const [activeExtractionBatch, setActiveExtractionBatch] = useState<ExtractionBatchSummary | null>(null);
   const extractingMaterialKeysRef = useRef(new Set<string>());
   const extractTasksRef = useRef(
     new Map<string, { controller: AbortController; canceled: boolean; timedOut: boolean }>(),
@@ -979,6 +985,69 @@ export function ResearchWorkbench({
   const reviewPendingProposals = useMemo(() => pendingProposals(reviewStore), [reviewStore]);
   const [historyOpen, setHistoryOpen] = useState(false);
 
+  const batchForMaterial = (materialId: string | null | undefined): ExtractionBatchSummary | null => {
+    const key = materialId?.trim().toUpperCase() ?? "";
+    if (!key) return null;
+    return extractionBatches[key] ?? latestExtractionBatchFromStore(reviewStore, key);
+  };
+  const goToExtractionReview = (batch: ExtractionBatchSummary) => {
+    setActiveExtractionBatch(batch);
+    setZone("knowledge");
+    setKnowledgeView("review");
+    setActiveDomain("all");
+    setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
+    setNavQuery("");
+    setSelectedEntryId(null);
+    if (navigation) {
+      navigation.push(
+        workbenchUrl(slug, "research", {
+          project: project.id,
+          req: selected?.id ?? null,
+          zone: "knowledge",
+          knowledgeView: "review",
+          extract: batch.materialId,
+        }),
+      );
+    }
+  };
+  const openExtractionReviewForMaterial = (materialId: string) => {
+    const key = materialId.trim().toUpperCase();
+    const batch =
+      extractionBatches[key] ?? latestExtractionBatchFromStore(reviewStoreRef.current, key);
+    if (batch) {
+      goToExtractionReview(batch);
+      return;
+    }
+    setZone("knowledge");
+    setKnowledgeView("review");
+    setActiveDomain("all");
+    setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
+    setNavQuery("");
+    setSelectedEntryId(null);
+    if (navigation) {
+      navigation.push(
+        workbenchUrl(slug, "research", {
+          project: project.id,
+          req: selected?.id ?? null,
+          zone: "knowledge",
+          knowledgeView: "review",
+        }),
+      );
+    }
+  };
+  const openActiveExtractionReview = () => {
+    if (activeExtractionBatch) goToExtractionReview(activeExtractionBatch);
+  };
+  const finishExtraction = (
+    batch: ExtractionBatchSummary,
+    options: { navigate: boolean },
+  ) => {
+    setExtractionBatches((prev) => ({ ...prev, [batch.materialId]: batch }));
+    if (options.navigate) setActiveExtractionBatch(batch);
+    setNotice(batch.notice);
+    if (options.navigate) goToExtractionReview(batch);
+  };
+
   const extractMaterialKnowledge = async (
     material: DraftMaterialInput,
     options?: { trigger?: ExtractionTrigger },
@@ -997,6 +1066,8 @@ export function ResearchWorkbench({
       setNotice(RESEARCH_COPY.materialExtractNoText);
       return;
     }
+    const materialName =
+      (catalogMaterial ? materialDisplayName(catalogMaterial) : "") || materialId || key;
     const trigger = options?.trigger ?? "manual";
     updateExtraction((store) => recordExtractionStart(store, key, { now: new Date(), trigger }));
     extractingMaterialKeysRef.current.add(key);
@@ -1033,11 +1104,39 @@ export function ResearchWorkbench({
           );
         }
         setNotice(`${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`);
+        const failureNotice = `${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`;
+        finishExtraction(
+          buildExtractionBatchSummary({
+            materialId: key,
+            materialName,
+            at: new Date().toISOString(),
+            outcome: "unavailable",
+            addedCandidates: 0,
+            addedProposals: 0,
+            skipped: 0,
+            candidateIds: [],
+            notice: failureNotice,
+          }),
+          { navigate: false },
+        );
         return;
       }
       updateExtraction((store) => recordExtractionSuccess(store, key));
       if (result.entries.length === 0) {
-        setNotice(RESEARCH_COPY.materialExtractEmpty);
+        finishExtraction(
+          buildExtractionBatchSummary({
+            materialId: key,
+            materialName,
+            at: new Date().toISOString(),
+            outcome: "empty",
+            addedCandidates: 0,
+            addedProposals: 0,
+            skipped: 0,
+            candidateIds: [],
+            notice: RESEARCH_COPY.materialExtractEmpty,
+          }),
+          { navigate: true },
+        );
         return;
       }
       let fresh = await fetchProjectKnowledgeBase(project.id);
@@ -1046,6 +1145,9 @@ export function ResearchWorkbench({
       let extractedCount = 0;
       let proposalCount = 0;
       let skippedCount = 0;
+      let batchAt = "";
+      let batchCandidateIds: string[] = [];
+      let batchStore: ReviewStore | null = null;
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const now = new Date().toISOString();
         const decided = new Set(currentStore.decidedFingerprints);
@@ -1058,7 +1160,20 @@ export function ResearchWorkbench({
           now,
         });
         if (built.facts.length === 0) {
-          setNotice(RESEARCH_COPY.review.toastExtractedNone);
+          finishExtraction(
+            buildExtractionBatchSummary({
+              materialId: key,
+              materialName,
+              at: now,
+              outcome: "empty",
+              addedCandidates: 0,
+              addedProposals: 0,
+              skipped: built.skipped,
+              candidateIds: [],
+              notice: RESEARCH_COPY.review.toastExtractedNone,
+            }),
+            { navigate: true },
+          );
           return;
         }
         const nextCandidates = [...currentStore.candidates, ...built.facts];
@@ -1082,6 +1197,9 @@ export function ResearchWorkbench({
           extractedCount = committed.applied.candidates;
           proposalCount = committed.applied.proposals;
           skippedCount = built.skipped + committed.applied.skippedCandidates;
+          batchAt = now;
+          batchCandidateIds = built.facts.map((fact) => fact.id);
+          batchStore = committed.doc.store;
           break;
         } catch (error) {
           if (isRevisionConflict(error) && attempt === 0) {
@@ -1097,32 +1215,44 @@ export function ResearchWorkbench({
           throw error;
         }
       }
-      setZone("knowledge");
-      setKnowledgeView("review");
-      setActiveDomain("all");
-      setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
-      setNavQuery("");
-      setSelectedEntryId(null);
-      setNotice(
-        `${RESEARCH_COPY.review.toastExtracted(extractedCount, proposalCount)}${
-          skippedCount > 0 ? RESEARCH_COPY.review.toastExtractedSkipped(skippedCount) : ""
-        }`,
+      const batchNotice = `${RESEARCH_COPY.review.toastExtracted(extractedCount, proposalCount)}${
+        skippedCount > 0 ? RESEARCH_COPY.review.toastExtractedSkipped(skippedCount) : ""
+      }`;
+      finishExtraction(
+        buildExtractionBatchSummary({
+          materialId: key,
+          materialName,
+          at: batchAt || new Date().toISOString(),
+          outcome: "applied",
+          addedCandidates: extractedCount,
+          addedProposals: proposalCount,
+          skipped: skippedCount,
+          candidateIds: batchCandidateIds,
+          store: batchStore,
+          notice: batchNotice,
+        }),
+        { navigate: true },
       );
-      if (navigation) {
-        navigation.push(
-          workbenchUrl(slug, "research", {
-            project: project.id,
-            req: selected?.id ?? null,
-            zone: "knowledge",
-            knowledgeView: "review",
-          }),
-        );
-      }
     } catch (error) {
       if (!mountedRef.current) return;
       if (task.canceled) {
         updateExtraction((store) => clearExtractionRecord(store, key));
         setNotice(RESEARCH_COPY.materialExtractCanceled);
+        const cancelNotice = RESEARCH_COPY.materialExtractCanceled;
+        finishExtraction(
+          buildExtractionBatchSummary({
+            materialId: key,
+            materialName,
+            at: new Date().toISOString(),
+            outcome: "canceled",
+            addedCandidates: 0,
+            addedProposals: 0,
+            skipped: 0,
+            candidateIds: [],
+            notice: cancelNotice,
+          }),
+          { navigate: false },
+        );
         return;
       }
       const failureNotice = task.timedOut
@@ -1148,6 +1278,20 @@ export function ResearchWorkbench({
           }),
         );
       }
+      finishExtraction(
+        buildExtractionBatchSummary({
+          materialId: key,
+          materialName,
+          at: new Date().toISOString(),
+          outcome: "failed",
+          addedCandidates: 0,
+          addedProposals: 0,
+          skipped: 0,
+          candidateIds: [],
+          notice: failureNotice,
+        }),
+        { navigate: false },
+      );
     } finally {
       clearTimeout(timer);
       extractTasksRef.current.delete(key);
@@ -2201,6 +2345,7 @@ export function ResearchWorkbench({
     }
   };
   const switchKnowledgeView = (next: KnowledgeViewKey) => {
+    setActiveExtractionBatch(null);
     setZone("knowledge");
     setKnowledgeView(next);
     lastLocateRef.current = `||knowledge|${next === "pages" ? "" : next}`;
@@ -2660,6 +2805,16 @@ export function ResearchWorkbench({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [knowledgeViewParam]);
+  const extractParam = navigation?.searchParams.get("extract")?.trim().toUpperCase() || "";
+  useEffect(() => {
+    if (knowledgeViewParam !== "review" || !extractParam || !MATERIAL_URL_RE.test(extractParam)) {
+      return;
+    }
+    setActiveExtractionBatch((current) => {
+      if (current && current.materialId === extractParam) return current;
+      return latestExtractionBatchFromStore(reviewStore, extractParam);
+    });
+  }, [knowledgeViewParam, extractParam, reviewStore]);
   useEffect(() => {
     if ((REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqViewParam)) {
       setReqView(reqViewParam as RequirementViewKey);
@@ -2907,6 +3062,9 @@ export function ResearchWorkbench({
   };
 
   const selectZone = (next: ResearchZoneId, options?: ResearchOverviewZoneOptions) => {
+    if (!(next === "knowledge" && options?.knowledgeView === "review")) {
+      setActiveExtractionBatch(null);
+    }
     setZone(next);
     if (next === "knowledge" && options?.knowledgeView === "review") {
       setKnowledgeView("review");
@@ -3519,6 +3677,9 @@ export function ResearchWorkbench({
                   trigger,
                 );
               }}
+              extractionBatch={batchForMaterial(focusMaterialId)}
+              onOpenReviewQueue={openExtractionReviewForMaterial}
+              onRetryExtract={(material) => void extractMaterialKnowledge(material)}
             />
           ) : zone === "knowledge" && catalog ? (
             <>
@@ -3543,6 +3704,10 @@ export function ResearchWorkbench({
                 diffEnabled={diffEnabled}
                 changedCount={changedCount}
                 hasEntries={hasKnowledgeMaterials}
+                currentExtractionCount={
+                  activeExtractionBatch ? activeExtractionBatch.proposalIds.length : undefined
+                }
+                onOpenCurrentExtraction={openActiveExtractionReview}
                 directory={
                   <KnowledgeDirectory
                     catalog={catalog}
@@ -3638,6 +3803,11 @@ export function ResearchWorkbench({
                     topActions={topActions(hasKnowledgeMaterials)}
                     emptyZone="knowledge"
                     focusAnchor={focusAnchor}
+                    extractionBatch={
+                      focusMaterial ? batchForMaterial(focusMaterial.materialId) : null
+                    }
+                    onOpenReviewQueue={openExtractionReviewForMaterial}
+                    onRetryExtract={(material) => void extractMaterialKnowledge(material)}
                   />
                 ) : (
                   <div className="h-full min-h-0 overflow-y-auto pr-0.5">
@@ -3753,6 +3923,10 @@ export function ResearchWorkbench({
                               onSaveContinue={() => switchKnowledgeView("pages")}
                               historyOpen={historyOpen}
                               onToggleHistory={() => setHistoryOpen((value) => !value)}
+                              currentBatch={activeExtractionBatch}
+                              onOpenExtractMaterial={(materialId) =>
+                                selectZone("materials", { material: materialId })
+                              }
                             />
                             {historyOpen ? (
                               <ReviewHistory
@@ -3937,6 +4111,9 @@ function StructuredCanvas({
   emptyZone,
   focusAnchor,
   listRef,
+  extractionBatch,
+  onOpenReviewQueue,
+  onRetryExtract,
 }: {
   wsId: string;
   catalog: ProjectKnowledgeBase;
@@ -3982,6 +4159,9 @@ function StructuredCanvas({
   emptyZone: "materials" | "knowledge";
   /** Scroll container of the list body, used to reset the scroll position. */
   listRef?: React.Ref<HTMLDivElement>;
+  extractionBatch?: ExtractionBatchSummary | null;
+  onOpenReviewQueue?: (materialId: string) => void;
+  onRetryExtract?: (material: DraftMaterialInput) => void;
 }) {
   const knowledgeTotal = catalog.knowledge.reduce(
     (total, category) => total + category.entries.length,
@@ -4043,6 +4223,13 @@ function StructuredCanvas({
               onCancelExtract={() => onCancelExtractMaterial(focusMaterial.materialId)}
               onOpenKnowledgeEntry={onSelectEntryId}
               highlightAnchor={focusAnchor}
+              extractionBatch={extractionBatch}
+              onOpenReviewQueue={onOpenReviewQueue}
+              onRetryExtract={
+                onRetryExtract && focusMaterial
+                  ? () => onRetryExtract(focusMaterial)
+                  : undefined
+              }
             />
           ) : null}
 

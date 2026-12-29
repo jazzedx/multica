@@ -7,7 +7,7 @@ import { useChatStore } from "@multica/core/chat";
 import { chatKeys } from "@multica/core/chat/queries";
 import type { Project } from "@multica/core/types";
 import type { ChatController } from "../../pipeline-console/chat-surface";
-import { requestWorkbenchEndpoint } from "../../workbench-async";
+import { pollWorkbenchRequest, submitWorkbenchRequest } from "../../workbench-async";
 import { parseAnalysisAssistantReply, type AnalysisAssistantSuggestion } from "./analysis-model";
 import { DOCS_COPY } from "./copy";
 import {
@@ -64,7 +64,10 @@ export interface ScenarioChatAttempt {
 }
 
 export interface ScenarioChatState {
+  /** Only the submit/accept phase (POST not returned yet); drives ChatInput's submitting lock. */
   sending: boolean;
+  /** Server accepted the run and the background poll is generating; drives the running/stop UI. */
+  generating: boolean;
   /** Last unavailable reason from the assistant, cleared on the next send. */
   unavailableReason: string | null;
   /** Latest structured suggestions (e.g. `splitSuggestions`) of the scenario. */
@@ -73,10 +76,16 @@ export interface ScenarioChatState {
   latestReply: ScenarioChatLatestReply | null;
   /** Latest send attempt, kept across failures so the artifact panel can retry it. */
   lastAttempt: ScenarioChatAttempt | null;
+  /** Resolves true once the server accepts (pending) or answers a terminal reply. */
   send: (content: string) => Promise<boolean>;
   /** Resend the latest failed attempt (or the given content) under the current scenario. */
   retry: (content?: string) => Promise<boolean>;
+  /** Abort the current submit/poll, cancel the server run best-effort and converge the UI. */
   stop: () => void;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
 }
 
 /**
@@ -90,12 +99,18 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
   const { wsId, project, controller, scenarioId, requirementIssueId, requirementId } = input;
   const queryClient = useQueryClient();
   const [sending, setSending] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<ScenarioChatSuggestions | null>(null);
   const [latestReply, setLatestReply] = useState<ScenarioChatLatestReply | null>(null);
   const [lastAttempt, setLastAttempt] = useState<ScenarioChatAttempt | null>(null);
   const sendingRef = useRef(false);
+  const generatingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  /** Incremented on every send/stop so stale background completions are dropped. */
+  const runTokenRef = useRef(0);
+  /** Session the current/last run belongs to; used by stop() to refresh the transcript. */
+  const runSessionRef = useRef<string | null>(null);
   const latestReplyNonceRef = useRef(0);
   const lastAttemptRef = useRef<ScenarioChatAttempt | null>(null);
   const referencesRef = useRef<readonly string[]>(input.references);
@@ -107,14 +122,68 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
   const onScenarioBoundRef = useRef(input.onScenarioBound);
   onScenarioBoundRef.current = input.onScenarioBound;
 
+  const invalidateScenarioTranscript = useCallback(
+    (sessionId: string | null) => {
+      const tasks: Promise<unknown>[] = [
+        queryClient.invalidateQueries({ queryKey: chatKeys.sessions(wsId) }),
+      ];
+      if (sessionId) {
+        // The shared controller reads the staleTime: Infinity infinite query
+        // `messagesPage`; invalidating only `messages` left the user turn
+        // invisible for the whole run.
+        tasks.push(
+          queryClient.invalidateQueries({ queryKey: chatKeys.messagesPage(sessionId) }),
+          queryClient.invalidateQueries({ queryKey: chatKeys.messages(sessionId) }),
+          queryClient.invalidateQueries({ queryKey: chatKeys.pendingTask(sessionId) }),
+        );
+      }
+      void Promise.all(tasks).catch(() => undefined);
+    },
+    [queryClient, wsId],
+  );
+
+  const applyReply = useCallback(
+    (rawReply: unknown, replySessionId: string | null): boolean => {
+      const reply = parseScenarioAssistantReply(rawReply);
+      if (!reply.available) {
+        setUnavailableReason(reply.reason);
+      } else if (replySessionId) {
+        latestReplyNonceRef.current += 1;
+        setLatestReply({
+          scenarioId,
+          sessionId: replySessionId,
+          text: reply.text,
+          nonce: latestReplyNonceRef.current,
+        });
+      }
+      const analysisReply = parseAnalysisAssistantReply(rawReply);
+      if (analysisReply.available) {
+        setSuggestions({
+          suggestions: analysisReply.suggestions,
+          requirementIssueId: requirementIssueId ?? null,
+        });
+      }
+      return reply.available;
+    },
+    [scenarioId, requirementIssueId],
+  );
+
   const stop = useCallback(() => {
-    abortRef.current?.abort();
-  }, []);
+    runTokenRef.current += 1;
+    const abort = abortRef.current;
+    abortRef.current = null;
+    abort?.abort();
+    sendingRef.current = false;
+    generatingRef.current = false;
+    setSending(false);
+    setGenerating(false);
+    invalidateScenarioTranscript(runSessionRef.current);
+  }, [invalidateScenarioTranscript]);
 
   const send = useCallback(
     async (raw: string): Promise<boolean> => {
       const content = raw.trim();
-      if (!content || sendingRef.current) return false;
+      if (!content || sendingRef.current || generatingRef.current) return false;
       if (input.otherSession) {
         setUnavailableReason(DOCS_COPY.otherSession.sendBlocked);
         return false;
@@ -149,12 +218,15 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
         return false;
       }
 
+      const token = (runTokenRef.current += 1);
       sendingRef.current = true;
       setSending(true);
       const abortController = new AbortController();
       abortRef.current = abortController;
 
       let usedSessionId = existingSessionId;
+      runSessionRef.current = usedSessionId;
+      let handedOff = false;
       try {
         let sessionId = existingSessionId;
         if (!sessionId) {
@@ -166,8 +238,10 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
             },
             { workspaceId: wsId },
           );
+          if (token !== runTokenRef.current) return false;
           sessionId = created.id;
           usedSessionId = sessionId;
+          runSessionRef.current = usedSessionId;
           const boundAttempt: ScenarioChatAttempt = {
             ...attempt,
             sessionId: usedSessionId,
@@ -180,6 +254,7 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
           onScenarioBoundRef.current?.();
           useChatStore.getState().setActiveSession(sessionId);
           await queryClient.invalidateQueries({ queryKey: chatKeys.sessions(wsId) });
+          if (token !== runTokenRef.current) return false;
         } else {
           writeSessionDocsScenario(wsId, project.id, sessionId, scenarioId);
           onScenarioBoundRef.current?.();
@@ -197,7 +272,7 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
           chatSessionId: sessionId,
           contextRefs: [...referencesRef.current, ...deliverableContextRefsRef.current],
         });
-        const rawReply = await requestWorkbenchEndpoint(
+        const submitted = await submitWorkbenchRequest(
           "/api/workbench/assistant",
           { method: "POST", body: JSON.stringify(body) },
           {
@@ -206,56 +281,65 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
               // The server records the user turn as soon as the task is
               // enqueued; refresh the shared transcript so it shows while the
               // assistant is still working.
-              if (phase === "pending" && usedSessionId) {
-                void queryClient.invalidateQueries({
-                  queryKey: chatKeys.messages(usedSessionId),
-                });
+              if (phase === "pending" && usedSessionId && token === runTokenRef.current) {
+                invalidateScenarioTranscript(usedSessionId);
               }
             },
           },
         );
-        const reply = parseScenarioAssistantReply(rawReply);
-        if (!reply.available) {
-          setUnavailableReason(reply.reason);
-        } else if (usedSessionId) {
-          latestReplyNonceRef.current += 1;
-          setLatestReply({
-            scenarioId,
-            sessionId: usedSessionId,
-            text: reply.text,
-            nonce: latestReplyNonceRef.current,
-          });
+        if (token !== runTokenRef.current) return false;
+
+        if (submitted.kind === "terminal") {
+          const accepted = applyReply(submitted.raw, usedSessionId);
+          invalidateScenarioTranscript(usedSessionId);
+          return accepted;
         }
-        const analysisReply = parseAnalysisAssistantReply(rawReply);
-        if (analysisReply.available) {
-          setSuggestions({
-            suggestions: analysisReply.suggestions,
-            requirementIssueId: requirementIssueId ?? null,
-          });
-        }
-        return reply.available;
+
+        // Accepted as pending: resolve now so ChatInput clears the composer,
+        // then keep polling the reply in the background.
+        handedOff = true;
+        generatingRef.current = true;
+        setGenerating(true);
+        sendingRef.current = false;
+        setSending(false);
+        void (async () => {
+          try {
+            const rawReply = await pollWorkbenchRequest(submitted.requestId, {
+              signal: abortController.signal,
+            });
+            if (token !== runTokenRef.current) return;
+            applyReply(rawReply, usedSessionId);
+          } catch (error) {
+            if (isAbortError(error) || token !== runTokenRef.current) return;
+            setUnavailableReason(
+              error instanceof Error && error.message ? error.message : "助手请求失败，请稍后重试",
+            );
+          } finally {
+            if (token === runTokenRef.current) {
+              generatingRef.current = false;
+              setGenerating(false);
+              if (abortRef.current === abortController) abortRef.current = null;
+              invalidateScenarioTranscript(usedSessionId);
+            }
+          }
+        })();
+        return true;
       } catch (error) {
-        if (!(error instanceof Error && error.name === "AbortError")) {
+        if (token === runTokenRef.current && !isAbortError(error)) {
           setUnavailableReason(
             error instanceof Error && error.message ? error.message : "助手请求失败，请稍后重试",
           );
         }
         return false;
       } finally {
-        await Promise.all([
-          ...(usedSessionId
-            ? [
-                queryClient.invalidateQueries({
-                  queryKey: chatKeys.messagesPage(usedSessionId),
-                }),
-                queryClient.invalidateQueries({ queryKey: chatKeys.messages(usedSessionId) }),
-              ]
-            : []),
-          queryClient.invalidateQueries({ queryKey: chatKeys.sessions(wsId) }),
-        ]).catch(() => undefined);
-        sendingRef.current = false;
-        setSending(false);
-        abortRef.current = null;
+        if (!handedOff) {
+          sendingRef.current = false;
+          setSending(false);
+          if (abortRef.current === abortController) abortRef.current = null;
+          if (token === runTokenRef.current) {
+            invalidateScenarioTranscript(usedSessionId);
+          }
+        }
       }
     },
     [
@@ -270,6 +354,8 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
       input.newSessionAgentId,
       input.otherSession,
       queryClient,
+      applyReply,
+      invalidateScenarioTranscript,
     ],
   );
 
@@ -284,6 +370,7 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
 
   return {
     sending,
+    generating,
     unavailableReason,
     suggestions,
     latestReply,

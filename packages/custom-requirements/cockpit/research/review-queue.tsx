@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
@@ -11,7 +11,10 @@ import {
   isBatchAcceptable,
   pendingProposals,
   proposalConfidence,
+  proposalInExtractionBatch,
+  formatExtractionTime,
   type ChangeProposal,
+  type ExtractionBatchSummary,
   type ProposalProposed,
   type ReviewStore,
 } from "./review-model";
@@ -48,6 +51,10 @@ export interface ReviewQueueProps {
   onSaveContinue?: () => void;
   historyOpen?: boolean;
   onToggleHistory?: () => void;
+  /** Latest extraction batch to surface at the top of the queue and badge on matching cards. */
+  currentBatch?: ExtractionBatchSummary | null;
+  /** Optional jump from the batch strip back to the extracted material. */
+  onOpenExtractMaterial?: (materialId: string) => void;
 }
 
 type CardMode = "view" | "modify" | "reject" | "conflict";
@@ -66,6 +73,7 @@ function ProposalCard({
   onMarkConflict,
   onOpenConflict,
   onLocate,
+  inCurrentBatch,
 }: {
   proposal: ChangeProposal;
   store: ReviewStore;
@@ -80,6 +88,7 @@ function ProposalCard({
   onMarkConflict: (note: string) => void;
   onOpenConflict: () => void;
   onLocate: (ref: string) => void;
+  inCurrentBatch?: boolean;
 }) {
   const [mode, setMode] = useState<CardMode>("view");
   const [reconfirmed, setReconfirmed] = useState(false);
@@ -144,7 +153,11 @@ function ProposalCard({
       data-review-card={proposal.id}
       data-review-kind={proposal.kind}
       aria-label={proposal.id}
-      className="grid min-w-0 gap-2 rounded-xl border border-surface-border bg-background p-3"
+      data-review-in-batch={inCurrentBatch ? "true" : undefined}
+      className={cn(
+        "grid min-w-0 gap-2 rounded-xl border border-surface-border bg-background p-3",
+        inCurrentBatch && "border-primary/40 bg-primary/5",
+      )}
     >
       <header className="flex min-w-0 flex-wrap items-center gap-1.5">
         {selectable ? (
@@ -162,6 +175,11 @@ function ProposalCard({
         <Badge variant="outline" data-review-kind-label className="shrink-0 text-muted-foreground">
           {kindLabel}
         </Badge>
+        {inCurrentBatch ? (
+          <Badge variant="outline" data-review-batch-badge className="shrink-0 border-primary/40 text-primary">
+            {copy.currentBatchBadge}
+          </Badge>
+        ) : null}
         <span className="min-w-0 flex-1 truncate text-label font-medium text-foreground">{targetLabel}</span>
         <span data-review-status className="shrink-0 text-caption text-muted-foreground">
           {copy.statusPending}
@@ -505,9 +523,33 @@ export function ReviewQueue({
   onSaveContinue,
   historyOpen,
   onToggleHistory,
+  currentBatch,
+  onOpenExtractMaterial,
 }: ReviewQueueProps) {
   const copy = RESEARCH_COPY.review;
-  const pending = useMemo(() => pendingProposals(store), [store]);
+  const pending = useMemo(() => {
+    const list = pendingProposals(store);
+    if (!currentBatch) return list;
+    const inBatch = list.filter((proposal) => proposalInExtractionBatch(proposal, currentBatch));
+    const rest = list.filter((proposal) => !proposalInExtractionBatch(proposal, currentBatch));
+    return [...inBatch, ...rest];
+  }, [store, currentBatch]);
+  const pendingInBatch = useMemo(
+    () => (currentBatch ? pending.filter((proposal) => proposalInExtractionBatch(proposal, currentBatch)) : []),
+    [pending, currentBatch],
+  );
+  const [batchOnly, setBatchOnly] = useState(false);
+  useEffect(() => {
+    setBatchOnly(false);
+  }, [currentBatch?.id]);
+  const visiblePending = batchOnly && currentBatch ? pendingInBatch : pending;
+  const currentBatchName = currentBatch
+    ? catalog.materials.find(
+        (material) => material.materialId.trim().toUpperCase() === currentBatch.materialId,
+      )?.name ||
+      currentBatch.materialName ||
+      currentBatch.materialId
+    : "";
   const processed = useMemo(
     () => store.proposals.filter((item) => item.status !== "待审核").slice(-20).reverse(),
     [store.proposals],
@@ -584,8 +626,60 @@ export function ReviewQueue({
       <p data-review-description className="text-caption text-muted-foreground">
         {copy.queueDescription}
       </p>
+      {currentBatch ? (
+        <section
+          data-review-current-batch={currentBatch.id}
+          aria-label={copy.currentBatchTitle(currentBatchName)}
+          className="grid min-w-0 gap-1.5 rounded-lg border border-primary/30 bg-primary/5 p-2.5"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="min-w-0 break-words text-label font-medium text-foreground">
+              {copy.currentBatchTitle(currentBatchName)}
+            </span>
+            <span data-review-batch-time className="shrink-0 text-caption text-muted-foreground">
+              {copy.currentBatchTime(formatExtractionTime(currentBatch.at))}
+            </span>
+            {onOpenExtractMaterial ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-review-batch-material
+                onClick={() => onOpenExtractMaterial(currentBatch.materialId)}
+              >
+                {copy.currentBatchMaterial(currentBatch.materialId)}
+              </Button>
+            ) : null}
+            {pendingInBatch.length > 0 ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-review-batch-filter
+                aria-pressed={batchOnly}
+                className="ml-auto"
+                onClick={() => setBatchOnly((value) => !value)}
+              >
+                {batchOnly ? copy.currentBatchFilterOff : copy.currentBatchFilter(pendingInBatch.length)}
+              </Button>
+            ) : null}
+          </div>
+          <p data-review-batch-stats className="min-w-0 break-words text-caption text-muted-foreground">
+            {copy.currentBatchStats(
+              currentBatch.addedCandidates,
+              currentBatch.addedProposals,
+              currentBatch.skipped,
+            )}
+          </p>
+          {currentBatch.outcome === "empty" ? (
+            <p data-review-batch-empty className="text-caption text-muted-foreground">
+              {copy.currentBatchEmpty}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
-      {pending.length === 0 ? (
+      {visiblePending.length === 0 ? (
         <p data-review-empty className="rounded-xl border border-dashed border-surface-border p-6 text-center text-body text-muted-foreground">
           {copy.queueEmpty}
         </p>
@@ -633,7 +727,7 @@ export function ReviewQueue({
             </Button>
           </div>
           <ul className="grid min-w-0 gap-2">
-            {pending.map((proposal) => (
+            {visiblePending.map((proposal) => (
               <li key={proposal.id} className="min-w-0">
                 <ProposalCard
                   proposal={proposal}
@@ -664,6 +758,7 @@ export function ReviewQueue({
                   onMarkConflict={(value) => onMarkConflict(proposal.id, value)}
                   onOpenConflict={() => onOpenConflict(proposal.id)}
                   onLocate={onLocate}
+                  inCurrentBatch={proposalInExtractionBatch(proposal, currentBatch)}
                 />
               </li>
             ))}

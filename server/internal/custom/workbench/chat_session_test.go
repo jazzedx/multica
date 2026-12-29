@@ -227,13 +227,13 @@ func TestRecordTaskChatTurnWritesReplyWithoutPolling(t *testing.T) {
 
 	// The task service reports completion; the chat turn is written without
 	// any client poll.
-	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].ID, runner.enqueued[0].Context)
+	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].TaskID, marshalEnqueuedContext(t, runner.enqueued[0].Context))
 	if len(store.chatMessages) != 2 || store.chatMessages[1].Role != "assistant" || store.chatMessages[1].Content != "可以在周五前派发。" {
 		t.Fatalf("chat messages after completion = %+v, want the assistant turn appended", store.chatMessages)
 	}
 
 	// A repeated completion report does not append the same reply twice.
-	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].ID, runner.enqueued[0].Context)
+	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].TaskID, marshalEnqueuedContext(t, runner.enqueued[0].Context))
 	if len(store.chatMessages) != 2 {
 		t.Fatalf("repeated completion appended messages: %+v", store.chatMessages)
 	}
@@ -245,11 +245,11 @@ func TestRecordTaskChatTurnWritesClosingMessageOnCancel(t *testing.T) {
 	endpoint := Endpoint{Store: store, Runner: runner}
 
 	callAssistant(t, endpoint, linkedQuestion()).Want(http.StatusOK)
-	state := runner.tasks[runner.enqueued[0].ID]
+	state := runner.tasks[runner.enqueued[0].TaskID]
 	state.Status = "cancelled"
-	runner.tasks[runner.enqueued[0].ID] = state
+	runner.tasks[runner.enqueued[0].TaskID] = state
 
-	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].ID, runner.enqueued[0].Context)
+	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].TaskID, marshalEnqueuedContext(t, runner.enqueued[0].Context))
 	if len(store.chatMessages) != 2 {
 		t.Fatalf("chat messages = %+v, want a closing assistant turn", store.chatMessages)
 	}
@@ -274,7 +274,7 @@ func TestRecordTaskChatTurnSkipsArchivedSession(t *testing.T) {
 	store.chatSessions[testChatSessionID] = session
 	runner.completeAll(`{"reply":"不应写入。"}`)
 	before := len(store.chatMessages)
-	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].ID, runner.enqueued[0].Context)
+	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].TaskID, marshalEnqueuedContext(t, runner.enqueued[0].Context))
 	if len(store.chatMessages) != before {
 		t.Fatalf("archived session received a new turn: %+v", store.chatMessages)
 	}

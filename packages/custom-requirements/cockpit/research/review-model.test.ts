@@ -16,6 +16,7 @@ import {
   buildAcceptPayload,
   buildArbitrationPayload,
   buildCandidateFacts,
+  buildExtractionBatchSummary,
   buildMarkConflictPayload,
   buildProposalDiff,
   candidateFingerprint,
@@ -24,6 +25,7 @@ import {
   conflictProposals,
   incrementalCandidates,
   isBatchAcceptable,
+  latestExtractionBatchFromStore,
   mergeCandidateFacts,
   migrateLegacyDrafts,
   normalizeProposalTitle,
@@ -32,6 +34,7 @@ import {
   pendingProposals,
   proposalConfidence,
   proposalFingerprint,
+  proposalInExtractionBatch,
   researchReviewStorageKey,
   reviewHistory,
   serializeReviewStore,
@@ -1426,5 +1429,145 @@ describe("derived counts and history", () => {
       secondaryType: "二级类型",
       flowStage: "流程阶段",
     });
+  });
+});
+
+describe("extraction batch summaries", () => {
+  const fact = (overrides: Partial<CandidateFact> = {}): CandidateFact => ({
+    id: "CF-001",
+    materialId: "MAT-001",
+    anchor: "p-01",
+    evidenceRef: "MAT-001#p-01",
+    quote: "报价需要审批。",
+    category: "business_rule",
+    title: "报价审批",
+    content: "报价需要老板审批。",
+    confidence: "高",
+    createdAt: "2026-12-27T10:00:00.000Z",
+    fingerprint: "f-1",
+    ...overrides,
+  });
+  const change = (overrides: Partial<ChangeProposal> = {}): ChangeProposal => ({
+    id: "CP-001",
+    target: { kind: "new", categoryKey: "business_rule", title: "报价审批" },
+    kind: "new",
+    candidateIds: ["CF-001"],
+    sources: [],
+    diff: { added: [], removed: [] },
+    proposed: { title: "报价审批", content: "内容", keyPoints: [], details: "", evidenceRefs: [] },
+    status: "待审核",
+    requiresReconfirm: false,
+    fingerprint: "pfp-1",
+    ...overrides,
+  });
+  const buildStore = (candidates: CandidateFact[], proposals: ChangeProposal[] = []): ReviewStore => ({
+    ...emptyReviewStore(),
+    candidates,
+    proposals,
+  });
+
+  it("builds an applied batch keeping only committed candidates and matching proposal ids", () => {
+    const committed = buildStore(
+      [fact(), fact({ id: "CF-002", materialId: "MAT-002", createdAt: "2026-12-27T11:00:00.000Z" })],
+      [
+        change(),
+        change({ id: "CP-002", candidateIds: ["CF-002"] }),
+        change({ id: "CP-003", candidateIds: ["CF-001", "CF-002"] }),
+      ],
+    );
+    const batch = buildExtractionBatchSummary({
+      materialId: "mat-001",
+      materialName: "客户访谈",
+      at: "2026-12-27T10:00:00.000Z",
+      outcome: "applied",
+      addedCandidates: 1,
+      addedProposals: 2,
+      skipped: 3,
+      candidateIds: ["CF-001", "CF-999"],
+      store: committed,
+      notice: "ok",
+    });
+    expect(batch.id).toBe("MAT-001@2026-12-27T10:00:00.000Z");
+    expect(batch.materialId).toBe("MAT-001");
+    expect(batch.candidateIds).toEqual(["CF-001"]);
+    expect(batch.proposalIds).toEqual(["CP-001", "CP-003"]);
+    expect(batch.addedCandidates).toBe(1);
+    expect(batch.addedProposals).toBe(2);
+    expect(batch.skipped).toBe(3);
+  });
+
+  it("keeps an empty batch without fabricating candidates", () => {
+    const batch = buildExtractionBatchSummary({
+      materialId: "MAT-001",
+      materialName: "客户访谈",
+      at: "2026-12-27T10:00:00.000Z",
+      outcome: "empty",
+      addedCandidates: 0,
+      addedProposals: 0,
+      skipped: 4,
+      candidateIds: [],
+      store: buildStore([]),
+      notice: "没有新的候选事实",
+    });
+    expect(batch.candidateIds).toEqual([]);
+    expect(batch.proposalIds).toEqual([]);
+    expect(batch.skipped).toBe(4);
+    expect(batch.outcome).toBe("empty");
+  });
+
+  it("derives the latest persisted batch for one material only", () => {
+    const reviewStore = buildStore(
+      [
+        fact({ id: "CF-001", createdAt: "2026-12-27T09:00:00.000Z" }),
+        fact({ id: "CF-002", createdAt: "2026-12-27T10:00:00.000Z" }),
+        fact({ id: "CF-003", createdAt: "2026-12-27T10:00:00.000Z" }),
+        fact({ id: "CF-004", materialId: "MAT-002", createdAt: "2026-12-27T11:00:00.000Z" }),
+      ],
+      [change(), change({ id: "CP-002", candidateIds: ["CF-003"] }), change({ id: "CP-003", candidateIds: ["CF-004"] })],
+    );
+    const batch = latestExtractionBatchFromStore(reviewStore, "MAT-001");
+    expect(batch).not.toBeNull();
+    expect(batch!.at).toBe("2026-12-27T10:00:00.000Z");
+    expect(batch!.candidateIds).toEqual(["CF-002", "CF-003"]);
+    expect(batch!.proposalIds).toEqual(["CP-002"]);
+    expect(batch!.addedCandidates).toBe(2);
+    expect(batch!.addedProposals).toBe(1);
+    expect(latestExtractionBatchFromStore(reviewStore, "MAT-999")).toBeNull();
+  });
+
+  it("degrades cleanly when createdAt is missing or candidates were pruned", () => {
+    const legacy = buildStore([fact({ createdAt: "" })]);
+    expect(latestExtractionBatchFromStore(legacy, "MAT-001")).toBeNull();
+    const pruned = buildExtractionBatchSummary({
+      materialId: "MAT-001",
+      materialName: "客户访谈",
+      at: "2026-12-27T10:00:00.000Z",
+      outcome: "applied",
+      addedCandidates: 2,
+      addedProposals: 1,
+      skipped: 0,
+      candidateIds: ["CF-001", "CF-002"],
+      store: buildStore([fact()]),
+      notice: "",
+    });
+    expect(pruned.candidateIds).toEqual(["CF-001"]);
+    expect(pruned.proposalIds).toEqual([]);
+  });
+
+  it("matches proposals against a batch by candidate intersection", () => {
+    const batch = buildExtractionBatchSummary({
+      materialId: "MAT-001",
+      materialName: "客户访谈",
+      at: "2026-12-27T10:00:00.000Z",
+      outcome: "applied",
+      addedCandidates: 1,
+      addedProposals: 1,
+      skipped: 0,
+      candidateIds: ["CF-001"],
+      notice: "",
+    });
+    expect(proposalInExtractionBatch(change(), batch)).toBe(true);
+    expect(proposalInExtractionBatch(change({ id: "CP-002", candidateIds: ["CF-002"] }), batch)).toBe(false);
+    expect(proposalInExtractionBatch(change(), null)).toBe(false);
   });
 });

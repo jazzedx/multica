@@ -1252,3 +1252,138 @@ export function proposalConfidence(
   }
   return best;
 }
+
+// ---------------------------------------------------------------------------
+// Extraction batches: derive "what did this extraction produce" from facts.
+// ---------------------------------------------------------------------------
+
+export type ExtractionOutcome = "applied" | "empty" | "failed" | "unavailable" | "canceled";
+
+export interface ExtractionBatchSummary {
+  /** `${materialId}@${at}` */
+  id: string;
+  /** Upper-case material identifier (`MAT-NNN`). */
+  materialId: string;
+  materialName: string;
+  /** ISO timestamp shared by the candidates committed in this batch. */
+  at: string;
+  outcome: ExtractionOutcome;
+  addedCandidates: number;
+  addedProposals: number;
+  skipped: number;
+  /** Candidate ids that actually landed in the store for this batch. */
+  candidateIds: readonly string[];
+  /** Pending proposal ids whose candidateIds intersect this batch. */
+  proposalIds: readonly string[];
+  notice: string;
+}
+
+export interface BuildExtractionBatchInput {
+  materialId: string;
+  materialName: string;
+  at: string;
+  outcome: ExtractionOutcome;
+  addedCandidates: number;
+  addedProposals: number;
+  skipped: number;
+  candidateIds: readonly string[];
+  store?: ReviewStore | null;
+  notice: string;
+}
+
+export function buildExtractionBatchSummary(
+  input: BuildExtractionBatchInput,
+): ExtractionBatchSummary {
+  const materialId = input.materialId.trim().toUpperCase();
+  const storedCandidateIds = input.store
+    ? new Set(
+        input.store.candidates
+          .filter((fact) => fact.materialId.trim().toUpperCase() === materialId)
+          .map((fact) => fact.id),
+      )
+    : null;
+  const candidateIds = storedCandidateIds
+    ? input.candidateIds.filter((id) => storedCandidateIds.has(id))
+    : [...input.candidateIds];
+  const candidateSet = new Set(candidateIds);
+  const proposalIds = input.store
+    ? input.store.proposals
+        .filter((proposal) => proposal.candidateIds.some((id) => candidateSet.has(id)))
+        .map((proposal) => proposal.id)
+    : [];
+  return {
+    id: `${materialId}@${input.at}`,
+    materialId,
+    materialName: input.materialName,
+    at: input.at,
+    outcome: input.outcome,
+    addedCandidates: input.addedCandidates,
+    addedProposals: input.addedProposals,
+    skipped: input.skipped,
+    candidateIds,
+    proposalIds,
+    notice: input.notice,
+  };
+}
+
+/**
+ * Derive the most recent persisted extraction batch of one material from the
+ * real review store (used after reload/deep-link). Returns null when the
+ * material has no candidates with a usable createdAt — never fabricates a 0 batch.
+ */
+export function latestExtractionBatchFromStore(
+  store: ReviewStore,
+  materialId: string,
+): ExtractionBatchSummary | null {
+  const key = materialId.trim().toUpperCase();
+  if (!key) return null;
+  const candidates = store.candidates.filter(
+    (fact) =>
+      fact.materialId.trim().toUpperCase() === key && fact.createdAt.trim().length > 0,
+  );
+  if (candidates.length === 0) return null;
+  let at = candidates[0]!.createdAt;
+  for (const fact of candidates) {
+    if (fact.createdAt > at) at = fact.createdAt;
+  }
+  const batchCandidates = candidates.filter((fact) => fact.createdAt === at);
+  const candidateIds = batchCandidates.map((fact) => fact.id);
+  const candidateSet = new Set(candidateIds);
+  const proposalIds = store.proposals
+    .filter((proposal) => proposal.candidateIds.some((id) => candidateSet.has(id)))
+    .map((proposal) => proposal.id);
+  return {
+    id: `${key}@${at}`,
+    materialId: key,
+    materialName: key,
+    at,
+    outcome: "applied",
+    addedCandidates: candidateIds.length,
+    addedProposals: proposalIds.length,
+    skipped: 0,
+    candidateIds,
+    proposalIds,
+    notice: "",
+  };
+}
+
+export function proposalInExtractionBatch(
+  proposal: Pick<ChangeProposal, "id" | "candidateIds">,
+  batch: ExtractionBatchSummary | null | undefined,
+): boolean {
+  if (!batch || batch.candidateIds.length === 0) return false;
+  const candidateIds = new Set(batch.candidateIds);
+  return proposal.candidateIds.some((id) => candidateIds.has(id));
+}
+
+export function formatExtractionTime(at: string): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return at;
+  return date.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}

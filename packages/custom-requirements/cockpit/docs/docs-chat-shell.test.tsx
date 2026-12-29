@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   createChatSession: vi.fn(),
   assistantBodies: [] as Record<string, unknown>[],
+  sendResults: [] as boolean[],
   chatStore: {
     selectedAgentId: null as string | null,
     setSelectedAgentId: vi.fn((id: string) => {
@@ -145,6 +146,7 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
   ChatSurface: ({
     controller,
     sendOverride,
+    sendPending,
     onStopOverride,
     beforeInput,
     emptyState,
@@ -156,6 +158,7 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
   }: {
     controller?: unknown;
     sendOverride?: (content: string) => Promise<boolean>;
+    sendPending?: boolean;
     onStopOverride?: () => void;
     beforeInput?: ReactNode;
     emptyState?: ReactNode;
@@ -169,6 +172,7 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
       data-chat-surface
       data-chat-collapsed={collapsed ? "true" : "false"}
       data-chat-placeholder={placeholder}
+      data-chat-send-pending={sendPending ? "true" : "false"}
     >
       {emptyState}
       {beforeInput}
@@ -187,7 +191,7 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
           type="button"
           data-test-send
           onClick={() => {
-            void sendOverride(TEST_MESSAGE);
+            void sendOverride(TEST_MESSAGE).then((ok) => mocks.sendResults.push(ok));
           }}
         >
           send
@@ -403,6 +407,7 @@ let sessionSeq = 0;
 beforeEach(() => {
   window.localStorage.clear();
   mocks.assistantBodies = [];
+  mocks.sendResults = [];
   sessionSeq = 0;
   mocks.controller.activeSessionId = null;
   mocks.controller.activeAgent = null;
@@ -1742,6 +1747,145 @@ describe("MULT-281 docs chat controls, composer copy and aligned labels", () => 
       container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-collapsed"),
     ).toBe("true");
     expect(container.querySelector("[data-chat-collapsed-notice]")).toBeTruthy();
+  });
+});
+
+describe("MULT-289 docs send acceptance vs generation", () => {
+  it("resolves the send on pending and keeps running until the background poll settles", async () => {
+    mocks.request.mockImplementation(
+      (path: string, init?: { method?: string; body?: string }) => {
+        if (path === "/api/workbench/assistant/config") return Promise.resolve(agentsConfig());
+        if (path === "/api/workbench/assistant" && init?.method === "POST") {
+          mocks.assistantBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+          return Promise.resolve({ available: false, pending: true, requestId: "req-1" });
+        }
+        if (path === "/api/workbench/assistant/requests/req-1") {
+          return Promise.resolve({ available: true, reply: "助手回复" });
+        }
+        if (path === "/api/workbench/assistant/requests/req-1/cancel") {
+          return Promise.resolve({ cancelled: true });
+        }
+        return Promise.resolve(null);
+      },
+    );
+    const { container } = renderShell();
+    await waitFor(() =>
+      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe("Mika"),
+    );
+
+    fireEvent.click(container.querySelector("[data-test-send]") as HTMLElement);
+    // The composer's send promise resolves as soon as the server accepts the run.
+    await waitFor(() => expect(mocks.sendResults).toEqual([true]));
+    expect(
+      container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-send-pending"),
+    ).toBe("true");
+    expect(container.querySelector("[data-composer-shortcut]")?.textContent).toContain(
+      "回复中，可随时停止",
+    );
+    expect(container.querySelector("[data-artifact-panel] [data-artifact-generating]")).toBeTruthy();
+
+    await waitFor(
+      () =>
+        expect(
+          container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-send-pending"),
+        ).toBe("false"),
+      { timeout: 3000 },
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-composer-shortcut]")?.textContent).toBe(
+        "Enter 发送 · Shift+Enter 换行",
+      ),
+    );
+  });
+
+  it("stops a generating run: cancels the server request and converges the running state", async () => {
+    mocks.request.mockImplementation(
+      (path: string, init?: { method?: string; body?: string }) => {
+        if (path === "/api/workbench/assistant/config") return Promise.resolve(agentsConfig());
+        if (path === "/api/workbench/assistant" && init?.method === "POST") {
+          mocks.assistantBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+          return Promise.resolve({ available: false, pending: true, requestId: "req-2" });
+        }
+        if (path === "/api/workbench/assistant/requests/req-2") {
+          return Promise.resolve({ available: false, pending: true, requestId: "req-2" });
+        }
+        if (path === "/api/workbench/assistant/requests/req-2/cancel") {
+          return Promise.resolve({ cancelled: true });
+        }
+        return Promise.resolve(null);
+      },
+    );
+    const { container } = renderShell();
+    await waitFor(() =>
+      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe("Mika"),
+    );
+
+    fireEvent.click(container.querySelector("[data-test-send]") as HTMLElement);
+    await waitFor(() => expect(mocks.sendResults).toEqual([true]));
+    expect(container.querySelector("[data-composer-shortcut]")?.textContent).toContain(
+      "回复中，可随时停止",
+    );
+
+    fireEvent.click(container.querySelector("[data-test-stop]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-composer-shortcut]")?.textContent).toBe(
+        "Enter 发送 · Shift+Enter 换行",
+      ),
+    );
+    expect(
+      container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-send-pending"),
+    ).toBe("false");
+    expect(container.querySelector("[data-artifact-panel] [data-artifact-generating]")).toBeNull();
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith(
+        "/api/workbench/assistant/requests/req-2/cancel",
+        { method: "POST" },
+      ),
+    );
+  });
+
+  it("treats pending acceptance as sent so a later retry does not resend the one-shot context", async () => {
+    let postCount = 0;
+    mocks.request.mockImplementation(
+      (path: string, init?: { method?: string; body?: string }) => {
+        if (path === "/api/workbench/assistant/config") return Promise.resolve(agentsConfig());
+        if (path === "/api/workbench/assistant" && init?.method === "POST") {
+          mocks.assistantBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+          postCount += 1;
+          if (postCount === 1) {
+            return Promise.resolve({ available: false, pending: true, requestId: "req-3" });
+          }
+          return Promise.resolve({ available: true, reply: "第二次回复" });
+        }
+        if (path === "/api/workbench/assistant/requests/req-3") {
+          return Promise.resolve({ available: false, reason: "助手失败" });
+        }
+        return Promise.resolve(null);
+      },
+    );
+    const { container } = renderShell(PROJECT, {
+      initialScenario: "prd",
+      deliverableRequirementIds: ["MULT-101"],
+    });
+    await waitFor(() =>
+      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe("Mika"),
+    );
+
+    fireEvent.click(container.querySelector("[data-test-send]") as HTMLElement);
+    await waitFor(() => expect(mocks.sendResults).toEqual([true]));
+    expect(String(mocks.assistantBodies[0]?.message)).toContain("参考已确认需求：MULT-101。");
+
+    await waitFor(
+      () =>
+        expect(
+          container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-send-pending"),
+        ).toBe("false"),
+      { timeout: 3000 },
+    );
+
+    fireEvent.click(container.querySelector("[data-test-send]") as HTMLElement);
+    await waitFor(() => expect(mocks.assistantBodies.length).toBe(2));
+    expect(String(mocks.assistantBodies[1]?.message)).not.toContain("参考已确认需求");
   });
 });
 

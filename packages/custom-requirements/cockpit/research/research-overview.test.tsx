@@ -124,24 +124,25 @@ describe("ResearchOverview header and flow", () => {
     );
 
     expect(document.querySelector('[data-flow-step="materials"]')?.textContent).toContain(
-      "① 证据层",
+      "材料",
     );
     expect(document.querySelector('[data-flow-step="materials"]')?.textContent).toContain(
       "2 份材料",
     );
     expect(document.querySelector('[data-flow-step="knowledge"]')?.textContent).toContain(
-      "② 知识层",
+      "知识",
     );
     expect(document.querySelector('[data-flow-step="knowledge"]')?.textContent).toContain(
       "4 页（已确认 1）",
     );
     expect(document.querySelector('[data-flow-step="requirements"]')?.textContent).toContain(
-      "③ 需求层",
+      "需求",
     );
     expect(document.querySelector('[data-flow-step="requirements"]')?.textContent).toContain(
       "3 条（已确认 1）",
     );
     expect(document.querySelector('[data-flow-step="deliverables"]')).toBeNull();
+    expect(document.querySelector("[data-overview-flow-hint]")?.textContent).toBe(copy.flowRelationHint);
   });
 
   it("falls back to a dash for missing lead and updated time", () => {

@@ -488,7 +488,8 @@ export function DocsChatShell({
     awaiting: DOCS_COPY.artifactPanel.statusAwaiting,
   });
   const generating =
-    !otherSession && (scenarioChat.sending || !!controller.pendingTaskId)
+    !otherSession &&
+    (scenarioChat.sending || scenarioChat.generating || !!controller.pendingTaskId)
       ? { artifactName: scenario.artifactName }
       : null;
   const sessionDocumentArtifact =
@@ -573,7 +574,9 @@ export function DocsChatShell({
         }
       : scenarioAgent.choice;
 
-  const running = scenarioChat.sending || !!controller.pendingTaskId;
+  const running =
+    !otherSession &&
+    (scenarioChat.sending || scenarioChat.generating || !!controller.pendingTaskId);
   const composerAgentName = headerAgentChoice.name;
   const composerPlaceholder = docsScenarioComposerPlaceholder({
     scenarioId,
@@ -1133,7 +1136,7 @@ export function DocsChatShell({
               if (sent && deliverableRequirementIds.length > 0) setDeliverableContextSent(true);
               return sent;
             }}
-            sendPending={scenarioChat.sending}
+            sendPending={!otherSession && (scenarioChat.sending || scenarioChat.generating)}
             onStopOverride={scenarioChat.stop}
             disableUpload
             composingNew
