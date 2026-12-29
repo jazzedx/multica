@@ -198,6 +198,10 @@
     "classic_layout": "Use classic layout",
     "classic_layout_description": "Only on this device. Projects keep the new layout. The classic layout will be removed in the future.",
     "region_title": "Language & time",
+    "show_relation_suggestions": {
+      "title": "Show related task suggestions",
+      "hint": "Suggest possibly related tasks when creating an issue. Turn off to hide the suggestions panel."
+    },
     "issue_fields_title": "Fields shown when creating issues",
     "issue_fields": {
       "field": "Field",

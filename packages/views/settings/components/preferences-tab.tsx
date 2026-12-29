@@ -166,6 +166,7 @@ export function PreferencesTab() {
         <SettingsCard>
           <IssueOpeningRow />
           {isDesktopShell() && <NewTabRow />}
+          <ShowRelationSuggestionsRow />
           <IssueFieldsBlock />
         </SettingsCard>
       </SettingsSection>
@@ -405,6 +406,27 @@ function FloatingChatRow() {
         checked={enabled}
         onCheckedChange={(checked) => setEnabled(checked)}
         aria-label={t(($) => $.chat.floating_label)}
+      />
+    </SettingsRow>
+  );
+}
+
+function ShowRelationSuggestionsRow() {
+  const { t } = useT("settings");
+  const enabled = useIssueCreateSettingsStore((s) => s.showRelationSuggestions);
+  const setEnabled = useIssueCreateSettingsStore((s) => s.setShowRelationSuggestions);
+  const label = t(($) => $.preferences.show_relation_suggestions.title);
+
+  return (
+    <SettingsRow
+      anchor="relation-suggestions"
+      label={label}
+      description={t(($) => $.preferences.show_relation_suggestions.hint)}
+    >
+      <Switch
+        checked={enabled}
+        onCheckedChange={setEnabled}
+        aria-label={label}
       />
     </SettingsRow>
   );

@@ -198,6 +198,10 @@
     "classic_layout": "Usar o layout clássico",
     "classic_layout_description": "Somente neste dispositivo. Os projetos mantêm o novo layout. O layout clássico será removido no futuro.",
     "region_title": "Idioma e fuso",
+    "show_relation_suggestions": {
+      "title": "Mostrar tarefas relacionadas",
+      "hint": "Sugere tarefas possivelmente relacionadas ao criar uma tarefa. Desative para ocultar o painel de sugestões."
+    },
     "issue_fields_title": "Campos exibidos ao criar tarefas",
     "issue_fields": {
       "field": "Campo",

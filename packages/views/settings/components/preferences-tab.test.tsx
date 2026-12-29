@@ -412,6 +412,7 @@ describe("PreferencesTab — Create-issue fields", () => {
   function resetStore() {
     useIssueCreateSettingsStore.setState({
       issueCreateFields: DEFAULT_ISSUE_CREATE_FIELDS,
+      showRelationSuggestions: true,
     });
   }
   beforeEach(resetStore);
@@ -452,6 +453,23 @@ describe("PreferencesTab — Create-issue fields", () => {
       DEFAULT_ISSUE_CREATE_FIELDS,
     );
     expect(resetBtn).toBeDisabled();
+  });
+
+  it("lets users turn related-task suggestions on or off", async () => {
+    const user = userEvent.setup();
+    render(<PreferencesTab />, { wrapper: I18nWrapper });
+
+    const toggle = screen.getByRole("switch", {
+      name: "Show related task suggestions",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    await user.click(toggle);
+    expect(useIssueCreateSettingsStore.getState().showRelationSuggestions).toBe(false);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    await user.click(toggle);
+    expect(useIssueCreateSettingsStore.getState().showRelationSuggestions).toBe(true);
   });
 });
 

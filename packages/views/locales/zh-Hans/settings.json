@@ -197,6 +197,10 @@
     "classic_layout": "使用旧版布局",
     "classic_layout_description": "仅影响当前设备，项目仍使用新版。旧版布局将在未来移除。",
     "region_title": "语言与时间",
+    "show_relation_suggestions": {
+      "title": "显示关联任务",
+      "hint": "新建任务时根据标题和描述提示可能关联的任务；关闭后不再显示关联任务提示。"
+    },
     "issue_fields_title": "创建任务时显示的字段",
     "issue_fields": {
       "field": "字段",

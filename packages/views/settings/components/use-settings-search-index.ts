@@ -361,6 +361,12 @@ export function useSettingsSearchIndex(
         : []),
       {
         tab: "preferences",
+        anchor: "relation-suggestions",
+        title: tr(($) => $.preferences.show_relation_suggestions.title),
+        description: tr(($) => $.preferences.show_relation_suggestions.hint),
+      },
+      {
+        tab: "preferences",
         anchor: "issue",
         title: tr(($) => $.preferences.issue_fields_title),
         description: tr(($) => $.issue.description),

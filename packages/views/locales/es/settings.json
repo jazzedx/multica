@@ -200,6 +200,10 @@
       "quick": "Crear con agente",
       "unsupported": "No disponible al crear con un agente"
     },
+    "show_relation_suggestions": {
+      "title": "Mostrar tareas relacionadas",
+      "hint": "Sugiere tareas posiblemente relacionadas al crear una incidencia. Desactívalo para ocultar el panel de sugerencias."
+    },
     "issue_fields_title": "Campos al crear tareas",
     "layout_title": "Diseño",
     "classic_layout": "Usar el diseño clásico",
