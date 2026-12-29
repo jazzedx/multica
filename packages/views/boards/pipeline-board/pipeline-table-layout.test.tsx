@@ -5,12 +5,9 @@ import { cleanup } from "@testing-library/react";
 // web app's CSS build); the layout check borrows them on purpose.
 // eslint-disable-next-line import-x/no-extraneous-dependencies
 import postcss from "postcss";
-// eslint-disable-next-line import-x/no-extraneous-dependencies
 import type tailwindPlugin from "@tailwindcss/postcss";
-// eslint-disable-next-line import-x/no-extraneous-dependencies
-import { chromium, type Browser, type Page } from "playwright-core";
+import type * as playwright from "playwright-core";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,8 +34,8 @@ const LONG_SUBJECT = "Fix " + "y".repeat(200);
 const LONG_AUTHOR = "Ada Lovelace with a very long display name that keeps going";
 
 let css = "";
-let browser: Browser | null = null;
-let page: Page | null = null;
+let browser: playwright.Browser | null = null;
+let page: playwright.Page | null = null;
 
 async function ensureBrowser(ctx: { skip: () => void }) {
   if (!browser || !page) {
@@ -127,8 +124,11 @@ function localChromium(): string | undefined {
 }
 
 beforeAll(async () => {
-  // The plugin registers its own Node loader, which Vitest's module runner cannot install.
-  const tailwindcss: typeof tailwindPlugin = createRequire(import.meta.url)("@tailwindcss/postcss");
+  // Both tools need the native Node runtime. The jsdom VM lacks Web Streams
+  // and Vitest module shims cannot install Tailwind's Node loader.
+  const nodeRequire = process.getBuiltinModule("module").createRequire(import.meta.url);
+  const { chromium }: typeof playwright = nodeRequire("playwright-core");
+  const tailwindcss: typeof tailwindPlugin = nodeRequire("@tailwindcss/postcss");
   const source = readFileSync(GLOBALS_CSS, "utf8");
   const result = await postcss([tailwindcss()]).process(source, { from: GLOBALS_CSS });
   css = result.css;
