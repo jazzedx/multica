@@ -97,6 +97,9 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		inProject := func(project claimProjectContext, conns []db.VcsConnection) bool {
+			if conn.Provider == "gitlab" && !taskProjectPaths(project, conns, conn).Has(path) {
+				return false
+			}
 			for _, repo := range project.Repos {
 				if p, ok := projectRepoPath(conns, conn, repo.URL); ok && p == path {
 					return true
@@ -110,7 +113,7 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		recheck = h.recheckCodeHostTask(run, func(ctx context.Context, task db.AgentTaskQueue, current []db.VcsConnection) bool {
 			live, err := h.currentGitProject(ctx, run, task)
-			return err == nil && live.ProjectID == project.ProjectID && sameProjectConnection(conn, current) && inProject(live, current)
+			return err == nil && live.ProjectID == project.ProjectID && gitlabtask.SameConnection(conn, current) && inProject(live, current)
 		})
 		user = run.User
 	} else {
@@ -135,7 +138,7 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 	if conn.Provider == "gitlab" && recheck != nil {
 		projectID, _ = gitlabtask.Find(path, h.taskProjectLookup(ctx, conn, auth, call))
 		live, err := h.relayGitAuth(ctx, conn, user)
-		if err != nil || !sameGitIdentity(auth, live) || !recheck(ctx) {
+		if err != nil || !gitlabtask.SameIdentity(auth, live) || !recheck(ctx) {
 			writeError(w, 403, errGitRelayGrantChanged.Error())
 			return
 		}

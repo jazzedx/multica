@@ -28,6 +28,8 @@ func TestGitLabSquadRetryCreatesAndReadsForkMR(t *testing.T) {
 		t.Setenv(k, v)
 	}
 	var writes atomic.Int32
+	var revoke atomic.Bool
+	var project atomic.Value
 	const mr = `{"iid":17,"state":"opened","target_project_id":7,"source_project_id":8}`
 	git := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-member" {
@@ -39,6 +41,11 @@ func TestGitLabSquadRetryCreatesAndReadsForkMR(t *testing.T) {
 		case "GET /api/v4/projects":
 			io.WriteString(w, `[{"id":9,"path_with_namespace":"other/app"},{"id":7,"path_with_namespace":"team/sub/app"}]`)
 		case "GET /api/v4/projects/7":
+			if revoke.Swap(false) {
+				if _, err := testPool.Exec(r.Context(), "DELETE FROM project_resource WHERE project_id=$1", project.Load()); err != nil {
+					t.Error(err)
+				}
+			}
 			io.WriteString(w, `{"id":7,"path_with_namespace":"team/sub/app"}`)
 		case "GET /api/v4/projects/8":
 			io.WriteString(w, `{"id":8,"path_with_namespace":"alice/app"}`)
@@ -71,7 +78,11 @@ func TestGitLabSquadRetryCreatesAndReadsForkMR(t *testing.T) {
 	runtime := f.Runtime(t, "client")
 	agent := f.Agent(t, "leader", runtime)
 	squad := f.Squad(t, "delivery", agent)
-	issue := f.Issue(t, "deliver", testutil.Cols{"assignee_type": "squad", "assignee_id": squad})
+	project.Store(f.Project(t, "delivery"))
+	for i, name := range []string{"team/sub/app", "alice/app"} {
+		f.Insert(t, "project_resource", testutil.Cols{"project_id": project.Load(), "workspace_id": ws, "resource_type": "github_repo", "position": i, "resource_ref": `{"url":"` + git.URL + "/" + name + `.git"}`})
+	}
+	issue := f.Issue(t, "deliver", testutil.Cols{"project_id": project.Load(), "assignee_type": "squad", "assignee_id": squad})
 	comment := f.Comment(t, issue, "deliver")
 	cols := testutil.Cols{"issue_id": issue, "runtime_id": runtime, "status": "running", "dispatched_at": testutil.Raw("now()"), "originator_user_id": user, "accountable_user_id": user, "initiator_user_id": user, "originator_source": "direct_human", "trigger_evidence_kind": "comment", "trigger_evidence_ref_id": comment, "trigger_comment_id": comment, "squad_id": squad, "is_leader_task": true}
 	first := f.Task(t, agent, cols)
@@ -116,6 +127,13 @@ func TestGitLabSquadRetryCreatesAndReadsForkMR(t *testing.T) {
 	call("GET", "projects/7/variables", 0, 403)
 	call("POST", "projects/8/merge_requests", 7, 201)
 	call("GET", "projects/7/merge_requests/17", 0, 200)
+	// The workspace still lists both repositories. Removing the project
+	// registrations during lookup must prevent the write.
+	revoke.Store(true)
+	call("POST", "projects/8/merge_requests", 7, 403)
+	if revoke.Load() {
+		t.Fatal("target lookup did not run")
+	}
 	f.Exec(t, "UPDATE issue SET assignee_id=NULL,assignee_type=NULL WHERE id=$1", issue)
 	call("POST", "projects/8/merge_requests", 7, 403)
 	if writes.Load() != 1 {
