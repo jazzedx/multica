@@ -75,6 +75,8 @@ it("starts the OAuth flow and shows the QR dialog", async () => {
   });
   renderCard();
   await waitFor(() => expect(screen.getByTestId("welink-bind-connect")).toBeTruthy());
+  // The card action matches the compact size of the other apps' directory cards.
+  expect(screen.getByTestId("welink-bind-connect").getAttribute("data-size")).toBe("xs");
   await userEvent.click(screen.getByTestId("welink-bind-connect"));
   await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
   expect(request).toHaveBeenCalledWith("/api/welink/bind/begin", expect.objectContaining({ method: "POST" }));
@@ -99,6 +101,7 @@ it("shows the bound account and unbinds it", async () => {
   // account actions rather than a bare text ghost button.
   const unbindButton = screen.getByTestId("welink-bind-unbind");
   expect(unbindButton.getAttribute("data-variant")).toBe("outline");
+  expect(unbindButton.getAttribute("data-size")).toBe("xs");
   expect(unbindButton.className).toContain("text-destructive");
   await userEvent.click(unbindButton);
   await waitFor(() => expect(request).toHaveBeenCalledWith("/api/welink/bind", expect.objectContaining({ method: "DELETE" })));
@@ -116,6 +119,7 @@ it("shows the delivery-failed state for a needs_follow binding", async () => {
   renderCard();
   await waitFor(() => expect(screen.getByTestId("welink-bind-status").textContent).toBe("Delivery failed before"));
   expect(screen.getByTestId("welink-bind-reconnect")).toBeTruthy();
+  expect(screen.getByTestId("welink-bind-reconnect").getAttribute("data-size")).toBe("xs");
 });
 
 it("binds through the employee-number fallback", async () => {
