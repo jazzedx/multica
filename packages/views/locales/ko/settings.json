@@ -3117,6 +3117,8 @@
     "choose": "온라인 릴레이를 선택하세요",
     "title": "릴레이",
     "register": "릴레이 등록",
+    "view_commands": "등록 명령 보기",
+    "commands_title": "등록 명령 · {{name}}",
     "sites": "등록된 릴레이",
     "name": "릴레이 이름",
     "details": "상세 보기",

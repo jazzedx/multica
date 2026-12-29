@@ -183,6 +183,40 @@ func (h *Handler) CreateWorkspaceRelay(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 201, map[string]any{"id": id, "enrollment_token": token, "expires_at": expires})
 }
+
+// CreateWorkspaceRelayEnrollment issues a fresh one-time code for a relay that
+// is still pending registration. Only the code's hash is stored, so reopening
+// the registration commands issues a new code and invalidates the old one.
+func (h *Handler) CreateWorkspaceRelayEnrollment(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRelayTLS(w, r) {
+		return
+	}
+	ws, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "id"), "workspace id")
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "relayID"), "relay id")
+	if !ok {
+		return
+	}
+	token := newRelayToken(enrollPrefix, id)
+	expires, err := h.Queries.ReissueWorkspaceRelayEnrollment(r.Context(), db.ReissueWorkspaceRelayEnrollmentParams{
+		EnrollmentHash: auth.HashToken(token),
+		ID:             id,
+		WorkspaceID:    ws,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 409, "relay is not pending registration")
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "failed to create enrollment code")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"id": id, "enrollment_token": token, "expires_at": expires})
+}
+
 func (h *Handler) EnrollWorkspaceRelay(w http.ResponseWriter, r *http.Request) {
 	if !h.requireRelayTLS(w, r) {
 		return

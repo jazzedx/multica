@@ -3117,6 +3117,8 @@
     "choose": "請選擇在線中轉站",
     "title": "中轉站",
     "register": "註冊中轉站",
+    "view_commands": "查看註冊命令",
+    "commands_title": "註冊命令 · {{name}}",
     "sites": "已註冊站點",
     "name": "站點名稱",
     "details": "查看詳情",

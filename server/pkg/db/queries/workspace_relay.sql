@@ -37,6 +37,15 @@ WHERE id = $1 AND session_id = sqlc.arg(session_id)::uuid AND revoked_at IS NULL
 -- name: ReleaseWorkspaceRelaySession :exec
 UPDATE workspace_relay SET session_id = NULL WHERE id = $1 AND session_id = sqlc.arg(session_id)::uuid;
 
+-- name: ReissueWorkspaceRelayEnrollment :one
+-- Issue a fresh one-time code for a station that has not enrolled yet.
+UPDATE workspace_relay
+SET enrollment_hash = sqlc.arg(enrollment_hash)::text, enrollment_expires_at = now() + interval '10 minutes'
+FROM (SELECT id FROM workspace WHERE id = sqlc.arg(workspace_id)::uuid FOR KEY SHARE) AS workspace
+WHERE workspace_relay.id = sqlc.arg(id)::uuid AND workspace_relay.workspace_id = workspace.id
+    AND workspace_relay.revoked_at IS NULL AND workspace_relay.credential_hash IS NULL
+RETURNING workspace_relay.enrollment_expires_at;
+
 -- name: RevokeWorkspaceRelay :execrows
 UPDATE workspace_relay SET revoked_at = COALESCE(revoked_at, now()), enrollment_hash = NULL, enrollment_expires_at = NULL,
     credential_hash = NULL, session_id = NULL, paused = false WHERE id = $1 AND workspace_id = $2;

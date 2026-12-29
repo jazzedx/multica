@@ -1,10 +1,10 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ApiError, errorCode, type api } from "@multica/core/api";
-import { RelayInUseSchema, type RelayRoute, type WorkspaceRelay } from "@multica/core/workspace";
+import { ApiError, api, errorCode } from "@multica/core/api";
+import { RelayInUseSchema, type RelayRegistration, type RelayRoute, type WorkspaceRelay } from "@multica/core/workspace";
 import { memberListOptions } from "@multica/core/workspace/queries";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentMember } from "@multica/core/permissions";
@@ -68,6 +68,10 @@ import {
   type RelayPlatform,
 } from "./relay-setup-commands";
 
+// Destructive actions stay red but share the outlined shape of the rest of
+// the relay controls.
+const destructiveOutline = "border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive";
+
 export function RelaysTab() {
   const wsId = useWorkspaceId();
   const { role, isLoading } = useCurrentMember(wsId);
@@ -127,6 +131,8 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
   const selected = nav.searchParams.get("relay");
   const listHref = settingsHref(nav.pathname, nav.searchParams, "relays");
   const [register, setRegister] = useState(false);
+  const [commands, setCommands] = useState<{ id: string; name: string } | null>(null);
+  const [registrations, setRegistrations] = useState<Record<string, RelayRegistration>>({});
   const [confirm, setConfirm] = useState<{ site: WorkspaceRelay; remove: boolean } | null>(null);
   const busy = revocation.isPending || deletion.isPending;
   const [error, setError] = useState("");
@@ -165,7 +171,7 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
     }
   }
   const registerButton = canManage && (
-    <Button size="sm" onClick={() => setRegister(true)}>
+    <Button size="sm" variant="outline" onClick={() => setRegister(true)}>
       {t(($) => $.relays.register)}
     </Button>
   );
@@ -212,6 +218,15 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
             >
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <Badge variant="secondary">{t(($) => $.relays[site.status])}</Badge>
+                {site.status === "pending" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setCommands({ id: site.id, name: site.name })}
+                  >
+                    {t(($) => $.relays.view_commands)}
+                  </Button>
+                )}
                 <RelayPause wsId={wsId} site={site} />
               </div>
             </SettingsRow>
@@ -248,6 +263,15 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
                   <div className="flex flex-wrap items-center justify-end gap-2">
                     <SettingsCopyButton value={r.id} label={t(($) => $.relays.copy_relay_id, { name: r.name })} />
                     <RelayPause wsId={wsId} site={r} />
+                    {r.status === "pending" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setCommands({ id: r.id, name: r.name })}
+                      >
+                        {t(($) => $.relays.view_commands)}
+                      </Button>
+                    )}
                     <AppLink
                       className={buttonVariants({ size: "sm", variant: "outline" })}
                       aria-label={`${t(($) => $.relays.details)} · ${r.name}`}
@@ -256,7 +280,7 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
                       {t(($) => $.relays.details)}
                     </AppLink>
                     {canManage && r.status === "revoked" && (
-                      <Button size="sm" variant="destructive" onClick={() => ask(r)}>
+                      <Button size="sm" variant="outline" className={destructiveOutline} onClick={() => ask(r)}>
                         {t(($) => $.relays.delete_record)}
                       </Button>
                     )}
@@ -272,7 +296,7 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
         <RelayRoutingSection wsId={wsId} relays={relays} siteId={site?.id} />
       )}
       {canManage && site && (
-        <Button variant="destructive" onClick={() => ask(site)}>
+        <Button variant="outline" className={destructiveOutline} onClick={() => ask(site)}>
           {t(($) => site.status === "revoked" ? $.relays.delete_record : $.relays.revoke)}
         </Button>
       )}
@@ -288,7 +312,7 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
             {error && <p role="alert" className="text-destructive">{error}</p>}
             <AlertDialogFooter>
               <AlertDialogCancel disabled={busy}>{t(($) => $.poisson.cancel)}</AlertDialogCancel>
-              <Button variant="destructive" disabled={busy} aria-busy={busy} onClick={() => void confirmAction()}>
+              <Button variant="outline" className={destructiveOutline} disabled={busy} aria-busy={busy} onClick={() => void confirmAction()}>
                 {busy ? t(($) => $.relays.loading) : t(($) => confirm?.remove ? $.relays.delete_record : $.poisson.confirm)}
               </Button>
             </AlertDialogFooter>
@@ -296,7 +320,29 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
         </AlertDialog>
       )}
       {register && canManage && (
-        <RegisterDialog wsId={wsId} onClose={() => setRegister(false)} />
+        <RegisterDialog
+          wsId={wsId}
+          onClose={() => setRegister(false)}
+          onCreated={({ id, registration }) => {
+            setRegistrations((prev) => ({ ...prev, [id]: registration }));
+            setRegister(false);
+          }}
+        />
+      )}
+      {commands && canManage && (
+        <RelayCommandsDialog
+          wsId={wsId}
+          relay={commands}
+          initial={registrations[commands.id]}
+          onClose={() => {
+            setCommands(null);
+            setRegistrations((prev) => {
+              const next = { ...prev };
+              delete next[commands.id];
+              return next;
+            });
+          }}
+        />
       )}
     </SettingsTab>
   );
@@ -354,7 +400,7 @@ function RelayPause({ wsId, site }: { wsId: string; site: WorkspaceRelay }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={update.isPending}>{t(($) => $.poisson.cancel)}</AlertDialogCancel>
-            <Button disabled={update.isPending} aria-busy={update.isPending} onClick={() => void setPaused(true)}>
+            <Button variant="outline" disabled={update.isPending} aria-busy={update.isPending} onClick={() => void setPaused(true)}>
               {t(($) => $.relays.pause)}
             </Button>
           </AlertDialogFooter>
@@ -387,7 +433,7 @@ function RelayUpgrade({ wsId, site, canManage }: { wsId: string; site: Workspace
     <>
       <span className="break-all">{version}</span>
       <Dialog>
-        <DialogTrigger render={<Button type="button" variant={outdated ? "brandSubtle" : "outline"} size="xs" />}>
+        <DialogTrigger render={<Button type="button" variant="outline" size="xs" />}>
           {outdated ? t(($) => $.relays.upgrade_available) : t(($) => $.relays.upgrade_instructions)}
         </DialogTrigger>
         <DialogContent className="max-h-[90%] overflow-y-auto sm:max-w-2xl">
@@ -402,7 +448,7 @@ function RelayUpgrade({ wsId, site, canManage }: { wsId: string; site: Workspace
               <p className="text-caption text-muted-foreground">{t(($) => $.relays.upgrade_remote_hint)}</p>
               {remoteError && <p role="alert" className="text-caption text-destructive">{remoteError}</p>}
               <div>
-                <Button type="button" size="sm" disabled={remote.isPending} aria-busy={remote.isPending} onClick={() => void upgradeRemotely()}>
+                <Button type="button" size="sm" variant="outline" disabled={remote.isPending} aria-busy={remote.isPending} onClick={() => void upgradeRemotely()}>
                   {remote.isPending ? t(($) => $.relays.loading) : t(($) => $.relays.upgrade_remote)}
                 </Button>
               </div>
@@ -436,7 +482,7 @@ function UpgradeCommands({ platform, relayId }: { platform: string | null; relay
         </Tabs>
       ) : <p role="alert">{t(($) => $.relays.upgrade_https_required)}</p>}
       <DialogFooter>
-        <DialogClose render={<Button />}>{t(($) => $.relays.close)}</DialogClose>
+        <DialogClose render={<Button variant="outline" />}>{t(($) => $.relays.close)}</DialogClose>
       </DialogFooter>
     </>
   );
@@ -466,28 +512,26 @@ function RestartStep({ platform, background }: { platform: RelayPlatform; backgr
 function RegisterDialog({
   wsId,
   onClose,
+  onCreated,
 }: {
   wsId: string;
   onClose: () => void;
+  onCreated: (site: { id: string; name: string; registration: RelayRegistration }) => void;
 }) {
   const { t } = useT("settings");
   const register = useRegisterWorkspaceRelay(wsId);
   const origin = relayHttpsOrigin(useAppOrigin());
-  const [platform, setPlatform] = useState<RelayPlatform>("linux");
   const id = useId();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<Awaited<
-    ReturnType<typeof api.registerWorkspaceRelay>
-  > | null>(null);
-  const commands = result && origin && relayHostCommands(origin, result.id, platform);
   async function submit() {
     if (!origin || busy || !name.trim()) return;
     setBusy(true);
     setError("");
     try {
-      setResult(await register(name.trim()));
+      const registration = await register(name.trim());
+      onCreated({ id: registration.id, name: name.trim(), registration });
     } catch (ex) {
       setError(
         ex instanceof Error ? ex.message : t(($) => $.relays.save_error),
@@ -503,86 +547,155 @@ function RegisterDialog({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogContent className="max-h-[90%] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t(($) => $.relays.register)}</DialogTitle>
         </DialogHeader>
-        <Tabs value={platform} onValueChange={(v) => setPlatform(v === "windows" ? "windows" : "linux")}>
-          <TabsList aria-label={t(($) => $.relays.platform)}>
-            <TabsTrigger value="linux">{t(($) => $.relays.platform_linux)}</TabsTrigger>
-            <TabsTrigger value="windows">{t(($) => $.relays.platform_windows)}</TabsTrigger>
-          </TabsList>
-          <TabsContent value={platform} className="min-w-0 space-y-3">
-            {origin ? (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          {!origin && <p role="alert">{t(($) => $.relays.https_required)}</p>}
+          <Label htmlFor={id}>{t(($) => $.relays.name)}</Label>
+          <Input
+            autoFocus
+            id={id}
+            value={name}
+            disabled={busy}
+            onChange={(e) => setName(e.target.value)}
+          />
+          {error && (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={onClose}
+            >
+              {t(($) => $.poisson.cancel)}
+            </Button>
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={busy || !origin || !name.trim()}
+              aria-busy={busy}
+            >
+              {t(($) => $.relays.register)}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RelayCommandsDialog({
+  wsId,
+  relay,
+  initial,
+  onClose,
+}: {
+  wsId: string;
+  relay: { id: string; name: string };
+  initial?: RelayRegistration;
+  onClose: () => void;
+}) {
+  const { t } = useT("settings");
+  const origin = relayHttpsOrigin(useAppOrigin());
+  const id = useId();
+  const [platform, setPlatform] = useState<RelayPlatform>("linux");
+  const [registration, setRegistration] = useState<RelayRegistration | null>(initial ?? null);
+  const [loading, setLoading] = useState(!initial && Boolean(origin));
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (initial || !origin) return;
+    let active = true;
+    setLoading(true);
+    setError("");
+    api.createWorkspaceRelayEnrollment(wsId, relay.id).then(
+      (result) => {
+        if (!active) return;
+        setRegistration(result);
+        setLoading(false);
+      },
+      (ex) => {
+        if (!active) return;
+        setError(ex instanceof Error ? ex.message : t(($) => $.relays.save_error));
+        setLoading(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [attempt, initial, origin, relay.id, wsId, t]);
+  const commands = registration && origin ? relayHostCommands(origin, relay.id, platform) : null;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="max-h-[90%] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{t(($) => $.relays.commands_title, { name: relay.name })}</DialogTitle>
+        </DialogHeader>
+        {origin ? (
+          <Tabs value={platform} onValueChange={(v) => setPlatform(v === "windows" ? "windows" : "linux")}>
+            <TabsList aria-label={t(($) => $.relays.platform)}>
+              <TabsTrigger value="linux">{t(($) => $.relays.platform_linux)}</TabsTrigger>
+              <TabsTrigger value="windows">{t(($) => $.relays.platform_windows)}</TabsTrigger>
+            </TabsList>
+            <TabsContent value={platform} className="min-w-0 space-y-3">
               <CommandStep label={t(($) => $.relays.install_step)} command={relayInstallCommand(origin, platform)} />
-            ) : <p role="alert">{t(($) => $.relays.https_required)}</p>}
-            {result ? (
-              <div className="min-w-0 space-y-3">
-                {commands && <CommandStep label={t(($) => $.relays.register_step)} command={commands.register} />}
-                <Label htmlFor={id}>{t(($) => $.relays.code)}</Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    readOnly
-                    autoComplete="off"
-                    id={id}
-                    value={result.enrollment_token}
-                    onFocus={(e) => e.target.select()}
-                  />
-                  <SettingsCopyButton value={result.enrollment_token} label={t(($) => $.relays.copy_code)} />
+              {loading && <p role="status">{t(($) => $.relays.loading)}</p>}
+              {error && (
+                <div role="alert" className="flex flex-wrap items-center gap-2">
+                  <span className="text-destructive">{error}</span>
+                  <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+                    {t(($) => $.relays.retry)}
+                  </Button>
                 </div>
-                <p className="text-caption text-muted-foreground">
-                  {t(($) => $.relays.expires, {
-                    time: new Date(result.expires_at).toLocaleString(),
-                  })}
-                </p>
-                {commands && <CommandStep label={t(($) => $.relays.background_step)} command={commands.run} />}
-                <p className="text-caption text-muted-foreground">{t(($) => $.relays.background_hint)}</p>
-                <DialogFooter>
-                  <Button onClick={onClose}>{t(($) => $.vcs.webhook_done)}</Button>
-                </DialogFooter>
-              </div>
-            ) : (
-              <form
-                className="space-y-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void submit();
-                }}
-              >
-                <Label htmlFor={id}>{t(($) => $.relays.name)}</Label>
-                <Input
-                  autoFocus
-                  id={id}
-                  value={name}
-                  disabled={busy}
-                  onChange={(e) => setName(e.target.value)}
-                />
-                {error && (
-                  <p role="alert" className="text-destructive">
-                    {error}
+              )}
+              {registration && (
+                <div className="min-w-0 space-y-3">
+                  {commands && <CommandStep label={t(($) => $.relays.register_step)} command={commands.register} />}
+                  <Label htmlFor={id}>{t(($) => $.relays.code)}</Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      readOnly
+                      autoComplete="off"
+                      id={id}
+                      value={registration.enrollment_token}
+                      onFocus={(e) => e.target.select()}
+                    />
+                    <SettingsCopyButton value={registration.enrollment_token} label={t(($) => $.relays.copy_code)} />
+                  </div>
+                  <p className="text-caption text-muted-foreground">
+                    {t(($) => $.relays.expires, {
+                      time: new Date(registration.expires_at).toLocaleString(),
+                    })}
                   </p>
-                )}
-                <DialogFooter>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={onClose}
-                  >
-                    {t(($) => $.poisson.cancel)}
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={busy || !origin || !name.trim()}
-                    aria-busy={busy}
-                  >
-                    {t(($) => $.relays.register)}
-                  </Button>
-                </DialogFooter>
-              </form>
-            )}
-          </TabsContent>
-        </Tabs>
+                  {commands && <CommandStep label={t(($) => $.relays.background_step)} command={commands.run} />}
+                  <p className="text-caption text-muted-foreground">{t(($) => $.relays.background_hint)}</p>
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
+        ) : (
+          <p role="alert">{t(($) => $.relays.https_required)}</p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{t(($) => $.relays.close)}</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

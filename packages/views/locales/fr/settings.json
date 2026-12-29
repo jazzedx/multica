@@ -3140,6 +3140,8 @@
     "choose": "Sélectionnez un relais en ligne",
     "title": "Relais",
     "register": "Enregistrer un relais",
+    "view_commands": "Voir les commandes d’inscription",
+    "commands_title": "Commandes d’inscription · {{name}}",
     "sites": "Relais enregistrés",
     "name": "Nom du relais",
     "details": "Voir les détails",

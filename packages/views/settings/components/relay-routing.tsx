@@ -178,7 +178,7 @@ export function RelayRoutingSection({ wsId, relays }: RelayProps) {
                       <DialogClose render={<Button type="button" variant="outline" disabled={saving} />}>
                         {t(($) => $.poisson.cancel)}
                       </DialogClose>
-                      <Button type="submit" disabled={!canSave} aria-busy={saving}>
+                      <Button type="submit" variant="outline" disabled={!canSave} aria-busy={saving}>
                         {t(($) => $.poisson.save)}
                       </Button>
                     </DialogFooter>

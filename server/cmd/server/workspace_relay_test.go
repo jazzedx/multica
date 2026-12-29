@@ -104,6 +104,19 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 		}
 	}
 	checkHash("enrollment_hash", code)
+	// Reopening the registration commands reissues a one-time code for a pending station.
+	enrollmentPath := path + "/" + id + "/enrollment"
+	call(s, "POST", enrollmentPath, memberToken, "", 403)
+	call(s, "POST", otherPath+"/"+id+"/enrollment", testToken, "", 404)
+	reissued := call(s, "POST", enrollmentPath, testToken, "", 200)
+	if reissued["id"] != id || reissued["enrollment_token"] == code {
+		t.Fatalf("unexpected reissued code: %v", reissued)
+	}
+	if _, err := time.Parse(time.RFC3339Nano, reissued["expires_at"].(string)); err != nil {
+		t.Fatal(err)
+	}
+	code = reissued["enrollment_token"].(string)
+	checkHash("enrollment_hash", code)
 	checkStatus := func(want string) {
 		t.Helper()
 		deadline := time.Now().Add(3 * time.Second)
@@ -225,6 +238,7 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 		t.Fatal("wrong relay identity")
 	}
 	checkHash("credential_hash", token)
+	call(s, "POST", enrollmentPath, testToken, "", 409)
 	call(s, "POST", "/api/relay/enroll", "", enroll("windows"), 401)
 	checkStatus("offline")
 	call(s, "PUT", pause, "", `{"paused":true}`, 401)
