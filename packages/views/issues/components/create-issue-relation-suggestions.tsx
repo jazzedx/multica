@@ -26,6 +26,7 @@ export function CreateIssueRelationSuggestions({
   onClear,
   onView,
   onAppend,
+  className,
 }: {
   useDraft?: typeof useIssueDraftStore;
   workspaceId: string;
@@ -38,6 +39,7 @@ export function CreateIssueRelationSuggestions({
   onClear: () => void;
   onView: (item: IssueRelationSuggestion) => void;
   onAppend: (item: IssueRelationSuggestion) => void;
+  className?: string;
 }) {
   const title = useDraft((s) => s.draft.title);
   const description = useDraft((s) => s.draft.description);
@@ -50,6 +52,7 @@ export function CreateIssueRelationSuggestions({
   if (!showRelationSuggestions) return null;
   return (
     <IssueRelationSuggestionPanel
+      className={className}
       items={suggestions.items}
       loading={suggestions.loading}
       failed={suggestions.failed}

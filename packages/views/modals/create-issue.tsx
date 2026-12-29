@@ -1313,61 +1313,84 @@ export function CreateIssuePanel({
     </div>
   );
 
+  const descriptionEditor = (
+    <div
+      {...descDropZoneProps}
+      data-mc="issue-form-section"
+      data-section="description"
+      ref={(node) => {
+        descriptionScroll.current = node;
+        voice.rootRef(node);
+      }}
+      style={descriptionFade}
+      onFocusCapture={voice.onFocusCapture}
+      className={tab
+        ? "relative flex min-h-24 max-h-[38vh] overflow-y-auto px-4 py-4"
+        : "relative flex flex-1 min-h-0 overflow-y-auto px-4 max-sm:mb-2 max-sm:pb-3 max-sm:min-h-16"}
+    >
+      <ContentEditor
+        ref={descEditorRef}
+        defaultValue={initialDescription}
+        placeholder={
+          anchorCommentId
+            ? t(($) => $.create_issue.source_context_description_placeholder)
+            : tab ? t(($) => $.create_issue.tab_placeholder) : t(($) => $.create_issue.description_placeholder)
+        }
+        enableSlashCommands
+        slashCommandMode="blocks"
+        onUpdate={(md) => {
+          setHasDescription(md.trim().length > 0);
+          setDraft({ description: md });
+        }}
+        onSubmit={handleSubmit}
+        onUploadFile={handleUpload}
+        onUploadingChange={uploadGate.onUploadingChange}
+        flushPendingOnUnmount={!!tab}
+        debounceMs={150}
+        attachments={draftAttachments}
+      />
+      {descDragOver && <FileDropOverlay />}
+    </div>
+  );
+
+  // Compact dialog: the suggestions sit in their own column beside the editor
+  // so they never take height away from what the user is writing. The panel
+  // renders nothing while there are no suggestions, so the editor keeps the
+  // full width in the common case.
+  const relationSuggestions = (side: boolean) => (
+    <CreateIssueRelationSuggestions
+      className={side
+        ? "mx-0 my-2 mr-3 w-64 max-h-none shrink-0 self-stretch max-sm:mx-5 max-sm:my-0 max-sm:mb-2 max-sm:w-auto max-sm:max-h-64"
+        : undefined}
+      useDraft={useDraft}
+      workspaceId={wsId}
+      projectId={projectId ?? null}
+      parentIssueId={parentIssueId ?? null}
+      attachmentIds={draftAttachments.map((a) => a.id)}
+      pending={pendingRelations}
+      onView={(item) => {
+        window.open(p.issueDetail(issueRouteRef(item.issue)), "_blank", "noopener,noreferrer");
+      }}
+      onAppend={(item) => { void appendToExisting(item); }}
+      onLink={linkSuggestion}
+      onUnlink={(issueId) => setPendingRelations((prev) => prev.filter((p) => p.issue_id !== issueId))}
+      onClear={() => setPendingRelations([])}
+    />
+  );
+
   const description = (
     <>
-      <div
-        {...descDropZoneProps}
-        data-mc="issue-form-section"
-        data-section="description"
-        ref={(node) => {
-          descriptionScroll.current = node;
-          voice.rootRef(node);
-        }}
-        style={descriptionFade}
-        onFocusCapture={voice.onFocusCapture}
-        className={tab
-          ? "relative flex min-h-24 max-h-[38vh] overflow-y-auto px-4 py-4"
-          : "relative flex flex-1 min-h-24 overflow-y-auto px-4 max-sm:mb-2 max-sm:pb-3 max-sm:min-h-16"}
-      >
-        <ContentEditor
-          ref={descEditorRef}
-          defaultValue={initialDescription}
-          placeholder={
-            anchorCommentId
-              ? t(($) => $.create_issue.source_context_description_placeholder)
-              : tab ? t(($) => $.create_issue.tab_placeholder) : t(($) => $.create_issue.description_placeholder)
-          }
-          enableSlashCommands
-          slashCommandMode="blocks"
-          onUpdate={(md) => {
-            setHasDescription(md.trim().length > 0);
-            setDraft({ description: md });
-          }}
-          onSubmit={handleSubmit}
-          onUploadFile={handleUpload}
-          onUploadingChange={uploadGate.onUploadingChange}
-          flushPendingOnUnmount={!!tab}
-          debounceMs={150}
-          attachments={draftAttachments}
-        />
-        {descDragOver && <FileDropOverlay />}
-      </div>
-
-      <CreateIssueRelationSuggestions
-        useDraft={useDraft}
-        workspaceId={wsId}
-        projectId={projectId ?? null}
-        parentIssueId={parentIssueId ?? null}
-        attachmentIds={draftAttachments.map((a) => a.id)}
-        pending={pendingRelations}
-        onView={(item) => {
-          window.open(p.issueDetail(issueRouteRef(item.issue)), "_blank", "noopener,noreferrer");
-        }}
-        onAppend={(item) => { void appendToExisting(item); }}
-        onLink={linkSuggestion}
-        onUnlink={(issueId) => setPendingRelations((prev) => prev.filter((p) => p.issue_id !== issueId))}
-        onClear={() => setPendingRelations([])}
-      />
+      {tab ? (
+        <>
+          {descriptionEditor}
+          {relationSuggestions(false)}
+        </>
+      ) : (
+        <div className="flex min-h-0 flex-1 max-sm:flex-col">
+          {descriptionEditor}
+          {relationSuggestions(true)}
+        </div>
+      )}
 
       {filingBlock && <p role="alert" className="px-4 py-2 text-caption text-warning">{filingBlock}</p>}
       {storageRefusal && (
@@ -1932,7 +1955,7 @@ export function createIssueDialogContentClass(isExpanded: boolean) {
     "max-sm:h-full!",
     isExpanded
       ? "max-sm:max-w-full! max-sm:max-h-full sm:!h-5/6 sm:!max-w-4xl"
-      : "!max-w-[calc(100%-1.5rem)] sm:!h-[36rem] sm:!max-w-2xl",
+      : "!max-w-[calc(100%-1.5rem)] sm:!h-[26rem] sm:!max-w-2xl",
   );
 }
 
