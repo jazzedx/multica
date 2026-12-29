@@ -3117,6 +3117,8 @@
     "choose": "请选择在线中转站",
     "title": "中转站",
     "register": "注册中转站",
+    "view_commands": "查看注册命令",
+    "commands_title": "注册命令 · {{name}}",
     "sites": "已注册站点",
     "name": "站点名称",
     "details": "查看详情",

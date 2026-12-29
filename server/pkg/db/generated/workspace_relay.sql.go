@@ -390,6 +390,33 @@ func (q *Queries) ReleaseWorkspaceRelaySession(ctx context.Context, arg ReleaseW
 	return err
 }
 
+const reissueWorkspaceRelayEnrollment = `-- name: ReissueWorkspaceRelayEnrollment :one
+UPDATE workspace_relay
+SET enrollment_hash = $1::text, enrollment_expires_at = now() + interval '10 minutes'
+FROM (SELECT id FROM workspace WHERE id = $3::uuid FOR KEY SHARE) AS workspace
+WHERE workspace_relay.id = $2::uuid AND workspace_relay.workspace_id = workspace.id
+    AND workspace_relay.revoked_at IS NULL AND workspace_relay.credential_hash IS NULL
+RETURNING workspace_relay.enrollment_expires_at
+`
+
+type ReissueWorkspaceRelayEnrollmentParams struct {
+	EnrollmentHash string      `json:"enrollment_hash"`
+	ID             pgtype.UUID `json:"id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+}
+
+// Issue a fresh one-time code for a station that has not enrolled yet.
+func (q *Queries) ReissueWorkspaceRelayEnrollment(ctx context.Context, arg ReissueWorkspaceRelayEnrollmentParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, reissueWorkspaceRelayEnrollment,
+		arg.EnrollmentHash,
+		arg.ID,
+		arg.WorkspaceID,
+	)
+	var enrollment_expires_at pgtype.Timestamptz
+	err := row.Scan(&enrollment_expires_at)
+	return enrollment_expires_at, err
+}
+
 const revokeWorkspaceRelay = `-- name: RevokeWorkspaceRelay :execrows
 UPDATE workspace_relay SET revoked_at = COALESCE(revoked_at, now()), enrollment_hash = NULL, enrollment_expires_at = NULL,
     credential_hash = NULL, session_id = NULL, paused = false WHERE id = $1 AND workspace_id = $2

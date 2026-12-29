@@ -3140,6 +3140,8 @@
     "choose": "Selecione um relé online",
     "title": "Relés",
     "register": "Registrar relé",
+    "view_commands": "Ver comandos de registro",
+    "commands_title": "Comandos de registro · {{name}}",
     "sites": "Relés registrados",
     "name": "Nome do relé",
     "details": "Ver detalhes",

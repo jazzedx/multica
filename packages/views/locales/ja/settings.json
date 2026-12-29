@@ -3117,6 +3117,8 @@
     "choose": "オンラインのリレーを選択してください",
     "title": "リレー",
     "register": "リレーを登録",
+    "view_commands": "登録コマンドを表示",
+    "commands_title": "登録コマンド · {{name}}",
     "sites": "登録済みリレー",
     "name": "リレー名",
     "details": "詳細を表示",

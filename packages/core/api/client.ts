@@ -8585,6 +8585,14 @@ export class ApiClient {
     return result;
   }
 
+  async createWorkspaceRelayEnrollment(wsId: string, relayId: string): Promise<RelayRegistration> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relays/${encodeURIComponent(relayId)}/enrollment`;
+    const raw = await this.fetch(endpoint, { method: "POST" });
+    const result = parseWithFallback<RelayRegistration | null>(raw, RelayRegistrationSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid relay enrollment response");
+    return result;
+  }
+
   async revokeWorkspaceRelay(wsId: string, relayId: string): Promise<void> {
     await this.fetch(`/api/workspaces/${wsId}/relays/${encodeURIComponent(relayId)}`, { method: "DELETE" });
   }

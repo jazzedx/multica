@@ -3140,6 +3140,8 @@
     "choose": "Choose an online relay",
     "title": "Relays",
     "register": "Register relay",
+    "view_commands": "View registration commands",
+    "commands_title": "Registration commands · {{name}}",
     "sites": "Registered relays",
     "name": "Relay name",
     "details": "View details",

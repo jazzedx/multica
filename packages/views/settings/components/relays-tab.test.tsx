@@ -26,6 +26,7 @@ vi.mock("@multica/core/api", async (original) => ({
     setWorkspaceRelayPaused: vi.fn(),
     request: vi.fn(),
     registerWorkspaceRelay: vi.fn(),
+    createWorkspaceRelayEnrollment: vi.fn(),
     revokeWorkspaceRelay: vi.fn(),
     deleteWorkspaceRelay: vi.fn(),
     listMembers: vi.fn(),
@@ -129,50 +130,89 @@ describe("workspace relay settings", () => {
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 
-  it("keeps the name after failure and discards the code when the registration dialog closes", async () => {
-    vi.mocked(api.registerWorkspaceRelay)
-      .mockRejectedValueOnce(new Error("Name in use"))
-      .mockResolvedValueOnce({
-        id: "r2",
-        enrollment_token: "enroll-once",
-        expires_at: "2030-01-01T00:00:00Z",
-      });
-    const { qc, user } = setup();
-    await user.click(
-      await screen.findByRole("button", { name: "Register relay" }),
-    );
-    const form = within(screen.getByRole("dialog"));
-    await user.click(form.getByRole("button", { name: /Copy command for 1/ }));
-    expect(await navigator.clipboard.readText()).toContain("install.sh' | bash -s -- 'https://connected.example.test'");
-    const submit = form.getByRole("button", { name: "Register relay" });
-    expect(submit).toBeDisabled();
+  it("creates a pending relay from only a name, then shows registration commands from the record", async () => {
+    vi.mocked(api.registerWorkspaceRelay).mockResolvedValueOnce({
+      id: "r2",
+      enrollment_token: "enroll-once",
+      expires_at: "2030-01-01T00:00:00Z",
+    });
+    const pendingSite = { ...site, id: "r2", name: "Spare", status: "pending" as const, platform: null, upgrade: undefined };
+    const { user, qc } = setup();
+    await user.click(await screen.findByRole("button", { name: "Register relay" }));
+    const form = within(screen.getByRole("dialog", { name: "Register relay" }));
+    expect(form.queryByRole("tab")).toBeNull();
+    expect(form.queryByRole("button", { name: /Copy command/ })).toBeNull();
+    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [site, pendingSite], can_manage: true });
     await user.type(form.getByRole("textbox", { name: "Relay name" }), "Spare");
-    await user.click(submit);
-    expect(await form.findByRole("alert")).toHaveTextContent("Name in use");
-    expect(form.getByDisplayValue("Spare")).toBeVisible();
-    await user.click(submit);
-    expect(await form.findByDisplayValue("enroll-once")).toBeVisible();
-    const commandCopy = () => form.getByRole("button", { name: /Copy command for 2/ });
-    await user.click(commandCopy());
+    await user.click(form.getByRole("button", { name: "Register relay" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Register relay" })).toBeNull());
+    expect(api.registerWorkspaceRelay).toHaveBeenCalledWith("ws1", "Spare");
+    await qc.invalidateQueries();
+    const commandsButton = await screen.findByRole("button", { name: "View registration commands" });
+    expect(commandsButton).toHaveAttribute("data-variant", "outline");
+    await user.click(commandsButton);
+    const commandsDialog = within(await screen.findByRole("dialog", { name: "Registration commands · Spare" }));
+    expect(api.createWorkspaceRelayEnrollment).not.toHaveBeenCalled();
+    expect(commandsDialog.getByDisplayValue("enroll-once")).toBeVisible();
+    await user.click(commandsDialog.getByRole("button", { name: /Copy command for 1/ }));
+    expect(await navigator.clipboard.readText()).toContain("install.sh' | bash -s -- 'https://connected.example.test'");
+    await user.click(commandsDialog.getByRole("button", { name: /Copy command for 2/ }));
     expect(await navigator.clipboard.readText()).toContain("--profile 'relay-r2' relay register --server-url 'https://connected.example.test'");
-    expect(await navigator.clipboard.readText()).not.toContain("enroll-once");
-    await user.click(form.getByRole("button", { name: /Copy command for 3/ }));
+    await user.click(commandsDialog.getByRole("button", { name: /Copy command for 3/ }));
     expect(await navigator.clipboard.readText()).toContain("nohup");
-    await user.click(form.getByRole("tab", { name: "Windows PowerShell" }));
-    await user.click(form.getByRole("button", { name: /Copy command for 1/ }));
+    await user.click(commandsDialog.getByRole("tab", { name: "Windows PowerShell" }));
+    await user.click(commandsDialog.getByRole("button", { name: /Copy command for 1/ }));
     expect(await navigator.clipboard.readText()).toBe(`$env:MULTICA_SERVER_URL = 'https://connected.example.test'\nInvoke-RestMethod "$env:MULTICA_SERVER_URL/api/cli/install.ps1" | Invoke-Expression`);
-    await user.click(commandCopy());
+    await user.click(commandsDialog.getByRole("button", { name: /Copy command for 2/ }));
     expect(await navigator.clipboard.readText()).toContain("& $exe --profile 'relay-r2' relay register");
-    await user.click(form.getByRole("button", { name: /Copy command for 3/ }));
+    await user.click(commandsDialog.getByRole("button", { name: /Copy command for 3/ }));
     expect(await navigator.clipboard.readText()).toContain("Start-Process -FilePath $exe");
-    await user.click(form.getByRole("button", { name: "Copy registration code" }));
+    await user.click(commandsDialog.getByRole("button", { name: "Copy registration code" }));
     expect(await navigator.clipboard.readText()).toBe("enroll-once");
-    await user.click(form.getByRole("button", { name: "I've saved it" }));
+    await user.keyboard("{Escape}");
     await waitFor(() =>
       expect(screen.queryByDisplayValue("enroll-once")).toBeNull(),
     );
     expect(qc.getMutationCache().getAll()).toHaveLength(0);
     expect(JSON.stringify(qc.getQueriesData({}))).not.toContain("enroll-once");
+  });
+
+  it("keeps the name after a failed registration and discards the dialog state on close", async () => {
+    vi.mocked(api.registerWorkspaceRelay).mockRejectedValueOnce(new Error("Name in use"));
+    const { user, qc } = setup();
+    await user.click(await screen.findByRole("button", { name: "Register relay" }));
+    const form = within(screen.getByRole("dialog"));
+    const submit = form.getByRole("button", { name: "Register relay" });
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute("data-variant", "outline");
+    await user.type(form.getByRole("textbox", { name: "Relay name" }), "Spare");
+    await user.click(submit);
+    expect(await form.findByRole("alert")).toHaveTextContent("Name in use");
+    expect(form.getByDisplayValue("Spare")).toBeVisible();
+    await user.click(form.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(qc.getMutationCache().getAll()).toHaveLength(0);
+    expect(JSON.stringify(qc.getQueriesData({}))).not.toContain("enroll-once");
+  });
+
+  it("issues a fresh code when viewing commands for an existing pending record and retries on failure", async () => {
+    const pendingSite = { ...site, id: "pending", name: "Old pending", status: "pending" as const, platform: null, upgrade: undefined };
+    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [site, pendingSite], can_manage: true });
+    vi.mocked(api.createWorkspaceRelayEnrollment)
+      .mockRejectedValueOnce(new Error("Temporary failure"))
+      .mockResolvedValueOnce({
+        id: "pending",
+        enrollment_token: "enroll-fresh",
+        expires_at: "2030-01-01T00:00:00Z",
+      });
+    const { user } = setup();
+    await user.click(await screen.findByRole("button", { name: "View registration commands" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Registration commands · Old pending" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Temporary failure");
+    await user.click(dialog.getByRole("button", { name: "Retry" }));
+    expect(await dialog.findByDisplayValue("enroll-fresh")).toBeVisible();
+    expect(api.createWorkspaceRelayEnrollment).toHaveBeenCalledWith("ws1", "pending");
+    expect(api.createWorkspaceRelayEnrollment).toHaveBeenCalledTimes(2);
   });
 
   it("copies the selected station ID from the relay list", async () => {
