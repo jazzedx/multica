@@ -48,11 +48,11 @@ BEGIN
             WHERE p.workspace_id = ws.workspace_id
             UNION
             SELECT m.value AS member
-            FROM welink_notify_policy p,
-                 LATERAL jsonb_array_elements_text(COALESCE(p.recipient_group_ids, '[]'::jsonb)) AS g(value)
+            FROM welink_notify_policy p
+            JOIN LATERAL jsonb_array_elements_text(COALESCE(p.recipient_group_ids, '[]'::jsonb)) AS g(value) ON true
             JOIN welink_notify_group gr
-              ON gr.workspace_id = p.workspace_id AND gr.group_id::text = g.value,
-                 LATERAL jsonb_array_elements_text(COALESCE(gr.member_ids, '[]'::jsonb)) AS m(value)
+              ON gr.workspace_id = p.workspace_id AND gr.group_id::text = g.value
+            JOIN LATERAL jsonb_array_elements_text(COALESCE(gr.member_ids, '[]'::jsonb)) AS m(value) ON true
             WHERE p.workspace_id = ws.workspace_id
         ) recipient_list
         WHERE member <> '';
