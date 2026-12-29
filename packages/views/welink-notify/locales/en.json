@@ -1,59 +1,146 @@
 {
   "title": "WeLink notifications",
-  "description": "Choose who receives WeLink notifications for each event in a workspace.",
-  "not_connected_title": "WeLink is not connected yet",
-  "not_connected_description": "Policies can be saved now, but nothing is sent until the WeLink app is connected.",
   "no_access_title": "No access to WeLink notification settings",
   "no_access_description": "Only platform administrators and administrators of this workspace can view these settings.",
   "read_only_notice": "Read-only: only a platform administrator can change these settings.",
-  "load_failed": "Could not load the WeLink notification settings",
   "workspace_label": "Workspace",
+  "connected_badge": "Connected",
+  "not_connected_badge": "Not connected",
+  "saved": "Saved",
+  "saving": "Saving…",
+  "save_failed": "Could not save",
+  "tabs": {
+    "connect": "WeLink connection",
+    "connect_hint": "Platform admins only",
+    "policies": "Notification policies",
+    "events": "Events & rules",
+    "groups": "Recipient groups",
+    "log": "Delivery log"
+  },
   "events": {
     "ops_alert": {
-      "label": "Operations alerts",
-      "level_label": "Level"
+      "label": "Operations alerts"
     },
     "blocked_task": {
       "label": "Blocked tasks"
     }
   },
   "levels": {
-    "critical": "Critical and above",
-    "warning": "Warning and above",
-    "info": "All alerts"
+    "critical": "Critical",
+    "warning": "Warning",
+    "info": "Info"
   },
-  "recipients_label": "Recipients",
-  "recipients_empty": "No recipients",
-  "add_recipient": "Add recipient",
-  "remove_recipient": "Remove {{name}}",
-  "channel_label": "Channel",
-  "channel_notification_center": "Notification center",
-  "binding": {
-    "bound": "Bound",
-    "unbound": "Not bound",
-    "needs_follow": "Not followed / delivery failed"
+  "frequencies": {
+    "once": "Once per occurrence",
+    "dedupe_15m": "Dedupe same key 15m",
+    "dedupe_30m": "Dedupe same key 30m",
+    "dedupe_2h": "Dedupe same key 2h",
+    "dedupe_24h": "Dedupe same key 24h"
   },
-  "unbound_warning": "Not bound to WeLink yet: {{names}}",
-  "save": "Save",
-  "saving": "Saving…",
-  "saved": "Saved",
-  "save_failed": "Could not save the policies",
-  "deliveries_title": "Delivery log",
-  "deliveries_empty": "No deliveries yet",
-  "connected_badge": "Connected",
-  "mock_sender_notice": "Mock upstream: the delivery records below are simulated and are never sent to the real WeLink.",
-  "real_sender_notice": "Real upstream: delivery records come from the WeLink notification center.",
-  "delivery_status": {
-    "sent": "Delivered",
-    "retrying": "Backoff retry",
-    "failed": "Failed",
-    "expired": "Expired"
+  "policies": {
+    "new": "New policy",
+    "search_placeholder": "Search policies / groups…",
+    "search_empty": "No matching policies",
+    "empty": "No policies yet. Click “New policy” to add one.",
+    "columns": {
+      "event": "Event",
+      "condition": "Trigger",
+      "frequency": "Frequency",
+      "groups": "Groups",
+      "status": "Status",
+      "last_delivery": "Last delivery",
+      "actions": "Actions"
+    },
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "enter_blocked": "When entering blocked",
+    "no_groups": "No groups selected",
+    "select_groups": "Select groups",
+    "no_groups_available": "No recipient groups yet. Create one on the Recipient groups tab."
   },
-  "delivery_attempts": "Attempt {{count}}",
-  "delivery_next_attempt": "Next attempt: {{time}}",
-  "delivery_code": "Code {{code}}",
-  "delivery_expired_hint": "TTL expired; not resent",
-  "needs_follow_warning": "These recipients have not followed the WeLink app (last delivery failed): {{names}}",
+  "events_tab": {
+    "enabled": "Enabled",
+    "enabled_hint": "Event-level switch; events and bindings are maintained in code",
+    "conditions_title": "Trigger conditions (condition schema · inline edit)",
+    "conditions_empty": "Trigger: none (notify on entering blocked). The schema is empty, so no condition rows are shown.",
+    "columns": {
+      "field": "Field",
+      "type": "Type",
+      "values_operators": "Values",
+      "operators": "Operators",
+      "actions": "Actions"
+    },
+    "type_enum": "Enum",
+    "level_field": "Level",
+    "delete": "Delete",
+    "add_condition": "Add condition",
+    "template_title": "Notification template · notification center card",
+    "title_label": "Title",
+    "body_label": "Body (one paragraph per line)",
+    "variables_label": "Variables:",
+    "variables_hint": "Structured variables only; scripts are not available",
+    "saved": "Event rule saved",
+    "save_failed": "Could not save the event rule"
+  },
+  "groups": {
+    "description": "A recipient group is a named set of members that a policy can select as a whole.",
+    "new": "New group",
+    "empty_title": "No recipient groups yet",
+    "empty_description": "Create a group to keep members who should receive notifications together.",
+    "member_count": "{{count}} members",
+    "delete": "Delete group {{name}}",
+    "dialog_new_title": "New recipient group",
+    "dialog_edit_title": "Edit recipient group",
+    "dialog_description": "Name the group and choose its members.",
+    "name_label": "Group name",
+    "name_placeholder": "e.g. On-call",
+    "name_required": "Enter a group name",
+    "name_duplicate": "A group with this name already exists",
+    "members_label": "Members",
+    "selected_count": "{{count}} selected",
+    "members_required": "Select at least one member",
+    "member_exclusive_hint": "A member can belong to several groups; the hint lists the other groups they are in.",
+    "saved": "Recipient groups saved",
+    "save_failed": "Could not save the recipient groups",
+    "member_also_in": "Also in {{groups}}"
+  },
+  "log": {
+    "kpi": {
+      "sent": "Sent today",
+      "failed": "Failed",
+      "queued": "Queued",
+      "expired": "Expired"
+    },
+    "filters": {
+      "all_events": "All events",
+      "all_groups": "All groups",
+      "all_status": "All statuses",
+      "date": "Date"
+    },
+    "export_csv": "Export CSV",
+    "columns": {
+      "time": "Time",
+      "event": "Event",
+      "groups": "Groups",
+      "content": "Content",
+      "status": "Status"
+    },
+    "status": {
+      "queued": "Queued",
+      "sent": "Sent",
+      "failed": "Failed",
+      "expired": "Expired"
+    },
+    "empty": "No deliveries yet",
+    "empty_filtered": "No deliveries match these filters",
+    "waiting": "Waiting for consumer",
+    "expired_hint": "Retry window exhausted",
+    "attempts": "Attempt {{count}}",
+    "code": "Code {{code}}"
+  },
   "app_access": {
     "title": "WeLink app access",
     "scope": "Instance-wide · shared by all workspaces",
@@ -77,6 +164,10 @@
     "read_only_unconfigured": "The WeLink app is not connected yet. Ask a platform administrator to configure it.",
     "bind_link": "Bind WeLink on the Apps page →"
   },
+  "not_connected_title": "WeLink is not connected yet",
+  "not_connected_description": "Policies can be saved now, but nothing is sent until the WeLink app is connected.",
+  "mock_sender_notice": "Mock upstream: the delivery records below are simulated and are never sent to the real WeLink.",
+  "real_sender_notice": "Real upstream: delivery records come from the WeLink notification center.",
   "bind_card": {
     "title": "WeLink notifications",
     "status_needs_follow": "Delivery failed before",

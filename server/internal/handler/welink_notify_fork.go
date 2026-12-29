@@ -41,7 +41,26 @@ const (
 	// workspace.
 	welinkAccessWrite = "write"
 	welinkAccessRead  = "read"
+
+	// VTX-524: policy frequency. "once" fires once per occurrence (every
+	// event ref); the dedupe_* values suppress a repeat of the same dedupe key
+	// inside the window.
+	welinkFrequencyOnce      = "once"
+	welinkFrequencyDedupe15m = "dedupe_15m"
+	welinkFrequencyDedupe30m = "dedupe_30m"
+	welinkFrequencyDedupe2h  = "dedupe_2h"
+	welinkFrequencyDedupe24h = "dedupe_24h"
+	welinkDefaultFrequency   = welinkFrequencyOnce
+	welinkConditionTypeEnum  = "enum"
 )
+
+var welinkFrequencies = map[string]bool{
+	welinkFrequencyOnce:      true,
+	welinkFrequencyDedupe15m: true,
+	welinkFrequencyDedupe30m: true,
+	welinkFrequencyDedupe2h:  true,
+	welinkFrequencyDedupe24h: true,
+}
 
 // welinkDefaultMinLevel is the alert level a policy filters at when the
 // caller sends none: "warning and above".
@@ -79,11 +98,81 @@ type WelinkNotifyInstallation struct {
 	HasSecret bool   `json:"has_secret"`
 }
 
-// WelinkNotifyPolicy is one event's policy in a workspace.
+// WelinkNotifyCondition is a policy's trigger condition: which condition
+// schema field, operator and value the event must match.
+type WelinkNotifyCondition struct {
+	Field    string `json:"field"`
+	Operator string `json:"operator"`
+	Value    string `json:"value"`
+}
+
+// WelinkNotifyPolicy is one notification policy in a workspace. A workspace
+// may hold several policies for the same event (for example two ops_alert
+// policies at different levels).
 type WelinkNotifyPolicy struct {
-	Event        string   `json:"event"`
-	MinLevel     *string  `json:"min_level"`
-	RecipientIDs []string `json:"recipient_ids"`
+	ID           string                 `json:"id"`
+	Event        string                 `json:"event"`
+	MinLevel     *string                `json:"min_level"`
+	Frequency    string                 `json:"frequency"`
+	Enabled      bool                   `json:"enabled"`
+	Condition    *WelinkNotifyCondition `json:"condition"`
+	RecipientIDs []string               `json:"recipient_ids"`
+	GroupIDs     []string               `json:"group_ids"`
+}
+
+// WelinkRecipientGroup is a named set of workspace members a policy can
+// deliver to.
+type WelinkRecipientGroup struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	MemberIDs []string `json:"member_ids"`
+}
+
+// WelinkEventCondition is one row of an event's condition schema (the
+// read-only part the Events & rules tab edits inline).
+type WelinkEventCondition struct {
+	Field     string   `json:"field"`
+	Label     string   `json:"label"`
+	Type      string   `json:"type"`
+	Values    []string `json:"values"`
+	Operators []string `json:"operators"`
+}
+
+// WelinkEventRule is the per-workspace event-level switch, condition schema
+// and notification template.
+type WelinkEventRule struct {
+	Event         string                 `json:"event"`
+	Enabled       bool                   `json:"enabled"`
+	Conditions    []WelinkEventCondition `json:"conditions"`
+	TitleTemplate string                 `json:"title_template"`
+	BodyTemplate  string                 `json:"body_template"`
+}
+
+func defaultWelinkEventRules() []WelinkEventRule {
+	return []WelinkEventRule{
+		{
+			Event:   welinkEventOpsAlert,
+			Enabled: true,
+			Conditions: []WelinkEventCondition{
+				{
+					Field:     "level",
+					Label:     "级别",
+					Type:      welinkConditionTypeEnum,
+					Values:    []string{"info", "warning", "critical"},
+					Operators: []string{"gte", "eq"},
+				},
+			},
+			TitleTemplate: "【Multica通知】您有一条{事件名}",
+			BodyTemplate:  "{工作区}·{场景}·{对象}{告警项}\n{明细}\n详细请访问：{站点}",
+		},
+		{
+			Event:         welinkEventBlockedTask,
+			Enabled:       true,
+			Conditions:    []WelinkEventCondition{},
+			TitleTemplate: "【Multica通知】您有一条{事件名}",
+			BodyTemplate:  "{工作区}·任务 {任务号}·{标题}\n详细请访问：{站点}",
+		},
+	}
 }
 
 // WelinkNotifyMember is a member of the selected workspace with the WeLink
@@ -126,13 +215,38 @@ type WelinkNotifyConfigResponse struct {
 	Policies              []WelinkNotifyPolicy       `json:"policies"`
 	Members               []WelinkNotifyMember       `json:"members"`
 	Deliveries            []WelinkNotifyDelivery     `json:"deliveries"`
+	Groups                []WelinkRecipientGroup     `json:"groups"`
+	EventRules            []WelinkEventRule          `json:"event_rules"`
 }
 
 // WelinkNotifyPolicyInput is one policy in a save request.
 type WelinkNotifyPolicyInput struct {
-	Event        string   `json:"event"`
-	MinLevel     *string  `json:"min_level"`
-	RecipientIDs []string `json:"recipient_ids"`
+	Event        string                 `json:"event"`
+	MinLevel     *string                `json:"min_level"`
+	Frequency    string                 `json:"frequency"`
+	Enabled      *bool                  `json:"enabled"`
+	Condition    *WelinkNotifyCondition `json:"condition"`
+	RecipientIDs []string               `json:"recipient_ids"`
+	GroupIDs     []string               `json:"group_ids"`
+}
+
+// SaveWelinkNotifyGroupsRequest is PUT /api/welink/notify/groups.
+type SaveWelinkNotifyGroupsRequest struct {
+	WorkspaceID string                      `json:"workspace_id"`
+	Groups      []WelinkRecipientGroupInput `json:"groups"`
+}
+
+// WelinkRecipientGroupInput is one recipient group in a save request.
+type WelinkRecipientGroupInput struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	MemberIDs []string `json:"member_ids"`
+}
+
+// SaveWelinkNotifyEventRulesRequest is PUT /api/welink/notify/event-rules.
+type SaveWelinkNotifyEventRulesRequest struct {
+	WorkspaceID string            `json:"workspace_id"`
+	Rules       []WelinkEventRule `json:"rules"`
 }
 
 // SaveWelinkNotifyPoliciesRequest is PUT /api/welink/notify/policies.
@@ -249,6 +363,8 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 		Policies:              []WelinkNotifyPolicy{},
 		Members:               []WelinkNotifyMember{},
 		Deliveries:            []WelinkNotifyDelivery{},
+		Groups:                []WelinkRecipientGroup{},
+		EventRules:            defaultWelinkEventRules(),
 	}
 	if access.CanWrite {
 		resp.Access = welinkAccessWrite
@@ -313,6 +429,28 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	resp.Deliveries = deliveries
+
+	groups, err := h.welinkRecipientGroups(ctx, workspaceID)
+	if err != nil {
+		if writeQueryCancellation(w, r, err) {
+			return
+		}
+		slog.Warn("welink recipient groups unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load weLink recipient groups")
+		return
+	}
+	resp.Groups = groups
+
+	rules, err := h.welinkEventRules(ctx, workspaceID)
+	if err != nil {
+		if writeQueryCancellation(w, r, err) {
+			return
+		}
+		slog.Warn("welink event rules unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load weLink event rules")
+		return
+	}
+	resp.EventRules = rules
 
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -405,35 +543,120 @@ func (h *Handler) listWelinkNotifyWorkspaces(ctx context.Context) ([]WelinkNotif
 
 func (h *Handler) welinkNotifyPolicies(ctx context.Context, workspaceID string) ([]WelinkNotifyPolicy, error) {
 	rows, err := h.DB.Query(ctx, `
-		SELECT event, min_level, recipient_ids
+		SELECT id::text, event, min_level, frequency, enabled, condition, recipient_ids, group_ids
 		FROM welink_notify_policy
 		WHERE workspace_id = $1
-		ORDER BY event ASC`, workspaceID)
+		ORDER BY created_at ASC, id ASC`, workspaceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	policies := []WelinkNotifyPolicy{}
 	for rows.Next() {
-		var event string
-		var minLevel *string
-		var raw []byte
-		if err := rows.Scan(&event, &minLevel, &raw); err != nil {
+		var policy WelinkNotifyPolicy
+		var rawRecipients, rawGroups, rawCondition []byte
+		if err := rows.Scan(&policy.ID, &policy.Event, &policy.MinLevel, &policy.Frequency, &policy.Enabled,
+			&rawCondition, &rawRecipients, &rawGroups); err != nil {
 			return nil, err
 		}
-		recipients := []string{}
-		if len(raw) > 0 {
-			if err := json.Unmarshal(raw, &recipients); err != nil {
-				recipients = []string{}
+		if policy.Frequency == "" || !welinkFrequencies[policy.Frequency] {
+			policy.Frequency = welinkDefaultFrequency
+		}
+		policy.RecipientIDs = decodeWelinkStringArray(rawRecipients)
+		policy.GroupIDs = decodeWelinkStringArray(rawGroups)
+		if len(rawCondition) > 0 && string(rawCondition) != "null" {
+			var condition WelinkNotifyCondition
+			if err := json.Unmarshal(rawCondition, &condition); err != nil && condition.Field != "" {
+				return nil, err
+			}
+			if condition.Field != "" {
+				policy.Condition = &condition
 			}
 		}
-		policies = append(policies, WelinkNotifyPolicy{
-			Event:        event,
-			MinLevel:     minLevel,
-			RecipientIDs: recipients,
-		})
+		policies = append(policies, policy)
 	}
 	return policies, rows.Err()
+}
+
+func decodeWelinkStringArray(raw []byte) []string {
+	out := []string{}
+	if len(raw) == 0 {
+		return out
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return []string{}
+	}
+	return out
+}
+
+func (h *Handler) welinkRecipientGroups(ctx context.Context, workspaceID string) ([]WelinkRecipientGroup, error) {
+	rows, err := h.DB.Query(ctx, `
+		SELECT id::text, name, member_ids
+		FROM welink_recipient_group
+		WHERE workspace_id = $1
+		ORDER BY created_at ASC, id ASC`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	groups := []WelinkRecipientGroup{}
+	for rows.Next() {
+		var group WelinkRecipientGroup
+		var rawMembers []byte
+		if err := rows.Scan(&group.ID, &group.Name, &rawMembers); err != nil {
+			return nil, err
+		}
+		group.MemberIDs = decodeWelinkStringArray(rawMembers)
+		groups = append(groups, group)
+	}
+	return groups, rows.Err()
+}
+
+// welinkEventRules returns the stored per-workspace event rules, filling any
+// event without a stored row from the code-maintained defaults.
+func (h *Handler) welinkEventRules(ctx context.Context, workspaceID string) ([]WelinkEventRule, error) {
+	rules := defaultWelinkEventRules()
+	byEvent := map[string]*WelinkEventRule{}
+	for i := range rules {
+		byEvent[rules[i].Event] = &rules[i]
+	}
+	rows, err := h.DB.Query(ctx, `
+		SELECT event, enabled, conditions, title_template, body_template
+		FROM welink_event_rule
+		WHERE workspace_id = $1`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var event, title, body string
+		var enabled bool
+		var rawConditions []byte
+		if err := rows.Scan(&event, &enabled, &rawConditions, &title, &body); err != nil {
+			return nil, err
+		}
+		rule, ok := byEvent[event]
+		if !ok {
+			continue
+		}
+		rule.Enabled = enabled
+		if len(rawConditions) > 0 {
+			var conditions []WelinkEventCondition
+			if err := json.Unmarshal(rawConditions, &conditions); err == nil {
+				if conditions == nil {
+					conditions = []WelinkEventCondition{}
+				}
+				rule.Conditions = conditions
+			}
+		}
+		if strings.TrimSpace(title) != "" {
+			rule.TitleTemplate = title
+		}
+		if strings.TrimSpace(body) != "" {
+			rule.BodyTemplate = body
+		}
+	}
+	return rules, rows.Err()
 }
 
 func (h *Handler) welinkNotifyMembers(ctx context.Context, workspaceID string) ([]WelinkNotifyMember, error) {
@@ -471,11 +694,11 @@ func (h *Handler) welinkNotifyMembers(ctx context.Context, workspaceID string) (
 	return members, rows.Err()
 }
 
-// SaveWelinkNotifyPolicies replaces a workspace's policies: every submitted
-// event is upserted, events left out are removed. Only a platform
-// administrator may write. Every recipient must be a member of the workspace;
-// a member without a WeLink binding may still be chosen (the page warns about
-// it).
+// SaveWelinkNotifyPolicies replaces a workspace's policies: the submitted
+// list becomes the complete set for the workspace. Only a platform
+// administrator may write. Every recipient must be a member of the workspace
+// and every group must belong to it; a member without a WeLink binding may
+// still be chosen (the page warns about it).
 func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Request) {
 	var req SaveWelinkNotifyPoliciesRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -507,27 +730,83 @@ func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	rules, err := h.welinkEventRules(ctx, req.WorkspaceID)
+	if err != nil {
+		slog.Warn("welink event rules unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load weLink event rules")
+		return
+	}
+	ruleByEvent := map[string]WelinkEventRule{}
+	for _, rule := range rules {
+		ruleByEvent[rule.Event] = rule
+	}
+	groups, err := h.welinkRecipientGroups(ctx, req.WorkspaceID)
+	if err != nil {
+		slog.Warn("welink recipient groups unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load weLink recipient groups")
+		return
+	}
+	knownGroups := map[string]bool{}
+	for _, group := range groups {
+		knownGroups[group.ID] = true
+	}
+
 	type validatedPolicy struct {
 		event        string
 		minLevel     *string
+		frequency    string
+		enabled      bool
+		condition    *WelinkNotifyCondition
 		recipientIDs []string
+		groupIDs     []string
 	}
 	validated := make([]validatedPolicy, 0, len(req.Policies))
-	seen := map[string]bool{}
 	for _, input := range req.Policies {
 		if !welinkEvents[input.Event] {
 			writeError(w, http.StatusBadRequest, "unknown event: "+input.Event)
 			return
 		}
-		if seen[input.Event] {
-			writeError(w, http.StatusBadRequest, "duplicate event: "+input.Event)
-			return
+		condition := input.Condition
+		if condition != nil && (strings.TrimSpace(condition.Field) == "" || strings.TrimSpace(condition.Value) == "") {
+			condition = nil
 		}
-		seen[input.Event] = true
+		if condition != nil {
+			if condition.Field != "level" || (condition.Operator != "gte" && condition.Operator != "eq") {
+				writeError(w, http.StatusBadRequest, "invalid policy condition")
+				return
+			}
+			if !welinkAlertLevels[strings.TrimSpace(condition.Value)] {
+				writeError(w, http.StatusBadRequest, "condition value must be one of critical, warning, info")
+				return
+			}
+			condition = &WelinkNotifyCondition{
+				Field:    condition.Field,
+				Operator: condition.Operator,
+				Value:    strings.TrimSpace(condition.Value),
+			}
+		}
+		// The push sender still reads min_level: keep it in sync with the
+		// ops_alert condition (defaulting to warning and above).
 		level, err := welinkPolicyDefaults(input.Event, input.MinLevel)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
+		}
+		if input.Event == welinkEventOpsAlert && condition != nil && condition.Field == "level" {
+			value := condition.Value
+			level = &value
+		}
+		frequency := input.Frequency
+		if frequency == "" {
+			frequency = welinkDefaultFrequency
+		}
+		if !welinkFrequencies[frequency] {
+			writeError(w, http.StatusBadRequest, "frequency must be one of once, dedupe_15m, dedupe_30m, dedupe_2h, dedupe_24h")
+			return
+		}
+		enabled := true
+		if input.Enabled != nil {
+			enabled = *input.Enabled
 		}
 		recipients := make([]string, 0, len(input.RecipientIDs))
 		recipientSeen := map[string]bool{}
@@ -569,7 +848,28 @@ func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Reques
 				}
 			}
 		}
-		validated = append(validated, validatedPolicy{event: input.Event, minLevel: level, recipientIDs: recipients})
+		groupIDs := make([]string, 0, len(input.GroupIDs))
+		groupSeen := map[string]bool{}
+		for _, id := range input.GroupIDs {
+			if groupSeen[id] {
+				continue
+			}
+			if !knownGroups[id] {
+				writeError(w, http.StatusBadRequest, "recipient group does not belong to this workspace")
+				return
+			}
+			groupSeen[id] = true
+			groupIDs = append(groupIDs, id)
+		}
+		validated = append(validated, validatedPolicy{
+			event:        input.Event,
+			minLevel:     level,
+			frequency:    frequency,
+			enabled:      enabled,
+			condition:    condition,
+			recipientIDs: recipients,
+			groupIDs:     groupIDs,
+		})
 	}
 
 	tx, err := h.TxStarter.Begin(ctx)
@@ -579,37 +879,41 @@ func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Reques
 	}
 	defer tx.Rollback(ctx)
 
+	if _, err := tx.Exec(ctx, `DELETE FROM welink_notify_policy WHERE workspace_id = $1`, req.WorkspaceID); err != nil {
+		slog.Warn("welink notify policy cleanup failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
+		return
+	}
 	for _, policy := range validated {
-		encoded, err := json.Marshal(policy.recipientIDs)
+		encodedRecipients, err := json.Marshal(policy.recipientIDs)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
 			return
 		}
+		encodedGroups, err := json.Marshal(policy.groupIDs)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
+			return
+		}
+		var encodedCondition any
+		if policy.condition != nil {
+			raw, err := json.Marshal(policy.condition)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
+				return
+			}
+			encodedCondition = string(raw)
+		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO welink_notify_policy (workspace_id, event, min_level, recipient_ids, channel, updated_by, updated_at)
-			VALUES ($1, $2, $3, $4::jsonb, $5, $6, now())
-			ON CONFLICT (workspace_id, event) DO UPDATE SET
-				min_level = EXCLUDED.min_level,
-				recipient_ids = EXCLUDED.recipient_ids,
-				channel = EXCLUDED.channel,
-				updated_by = EXCLUDED.updated_by,
-				updated_at = now()`,
-			req.WorkspaceID, policy.event, policy.minLevel, string(encoded), welinkChannelNotificationCenter, requestUserID(r)); err != nil {
+			INSERT INTO welink_notify_policy (workspace_id, event, min_level, frequency, enabled, condition, recipient_ids, group_ids, channel, updated_by, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10, now())`,
+			req.WorkspaceID, policy.event, policy.minLevel, policy.frequency, policy.enabled,
+			encodedCondition, string(encodedRecipients), string(encodedGroups),
+			welinkChannelNotificationCenter, requestUserID(r)); err != nil {
 			slog.Warn("welink notify policy save failed", append(logger.RequestAttrs(r), "error", err)...)
 			writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
 			return
 		}
-	}
-	events := make([]string, 0, len(validated))
-	for _, policy := range validated {
-		events = append(events, policy.event)
-	}
-	if _, err := tx.Exec(ctx, `
-		DELETE FROM welink_notify_policy
-		WHERE workspace_id = $1 AND NOT (event = ANY($2::text[]))`, req.WorkspaceID, events); err != nil {
-		slog.Warn("welink notify policy cleanup failed", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
-		return
 	}
 	if err := tx.Commit(ctx); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
@@ -625,6 +929,231 @@ func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"policies": policies})
 }
 
+// SaveWelinkNotifyGroups replaces a workspace's recipient groups. Group ids
+// supplied by the caller are kept so policies that reference them stay valid.
+func (h *Handler) SaveWelinkNotifyGroups(w http.ResponseWriter, r *http.Request) {
+	var req SaveWelinkNotifyGroupsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if _, ok := parseUUIDOrBadRequest(w, req.WorkspaceID, "workspace_id"); !ok {
+		return
+	}
+	ctx := r.Context()
+	access, err := h.welinkNotifyAccess(r, req.WorkspaceID)
+	if err != nil {
+		slog.Warn("welink notify access unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to check weLink notification access")
+		return
+	}
+	if !access.CanWrite {
+		writeError(w, http.StatusForbidden, "only a platform administrator may change weLink recipient groups")
+		return
+	}
+	if _, err := h.Queries.GetWorkspace(ctx, parseUUID(req.WorkspaceID)); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "workspace not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load workspace")
+		return
+	}
+
+	type validatedGroup struct {
+		id        string
+		name      string
+		memberIDs []string
+	}
+	validated := make([]validatedGroup, 0, len(req.Groups))
+	seenIDs := map[string]bool{}
+	seenNames := map[string]bool{}
+	for _, input := range req.Groups {
+		name := strings.TrimSpace(input.Name)
+		if name == "" {
+			writeError(w, http.StatusBadRequest, "group name is required")
+			return
+		}
+		if seenNames[name] {
+			writeError(w, http.StatusBadRequest, "duplicate group name: "+name)
+			return
+		}
+		seenNames[name] = true
+		id := strings.TrimSpace(input.ID)
+		if id != "" {
+			if _, err := util.ParseUUID(id); err != nil {
+				writeError(w, http.StatusBadRequest, "group id is not valid")
+				return
+			}
+			if seenIDs[id] {
+				writeError(w, http.StatusBadRequest, "duplicate group id")
+				return
+			}
+			seenIDs[id] = true
+		}
+		members := make([]string, 0, len(input.MemberIDs))
+		memberSeen := map[string]bool{}
+		for _, memberID := range input.MemberIDs {
+			if _, err := util.ParseUUID(memberID); err != nil {
+				writeError(w, http.StatusBadRequest, "group member is not a valid user id")
+				return
+			}
+			if memberSeen[memberID] {
+				continue
+			}
+			memberSeen[memberID] = true
+			members = append(members, memberID)
+		}
+		if len(members) > 0 {
+			rows, err := h.DB.Query(ctx, `
+				SELECT user_id FROM member
+				WHERE workspace_id = $1 AND user_id = ANY($2::uuid[])`, req.WorkspaceID, members)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to validate group members")
+				return
+			}
+			found := map[string]bool{}
+			for rows.Next() {
+				var id pgtype.UUID
+				if err := rows.Scan(&id); err != nil {
+					rows.Close()
+					writeError(w, http.StatusInternalServerError, "failed to validate group members")
+					return
+				}
+				found[uuidToString(id)] = true
+			}
+			rows.Close()
+			for _, memberID := range members {
+				if !found[memberID] {
+					writeError(w, http.StatusBadRequest, "group member is not a member of this workspace")
+					return
+				}
+			}
+		}
+		validated = append(validated, validatedGroup{id: id, name: name, memberIDs: members})
+	}
+
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save weLink recipient groups")
+		return
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM welink_recipient_group WHERE workspace_id = $1`, req.WorkspaceID); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save weLink recipient groups")
+		return
+	}
+	for _, group := range validated {
+		encoded, err := json.Marshal(group.memberIDs)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save weLink recipient groups")
+			return
+		}
+		if group.id != "" {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO welink_recipient_group (id, workspace_id, name, member_ids)
+				VALUES ($1, $2, $3, $4::jsonb)`, group.id, req.WorkspaceID, group.name, string(encoded)); err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to save weLink recipient groups")
+				return
+			}
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO welink_recipient_group (workspace_id, name, member_ids)
+			VALUES ($1, $2, $3::jsonb)`, req.WorkspaceID, group.name, string(encoded)); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save weLink recipient groups")
+			return
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save weLink recipient groups")
+		return
+	}
+	groups, err := h.welinkRecipientGroups(ctx, req.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load weLink recipient groups")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"groups": groups})
+}
+
+// SaveWelinkNotifyEventRules updates a workspace's event-level switch,
+// condition schema and notification template. Events are maintained in code,
+// so an unknown event is refused and only existing events may be updated.
+func (h *Handler) SaveWelinkNotifyEventRules(w http.ResponseWriter, r *http.Request) {
+	var req SaveWelinkNotifyEventRulesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if _, ok := parseUUIDOrBadRequest(w, req.WorkspaceID, "workspace_id"); !ok {
+		return
+	}
+	ctx := r.Context()
+	access, err := h.welinkNotifyAccess(r, req.WorkspaceID)
+	if err != nil {
+		slog.Warn("welink notify access unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to check weLink notification access")
+		return
+	}
+	if !access.CanWrite {
+		writeError(w, http.StatusForbidden, "only a platform administrator may change weLink event rules")
+		return
+	}
+	if _, err := h.Queries.GetWorkspace(ctx, parseUUID(req.WorkspaceID)); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "workspace not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load workspace")
+		return
+	}
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save weLink event rules")
+		return
+	}
+	defer tx.Rollback(ctx)
+	for _, rule := range req.Rules {
+		if !welinkEvents[rule.Event] {
+			writeError(w, http.StatusBadRequest, "unknown event: "+rule.Event)
+			return
+		}
+		conditions := rule.Conditions
+		if conditions == nil {
+			conditions = []WelinkEventCondition{}
+		}
+		encoded, err := json.Marshal(conditions)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save weLink event rules")
+			return
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO welink_event_rule (workspace_id, event, enabled, conditions, title_template, body_template, updated_at)
+			VALUES ($1, $2, $3, $4::jsonb, $5, $6, now())
+			ON CONFLICT (workspace_id, event) DO UPDATE SET
+				enabled = EXCLUDED.enabled,
+				conditions = EXCLUDED.conditions,
+				title_template = EXCLUDED.title_template,
+				body_template = EXCLUDED.body_template,
+				updated_at = now()`,
+			req.WorkspaceID, rule.Event, rule.Enabled, string(encoded), rule.TitleTemplate, rule.BodyTemplate); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save weLink event rules")
+			return
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save weLink event rules")
+		return
+	}
+	rules, err := h.welinkEventRules(ctx, req.WorkspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load weLink event rules")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"event_rules": rules})
+}
+
 // deleteWelinkNotifyWorkspaceData removes the workspace-owned WeLink rows
 // during workspace teardown: the policies and, from A-2, the push queue and
 // delivery log (workspaceDeletionManifest). global_admin, welink_installation
@@ -634,6 +1163,12 @@ func deleteWelinkNotifyWorkspaceData(ctx context.Context, tx pgx.Tx, workspaceID
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM welink_push_queue WHERE workspace_id = $1`, workspaceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM welink_event_rule WHERE workspace_id = $1`, workspaceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM welink_recipient_group WHERE workspace_id = $1`, workspaceID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM welink_notify_policy WHERE workspace_id = $1`, workspaceID)

@@ -57,40 +57,150 @@ func Enqueue(ctx context.Context, db DBTX, in EnqueueInput) (int, error) {
 	if !validEvent(in.Event) {
 		return 0, fmt.Errorf("weLink queue: unknown event %q", in.Event)
 	}
-	var policyID string
-	var minLevel *string
-	var rawRecipients []byte
-	err := db.QueryRow(ctx, `
-		SELECT id::text, min_level, recipient_ids
-		FROM welink_notify_policy
-		WHERE workspace_id = $1 AND event = $2`, in.WorkspaceID, in.Event).Scan(&policyID, &minLevel, &rawRecipients)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
+	type policyRow struct {
+		id         string
+		minLevel   *string
+		frequency  string
+		recipients []string
+		groupIDs   []string
+		condition  *struct {
+			Field    string `json:"field"`
+			Operator string `json:"operator"`
+			Value    string `json:"value"`
+		}
 	}
+	rows, err := db.Query(ctx, `
+		SELECT id::text, min_level, COALESCE(frequency, 'once'), recipient_ids, COALESCE(group_ids, '[]'::jsonb), condition
+		FROM welink_notify_policy
+		WHERE workspace_id = $1 AND event = $2 AND enabled
+		ORDER BY created_at ASC, id ASC`, in.WorkspaceID, in.Event)
 	if err != nil {
 		return 0, err
 	}
-	if in.Event == EventOpsAlert {
-		level := in.Level
-		if level == "" {
-			level = LevelInfo
+	policies := []policyRow{}
+	for rows.Next() {
+		var row policyRow
+		var rawRecipients, rawGroups []byte
+		var rawCondition []byte
+		if err := rows.Scan(&row.id, &row.minLevel, &row.frequency, &rawRecipients, &rawGroups, &rawCondition); err != nil {
+			rows.Close()
+			return 0, err
 		}
-		threshold := ""
-		if minLevel != nil {
-			threshold = *minLevel
+		if err := json.Unmarshal(rawRecipients, &row.recipients); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("weLink queue: decode recipients: %w", err)
 		}
-		if !LevelAtLeast(level, threshold) {
-			return 0, nil
+		if len(rawGroups) > 0 && json.Unmarshal(rawGroups, &row.groupIDs) != nil {
+			row.groupIDs = nil
 		}
-		in.Level = level
+		if len(rawCondition) > 0 && string(rawCondition) != "null" {
+			_ = json.Unmarshal(rawCondition, &row.condition)
+		}
+		policies = append(policies, row)
 	}
-	var recipients []string
-	if err := json.Unmarshal(rawRecipients, &recipients); err != nil {
-		return 0, fmt.Errorf("weLink queue: decode recipients: %w", err)
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
 	}
-	if len(recipients) == 0 {
+	rows.Close()
+	if len(policies) == 0 {
 		return 0, nil
 	}
+
+	// Resolve recipient groups once for every matching policy.
+	groupMembers := map[string][]string{}
+	allGroupIDs := []string{}
+	seenGroup := map[string]bool{}
+	for _, policy := range policies {
+		for _, id := range policy.groupIDs {
+			if !seenGroup[id] {
+				seenGroup[id] = true
+				allGroupIDs = append(allGroupIDs, id)
+			}
+		}
+	}
+	if len(allGroupIDs) > 0 {
+		groupRows, err := db.Query(ctx, `
+			SELECT id::text, member_ids FROM welink_recipient_group
+			WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, in.WorkspaceID, allGroupIDs)
+		if err != nil {
+			return 0, err
+		}
+		for groupRows.Next() {
+			var id string
+			var rawMembers []byte
+			if err := groupRows.Scan(&id, &rawMembers); err != nil {
+				groupRows.Close()
+				return 0, err
+			}
+			var members []string
+			if json.Unmarshal(rawMembers, &members) == nil {
+				groupMembers[id] = members
+			}
+		}
+		if err := groupRows.Err(); err != nil {
+			groupRows.Close()
+			return 0, err
+		}
+		groupRows.Close()
+	}
+
+	// Evaluate every enabled policy for this event; the union of matching
+	// recipients gets one queue row each.
+	policyID := policies[0].id
+	type target struct {
+		window time.Duration
+	}
+	targets := map[string]target{}
+	for _, policy := range policies {
+		if in.Event == EventOpsAlert {
+			level := in.Level
+			if level == "" {
+				level = LevelInfo
+			}
+			threshold := ""
+			if policy.minLevel != nil {
+				threshold = *policy.minLevel
+			}
+			if policy.condition != nil && policy.condition.Field == "level" && policy.condition.Value != "" {
+				threshold = policy.condition.Value
+			}
+			if policy.condition != nil && policy.condition.Operator == "eq" {
+				if threshold != "" && level != threshold {
+					continue
+				}
+			} else if !LevelAtLeast(level, threshold) {
+				continue
+			}
+			in.Level = level
+		}
+		window := in.DedupeWindow
+		if freqWindow := frequencyWindow(policy.frequency); freqWindow > window {
+			window = freqWindow
+		}
+		recipients := append([]string{}, policy.recipients...)
+		for _, id := range policy.groupIDs {
+			recipients = append(recipients, groupMembers[id]...)
+		}
+		for _, recipientID := range recipients {
+			recipientID = strings.TrimSpace(recipientID)
+			if recipientID == "" {
+				continue
+			}
+			if existing, ok := targets[recipientID]; ok {
+				if window > existing.window {
+					existing.window = window
+					targets[recipientID] = existing
+				}
+				continue
+			}
+			targets[recipientID] = target{window: window}
+		}
+	}
+	if len(targets) == 0 {
+		return 0, nil
+	}
+
 	payload, err := json.Marshal(in.Message.Payload(in.Level))
 	if err != nil {
 		return 0, err
@@ -100,16 +210,8 @@ func Enqueue(ctx context.Context, db DBTX, in EnqueueInput) (int, error) {
 		ttl = DefaultConfig().TTLFor(in.Event)
 	}
 	expiresAt := in.Now.Add(ttl)
-	cutoff := time.Time{}
-	if in.DedupeWindow > 0 {
-		cutoff = in.Now.Add(-in.DedupeWindow)
-	}
 	created := 0
-	for _, recipientID := range recipients {
-		recipientID = strings.TrimSpace(recipientID)
-		if recipientID == "" {
-			continue
-		}
+	for recipientID, target := range targets {
 		if in.AllowRecipient != nil {
 			allowed, err := in.AllowRecipient(ctx, recipientID)
 			if err != nil {
@@ -118,6 +220,10 @@ func Enqueue(ctx context.Context, db DBTX, in EnqueueInput) (int, error) {
 			if !allowed {
 				continue
 			}
+		}
+		cutoff := time.Time{}
+		if target.window > 0 {
+			cutoff = in.Now.Add(-target.window)
 		}
 		tag, err := db.Exec(ctx, `
 			INSERT INTO welink_push_queue (
@@ -138,6 +244,21 @@ func Enqueue(ctx context.Context, db DBTX, in EnqueueInput) (int, error) {
 		created += int(tag.RowsAffected())
 	}
 	return created, nil
+}
+
+func frequencyWindow(frequency string) time.Duration {
+	switch frequency {
+	case "dedupe_15m":
+		return 15 * time.Minute
+	case "dedupe_30m":
+		return 30 * time.Minute
+	case "dedupe_2h":
+		return 2 * time.Hour
+	case "dedupe_24h":
+		return 24 * time.Hour
+	default:
+		return 0
+	}
 }
 
 func validEvent(event string) bool {

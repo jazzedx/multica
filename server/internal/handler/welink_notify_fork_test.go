@@ -325,3 +325,141 @@ VALUES ($1, 'ops_alert', 'warning', '[]'::jsonb), ($1, 'blocked_task', NULL, '[]
 		t.Fatalf("welink_notify_policy rows left after workspace delete: %d", left)
 	}
 }
+
+func (f welinkNotifyFixture) saveGroups(t *testing.T, userID string, groups []WelinkRecipientGroupInput) *httptest.ResponseRecorder {
+	t.Helper()
+	req := newRequestAs(userID, http.MethodPut, "/api/welink/notify/groups", SaveWelinkNotifyGroupsRequest{
+		WorkspaceID: f.otherID,
+		Groups:      groups,
+	})
+	req.Header.Set("X-Workspace-ID", f.otherID)
+	w := httptest.NewRecorder()
+	testHandler.SaveWelinkNotifyGroups(w, req)
+	return w
+}
+
+func (f welinkNotifyFixture) saveRules(t *testing.T, userID string, rules []WelinkEventRule) *httptest.ResponseRecorder {
+	t.Helper()
+	req := newRequestAs(userID, http.MethodPut, "/api/welink/notify/event-rules", SaveWelinkNotifyEventRulesRequest{
+		WorkspaceID: f.otherID,
+		Rules:       rules,
+	})
+	req.Header.Set("X-Workspace-ID", f.otherID)
+	w := httptest.NewRecorder()
+	testHandler.SaveWelinkNotifyEventRules(w, req)
+	return w
+}
+
+// VTX-524: a workspace may hold several policies for one event, each with its
+// own frequency, enabled state, condition and recipient groups.
+func TestWelinkNotifyPolicies_MultipleGroupsAndFrequency(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "studio")
+	g := f.saveGroups(t, f.root, []WelinkRecipientGroupInput{
+		{Name: "On-call", MemberIDs: []string{f.otherMember}},
+		{Name: "Core", MemberIDs: []string{f.otherAdmin, f.otherMember}},
+	})
+	if g.Code != http.StatusOK {
+		t.Fatalf("save groups status = %d: %s", g.Code, g.Body.String())
+	}
+	var savedGroups struct {
+		Groups []WelinkRecipientGroup `json:"groups"`
+	}
+	if err := json.Unmarshal(g.Body.Bytes(), &savedGroups); err != nil {
+		t.Fatal(err)
+	}
+	if len(savedGroups.Groups) != 2 {
+		t.Fatalf("saved groups = %+v", savedGroups.Groups)
+	}
+	groupID := savedGroups.Groups[0].ID
+	disabled := false
+	w := f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{
+		{
+			Event:     welinkEventOpsAlert,
+			Frequency: "dedupe_2h",
+			Condition: &WelinkNotifyCondition{Field: "level", Operator: "gte", Value: "warning"},
+			GroupIDs:  []string{groupID},
+		},
+		{
+			Event:     welinkEventOpsAlert,
+			Frequency: "dedupe_15m",
+			Enabled:   &disabled,
+			Condition: &WelinkNotifyCondition{Field: "level", Operator: "eq", Value: "critical"},
+			GroupIDs:  []string{groupID},
+		},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("save policies status = %d: %s", w.Code, w.Body.String())
+	}
+	cfg := f.config(t, f.root, f.otherID)
+	var resp WelinkNotifyConfigResponse
+	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Policies) != 2 {
+		t.Fatalf("policies = %d, want 2 ops_alert policies", len(resp.Policies))
+	}
+	if resp.Policies[0].Frequency != "dedupe_2h" || !resp.Policies[0].Enabled {
+		t.Errorf("first policy = %+v, want enabled dedupe_2h", resp.Policies[0])
+	}
+	if resp.Policies[1].Frequency != "dedupe_15m" || resp.Policies[1].Enabled {
+		t.Errorf("second policy = %+v, want disabled dedupe_15m", resp.Policies[1])
+	}
+	if resp.Policies[0].Condition == nil || resp.Policies[0].Condition.Operator != "gte" {
+		t.Errorf("condition = %+v, want level gte", resp.Policies[0].Condition)
+	}
+	if len(resp.Groups) != 2 {
+		t.Errorf("config groups = %+v, want 2", resp.Groups)
+	}
+	// An unknown frequency is refused.
+	bad := f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{{Event: welinkEventOpsAlert, Frequency: "hourly"}})
+	if bad.Code != http.StatusBadRequest {
+		t.Errorf("unknown frequency status = %d, want 400", bad.Code)
+	}
+	// A group from another workspace is refused.
+	bad = f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{{Event: welinkEventOpsAlert, GroupIDs: []string{"00000000-0000-0000-0000-000000000000"}}})
+	if bad.Code != http.StatusBadRequest {
+		t.Errorf("unknown group status = %d, want 400", bad.Code)
+	}
+}
+
+// VTX-524: event rules default from code and save the switch, condition schema
+// and template.
+func TestWelinkNotifyEventRules_DefaultsAndSave(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "rules")
+	cfg := f.config(t, f.root, f.otherID)
+	var resp WelinkNotifyConfigResponse
+	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.EventRules) != 2 {
+		t.Fatalf("event rules = %d, want 2 defaults", len(resp.EventRules))
+	}
+	if len(resp.EventRules[0].Conditions) == 0 {
+		t.Errorf("ops_alert default condition schema is empty")
+	}
+	w := f.saveRules(t, f.root, []WelinkEventRule{
+		{
+			Event:         welinkEventOpsAlert,
+			Enabled:       false,
+			Conditions:    []WelinkEventCondition{{Field: "level", Label: "级别", Type: "enum", Values: []string{"warning"}, Operators: []string{"gte"}}},
+			TitleTemplate: "自定义标题",
+			BodyTemplate:  "{工作区}",
+		},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("save rules status = %d: %s", w.Code, w.Body.String())
+	}
+	cfg = f.config(t, f.root, f.otherID)
+	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	ops := resp.EventRules[0]
+	if ops.Enabled || ops.TitleTemplate != "自定义标题" || len(ops.Conditions) != 1 || ops.Conditions[0].Values[0] != "warning" {
+		t.Errorf("saved ops_alert rule = %+v", ops)
+	}
+	// Unknown events are refused.
+	bad := f.saveRules(t, f.root, []WelinkEventRule{{Event: "unknown"}})
+	if bad.Code != http.StatusBadRequest {
+		t.Errorf("unknown event status = %d, want 400", bad.Code)
+	}
+}

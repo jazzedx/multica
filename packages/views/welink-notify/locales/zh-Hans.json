@@ -1,59 +1,146 @@
 {
-  "title": "WeLink 通知配置",
-  "description": "为每个事件选择当前工作区里通过 WeLink 接收通知的成员。",
-  "not_connected_title": "尚未接入 WeLink",
-  "not_connected_description": "现在可以保存通知策略，但在接入 WeLink 应用之前不会发送任何通知。",
-  "no_access_title": "无权访问 WeLink 通知配置",
+  "title": "WeLink 通知",
+  "no_access_title": "无权访问 WeLink 通知设置",
   "no_access_description": "只有平台管理员和本工作区管理员可以查看这些设置。",
   "read_only_notice": "只读：只有平台管理员可以修改这些设置。",
-  "load_failed": "WeLink 通知配置加载失败",
   "workspace_label": "工作区",
+  "connected_badge": "已接入",
+  "not_connected_badge": "未接入",
+  "saved": "已保存",
+  "saving": "保存中…",
+  "save_failed": "保存失败",
+  "tabs": {
+    "connect": "WeLink 连通",
+    "connect_hint": "仅平台管理员",
+    "policies": "通知策略",
+    "events": "事件与规则",
+    "groups": "接收组",
+    "log": "投递日志"
+  },
   "events": {
     "ops_alert": {
-      "label": "运维告警",
-      "level_label": "级别"
+      "label": "运维告警"
     },
     "blocked_task": {
       "label": "阻塞任务"
     }
   },
   "levels": {
-    "critical": "严重及以上",
-    "warning": "警告及以上",
-    "info": "全部告警"
+    "critical": "严重",
+    "warning": "警告",
+    "info": "信息"
   },
-  "recipients_label": "接收人",
-  "recipients_empty": "未选择接收人",
-  "add_recipient": "添加接收人",
-  "remove_recipient": "移除 {{name}}",
-  "channel_label": "通道",
-  "channel_notification_center": "通知中心",
-  "binding": {
-    "bound": "已绑定",
-    "unbound": "未绑定",
-    "needs_follow": "未关注 / 曾投递失败"
+  "frequencies": {
+    "once": "每单一次",
+    "dedupe_15m": "同键 15m 去重",
+    "dedupe_30m": "同键 30m 去重",
+    "dedupe_2h": "同键 2h 去重",
+    "dedupe_24h": "同键 24h 去重"
   },
-  "unbound_warning": "以下接收人尚未绑定 WeLink：{{names}}",
-  "save": "保存",
-  "saving": "保存中…",
-  "saved": "已保存",
-  "save_failed": "通知策略保存失败",
-  "deliveries_title": "投递日志",
-  "deliveries_empty": "暂无投递记录",
-  "connected_badge": "已接入",
-  "mock_sender_notice": "模拟上游（mock）：以下投递记录为模拟结果，不会发送到真实 WeLink。",
-  "real_sender_notice": "真实上游：投递记录来自 WeLink 通知中心。",
-  "delivery_status": {
-    "sent": "已投递",
-    "retrying": "退避重试中",
-    "failed": "失败",
-    "expired": "已过期"
+  "policies": {
+    "new": "新建策略",
+    "search_placeholder": "搜索策略 / 接收组…",
+    "search_empty": "没有匹配的策略",
+    "empty": "还没有通知策略，点击「新建策略」添加一条。",
+    "columns": {
+      "event": "事件",
+      "condition": "触发条件",
+      "frequency": "频率",
+      "groups": "接收组",
+      "status": "状态",
+      "last_delivery": "最近投递",
+      "actions": "操作"
+    },
+    "edit": "编辑",
+    "save": "保存",
+    "cancel": "取消",
+    "enabled": "启用",
+    "disabled": "停用",
+    "enter_blocked": "进入阻塞时",
+    "no_groups": "未选择接收组",
+    "select_groups": "选择接收组",
+    "no_groups_available": "还没有接收组，请先到「接收组」新建。"
   },
-  "delivery_attempts": "第 {{count}} 次尝试",
-  "delivery_next_attempt": "下次重试：{{time}}",
-  "delivery_code": "错误码 {{code}}",
-  "delivery_expired_hint": "已超过 TTL，不再补发",
-  "needs_follow_warning": "以下接收人尚未关注 WeLink 应用（上次投递失败）：{{names}}",
+  "events_tab": {
+    "enabled": "启用",
+    "enabled_hint": "事件级开关；事件与关联在代码层维护",
+    "conditions_title": "触发条件（condition schema · 行内增删改）",
+    "conditions_empty": "触发条件：无（进入阻塞即通知）。schema 为空，不展示条件行。",
+    "columns": {
+      "field": "字段",
+      "type": "类型",
+      "values_operators": "取值",
+      "operators": "运算符",
+      "actions": "操作"
+    },
+    "type_enum": "枚举",
+    "level_field": "级别",
+    "delete": "删除",
+    "add_condition": "添加条件",
+    "template_title": "通知模板 · 通知中心卡片",
+    "title_label": "标题",
+    "body_label": "正文（每行一段）",
+    "variables_label": "变量：",
+    "variables_hint": "结构化变量，不开放脚本",
+    "saved": "事件规则已保存",
+    "save_failed": "事件规则保存失败"
+  },
+  "groups": {
+    "description": "接收组是一组成员集合，可在通知策略中整组选择。",
+    "new": "新建接收组",
+    "empty_title": "还没有接收组",
+    "empty_description": "新建一个接收组，把需要一起接收通知的成员放在一起。",
+    "member_count": "{{count}} 名成员",
+    "delete": "删除接收组 {{name}}",
+    "dialog_new_title": "新建接收组",
+    "dialog_edit_title": "编辑接收组",
+    "dialog_description": "填写组名并选择成员。",
+    "name_label": "组名",
+    "name_placeholder": "例如：告警值班",
+    "name_required": "请填写组名",
+    "name_duplicate": "已存在同名接收组",
+    "members_label": "成员",
+    "selected_count": "已选 {{count}} 人",
+    "members_required": "请至少选择一名成员",
+    "member_exclusive_hint": "一名成员可以同时加入多个接收组；提示显示其已在的其他组。",
+    "saved": "接收组已保存",
+    "save_failed": "接收组保存失败",
+    "member_also_in": "已在 {{groups}}"
+  },
+  "log": {
+    "kpi": {
+      "sent": "今日已发送",
+      "failed": "失败",
+      "queued": "排队中",
+      "expired": "已过期"
+    },
+    "filters": {
+      "all_events": "全部事件",
+      "all_groups": "全部接收组",
+      "all_status": "全部状态",
+      "date": "日期"
+    },
+    "export_csv": "导出 CSV",
+    "columns": {
+      "time": "时间",
+      "event": "事件",
+      "groups": "接收组",
+      "content": "内容",
+      "status": "状态"
+    },
+    "status": {
+      "queued": "排队中",
+      "sent": "已发送",
+      "failed": "失败",
+      "expired": "已过期"
+    },
+    "empty": "暂无投递记录",
+    "empty_filtered": "当前筛选条件下没有投递记录",
+    "waiting": "等待 consumer 领取",
+    "expired_hint": "重试窗口耗尽",
+    "attempts": "第 {{count}} 次尝试",
+    "code": "错误码 {{code}}"
+  },
   "app_access": {
     "title": "WeLink 应用接入",
     "scope": "实例级 · 全工作区共用",
@@ -77,6 +164,10 @@
     "read_only_unconfigured": "尚未接入 WeLink 应用，请联系平台管理员配置。",
     "bind_link": "前往应用页绑定 WeLink →"
   },
+  "not_connected_title": "尚未接入 WeLink",
+  "not_connected_description": "现在可以保存通知策略，但在接入 WeLink 应用之前不会发送任何通知。",
+  "mock_sender_notice": "模拟上游（mock）：以下投递记录为模拟结果，不会发送到真实 WeLink。",
+  "real_sender_notice": "真实上游：投递记录来自 WeLink 通知中心。",
   "bind_card": {
     "title": "WeLink 通知",
     "status_needs_follow": "投递失败过",

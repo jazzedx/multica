@@ -15,6 +15,12 @@ export type WelinkNotifyEvent = (typeof WELINK_NOTIFY_EVENTS)[number];
 export const WELINK_ALERT_LEVELS = ["critical", "warning", "info"] as const;
 export type WelinkAlertLevel = (typeof WELINK_ALERT_LEVELS)[number];
 
+export const WELINK_FREQUENCIES = ["once", "dedupe_15m", "dedupe_30m", "dedupe_2h", "dedupe_24h"] as const;
+export type WelinkFrequency = (typeof WELINK_FREQUENCIES)[number];
+
+export const WELINK_CONDITION_OPERATORS = ["gte", "eq"] as const;
+export type WelinkConditionOperator = (typeof WELINK_CONDITION_OPERATORS)[number];
+
 export const WELINK_BINDING_STATUSES = ["bound", "unbound", "needs_follow"] as const;
 export type WelinkBindingStatus = (typeof WELINK_BINDING_STATUSES)[number];
 
@@ -28,11 +34,52 @@ const WorkspaceRefSchema = z
   })
   .loose();
 
+const PolicyConditionSchema = z
+  .object({
+    field: z.string().catch(""),
+    operator: z.enum(WELINK_CONDITION_OPERATORS).catch("gte"),
+    value: z.string().catch(""),
+  })
+  .loose();
+
 const PolicySchema = z
   .object({
+    id: z.string().catch(""),
     event: z.enum(WELINK_NOTIFY_EVENTS),
     min_level: z.enum(WELINK_ALERT_LEVELS).nullable().catch(null),
+    frequency: z.enum(WELINK_FREQUENCIES).catch("once"),
+    enabled: z.boolean().catch(true),
+    condition: PolicyConditionSchema.nullable().catch(null),
     recipient_ids: z.array(z.string()).catch([]),
+    group_ids: z.array(z.string()).catch([]),
+  })
+  .loose();
+
+const RecipientGroupSchema = z
+  .object({
+    id: z.string().catch(""),
+    name: z.string().catch(""),
+    member_ids: z.array(z.string()).catch([]),
+  })
+  .loose();
+
+const EventConditionSchema = z
+  .object({
+    field: z.string().catch(""),
+    label: z.string().catch(""),
+    type: z.string().catch("enum"),
+    values: z.array(z.string()).catch([]),
+    operators: z.array(z.string()).catch([]),
+  })
+  .loose();
+
+const EventRuleSchema = z
+  .object({
+    event: z.enum(WELINK_NOTIFY_EVENTS),
+    enabled: z.boolean().catch(true),
+    conditions: z.array(EventConditionSchema).catch([]),
+    title_template: z.string().catch(""),
+    body_template: z.string().catch(""),
   })
   .loose();
 
@@ -84,11 +131,17 @@ const WelinkNotifyConfigSchema = z
     policies: z.array(PolicySchema).catch([]),
     members: z.array(MemberSchema).catch([]),
     deliveries: z.array(DeliverySchema).catch([]),
+    groups: z.array(RecipientGroupSchema).catch([]),
+    event_rules: z.array(EventRuleSchema).catch([]),
   })
   .loose();
 
 export type WelinkNotifyConfig = z.infer<typeof WelinkNotifyConfigSchema>;
 export type WelinkNotifyPolicy = z.infer<typeof PolicySchema>;
+export type WelinkPolicyCondition = z.infer<typeof PolicyConditionSchema>;
+export type WelinkRecipientGroup = z.infer<typeof RecipientGroupSchema>;
+export type WelinkEventCondition = z.infer<typeof EventConditionSchema>;
+export type WelinkEventRule = z.infer<typeof EventRuleSchema>;
 export type WelinkNotifyMember = z.infer<typeof MemberSchema>;
 export type WelinkNotifyDelivery = z.infer<typeof DeliverySchema>;
 export type WelinkNotifyWorkspaceRef = z.infer<typeof WorkspaceRefSchema>;
@@ -96,7 +149,25 @@ export type WelinkNotifyWorkspaceRef = z.infer<typeof WorkspaceRefSchema>;
 export interface WelinkNotifyPolicyInput {
   event: WelinkNotifyEvent;
   min_level: WelinkAlertLevel | null;
+  frequency?: WelinkFrequency;
+  enabled?: boolean;
+  condition?: WelinkPolicyCondition | null;
   recipient_ids: string[];
+  group_ids?: string[];
+}
+
+export interface WelinkRecipientGroupInput {
+  id?: string;
+  name: string;
+  member_ids: string[];
+}
+
+export interface WelinkEventRuleInput {
+  event: WelinkNotifyEvent;
+  enabled: boolean;
+  conditions: WelinkEventCondition[];
+  title_template: string;
+  body_template: string;
 }
 
 const GlobalAdminsSchema = z
@@ -144,6 +215,38 @@ export async function saveWelinkNotifyPolicies(input: {
     { endpoint: "PUT /api/welink/notify/policies" },
   );
   return parsed.policies;
+}
+
+export async function saveWelinkNotifyGroups(input: {
+  workspaceId: string;
+  groups: WelinkRecipientGroupInput[];
+}): Promise<WelinkRecipientGroup[]> {
+  const data = await api.request("/api/welink/notify/groups", {
+    method: "PUT",
+    body: JSON.stringify({ workspace_id: input.workspaceId, groups: input.groups }),
+  });
+  return parseWithFallback<{ groups: WelinkRecipientGroup[] }>(
+    data,
+    z.object({ groups: z.array(RecipientGroupSchema).catch([]) }).loose(),
+    { groups: [] },
+    { endpoint: "PUT /api/welink/notify/groups" },
+  ).groups;
+}
+
+export async function saveWelinkNotifyEventRules(input: {
+  workspaceId: string;
+  rules: WelinkEventRuleInput[];
+}): Promise<WelinkEventRule[]> {
+  const data = await api.request("/api/welink/notify/event-rules", {
+    method: "PUT",
+    body: JSON.stringify({ workspace_id: input.workspaceId, rules: input.rules }),
+  });
+  return parseWithFallback<{ event_rules: WelinkEventRule[] }>(
+    data,
+    z.object({ event_rules: z.array(EventRuleSchema).catch([]) }).loose(),
+    { event_rules: [] },
+    { endpoint: "PUT /api/welink/notify/event-rules" },
+  ).event_rules;
 }
 
 /** Not retried: a refusal simply keeps the settings entry hidden. */

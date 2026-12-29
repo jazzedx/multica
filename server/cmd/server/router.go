@@ -3348,6 +3348,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Use(handler.RequireHumanActor)
 				r.Get("/config", h.GetWelinkNotifyConfig)
 				r.Put("/policies", h.SaveWelinkNotifyPolicies)
+				// VTX-524: recipient groups and per-event rules (switch,
+				// condition schema, notification template).
+				r.Put("/groups", h.SaveWelinkNotifyGroups)
+				r.Put("/event-rules", h.SaveWelinkNotifyEventRules)
 				// VTX-410 B: instance-wide app credentials and connection test.
 				r.Put("/installation", h.SaveWelinkInstallation)
 				r.Post("/installation/test", h.TestWelinkInstallation)
