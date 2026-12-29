@@ -9,12 +9,12 @@ import (
 	"math/rand/v2"
 	"mime"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/custom/gitlabtask"
 	"github.com/multica-ai/multica/server/internal/pullrequest"
 	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/repoactivity"
@@ -275,7 +275,7 @@ func (h *Handler) dispatchActivityRelay(ctx context.Context, conn db.VcsConnecti
 		if err != nil {
 			return nil, err
 		}
-		if res.StatusCode != http.StatusTooManyRequests || attempt+1 >= activityRelayAttempts || activityRelayProviderRateLimited(res) {
+		if !call.readOnly || res.StatusCode != http.StatusTooManyRequests || attempt+1 >= activityRelayAttempts || activityRelayProviderRateLimited(res) {
 			return res, nil
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
@@ -341,55 +341,18 @@ func (h *Handler) resolveGitlabRelayProjectID(ctx context.Context, conn db.VcsCo
 	if id, ok := cache.get(key, time.Now()); ok {
 		return id, true
 	}
-	search := source.Name
-	if i := strings.LastIndex(search, "/"); i >= 0 {
-		search = search[i+1:]
+	id, ok := gitlabtask.Find(source.Name, func(path string) ([]byte, bool) {
+		result, err := h.gitlabRelayAPI(ctx, conn, auth, call, pullrequest.APIRequest{Method: http.MethodGet, Path: path})
+		return result.Body, err == nil && result.Status == http.StatusOK
+	})
+	if ok {
+		cache.put(key, id, time.Now())
 	}
-	for page := 1; page <= 5; page++ {
-		q := url.Values{"simple": {"true"}, "per_page": {"100"}, "search": {search}}
-		if page > 1 {
-			q.Set("page", strconv.Itoa(page))
-		}
-		result, err := h.gitlabRelayAPI(ctx, conn, auth, call, pullrequest.APIRequest{Method: http.MethodGet, Path: "projects?" + q.Encode()})
-		if err != nil || result.Status != http.StatusOK {
-			return 0, false
-		}
-		id, found, rows := gitlabProjectIDFromList(result.Body, source.Name)
-		if found {
-			cache.put(key, id, time.Now())
-			return id, true
-		}
-		if rows < 100 {
-			break
-		}
-	}
-	return 0, false
+	return id, ok
 }
 
 func gitlabProjectIDFromList(data []byte, name string) (int, bool, int) {
-	var rows []struct {
-		ID                int    `json:"id"`
-		PathWithNamespace string `json:"path_with_namespace"`
-	}
-	if json.Unmarshal(data, &rows) != nil {
-		return 0, false, 0
-	}
-	folded := 0
-	for _, row := range rows {
-		if row.ID <= 0 {
-			continue
-		}
-		if row.PathWithNamespace == name {
-			return row.ID, true, len(rows)
-		}
-		if folded == 0 && strings.EqualFold(row.PathWithNamespace, name) {
-			folded = row.ID
-		}
-	}
-	if folded > 0 {
-		return folded, true, len(rows)
-	}
-	return 0, false, len(rows)
+	return gitlabtask.ProjectIDFromList(data, name)
 }
 
 // gitlabRelayAPI performs one GitLab REST call through a relay station's "api"

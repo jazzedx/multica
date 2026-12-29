@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useModalStore } from "@multica/core/modals";
@@ -2083,10 +2083,8 @@ describe("CreateIssueModal", () => {
       "px-4",
     );
     expect(sourceContext).toHaveClass("shrink-0");
-    // The preview sits outside the editor's flex column, so it cannot scroll
-    // away with the description or share its height.
-    expect(description?.parentElement?.parentElement).toBe(sourceContext?.parentElement);
-    expect(description?.parentElement).not.toContainElement(sourceContext);
+    expect(description?.parentElement).toBe(sourceContext?.parentElement);
+    expect(description?.nextElementSibling).toBe(sourceContext);
     expect(description).not.toContainElement(sourceContext);
   });
 
@@ -3005,6 +3003,7 @@ describe("Manual create relation suggestions (VTX-447)", () => {
     const user = userEvent.setup();
     mockDraftStore.draft.title = "登录跳转白屏";
     renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    await user.click(await screen.findByRole("button", { name: "Possibly related tasks (1)" }));
     await user.click(await screen.findByRole("button", { name: "Link to existing task" }));
     await user.click(screen.getByRole("button", { name: "Create issue" }));
     await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledWith(expect.objectContaining({
@@ -3018,17 +3017,20 @@ describe("Manual create relation suggestions (VTX-447)", () => {
     })));
   });
 
-  it("shows suggestions in a column beside the editor instead of taking its height", async () => {
+  it("shows a one-line footer hint with a count bubble and expands the list on click", async () => {
+    const user = userEvent.setup();
     mockDraftStore.draft.title = "登录跳转白屏";
     renderModal(<CreateIssueModal onClose={vi.fn()} />);
 
-    const panel = await screen.findByTestId("issue-relation-suggestions");
-    const editor = document.querySelector<HTMLElement>('[data-section="description"]');
-    expect(editor).not.toBeNull();
-    expect(editor).toHaveClass("flex-1", "min-h-0");
-    expect(editor?.parentElement).toHaveClass("flex", "min-h-0", "flex-1");
-    expect(editor?.nextElementSibling).toBe(panel);
-    expect(panel).toHaveClass("w-64", "self-stretch");
+    const hint = await screen.findByTestId("issue-relation-hint");
+    expect(document.querySelector('[data-section="footer"]')).toContainElement(hint);
+    expect(within(hint).getByTestId("issue-relation-count")).toHaveTextContent("1");
+    expect(screen.queryByRole("button", { name: "Link to existing task" })).toBeNull();
+
+    await user.click(within(hint).getByRole("button", { name: "Possibly related tasks (1)" }));
+    expect(await screen.findByRole("button", { name: "Link to existing task" })).toBeTruthy();
+    const rowTitle = screen.getByRole("link", { name: "登录后页面空白" });
+    expect(rowTitle).toHaveClass("truncate", "whitespace-nowrap");
   });
 
   it("appends the draft as a comment instead of creating when the user picks append", async () => {
@@ -3036,6 +3038,7 @@ describe("Manual create relation suggestions (VTX-447)", () => {
     mockDraftStore.draft.title = "登录跳转白屏";
     mockDraftStore.draft.description = "复现步骤：登录后页面空白";
     renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    await user.click(await screen.findByRole("button", { name: "Possibly related tasks (1)" }));
     await user.click(await screen.findByRole("button", { name: "Append to existing task" }));
     await waitFor(() => expect(mockCreateComment).toHaveBeenCalledWith(
       "rel-target-1",
@@ -3073,6 +3076,7 @@ describe("Manual create relation suggestions (VTX-447)", () => {
     renderModal(<CreateIssueModal onClose={vi.fn()} data={{
       feedback_ref: "F-42", assignee_type: "agent", assignee_id: "bot",
     }} />);
+    await user.click(await screen.findByRole("button", { name: "Possibly related tasks (1)" }));
     await user.click(await screen.findByRole("button", { name: "Link to existing task" }));
     await user.click(screen.getByRole("button", { name: "Create with agent" }));
     await waitFor(() => expect(mockQuickCreateIssue).toHaveBeenCalledWith(expect.objectContaining({

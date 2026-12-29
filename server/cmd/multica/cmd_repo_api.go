@@ -31,9 +31,10 @@ keys, CI variables or secrets are refused. Inside a task, only paths under the
 task's project repositories are allowed (always for a squad task, and for a
 host that uses a shared token): call GitLab projects/<url-encoded project
 path>/… such as projects/group%2Fapp/merge_requests, or Gitea
-repos/<owner>/<repo>/…. GitLab numeric project ids (projects/3497/…) and
-projects?search do not identify one of the task's repositories and are
-refused; take the repository path from "multica repo list".
+repos/<owner>/<repo>/…. GitLab project numbers can be used for project, MR and
+repository reads and MR creation when verified against the task project.
+Register both the fork and target for cross-project MRs. Project search
+remains unavailable to scoped tasks.
 
 The result is {"status", "headers", "body"}; a non-2xx status is the code
 host's own answer, not a CLI failure. --paginate follows the next-page links

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/multica-ai/multica/server/internal/custom/gitlabtask"
 	"github.com/multica-ai/multica/server/internal/integrations/vcs"
 	"github.com/multica-ai/multica/server/internal/pullrequest"
 	"github.com/multica-ai/multica/server/internal/relay"
@@ -100,6 +101,7 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var user string
+	var checked *relay.Auth
 	var recheck func(context.Context) bool
 	if isMachineCredentialActor(r) {
 		run, task, ok := h.relayGitRun(ctx, r.Header.Get("X-Task-ID"), conn.AuthMode == "personal")
@@ -107,18 +109,52 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 403, "active workspace task required")
 			return
 		}
-		if run.Squad != "" && !h.codeHostAPIInProject(r, run, task, conns, conn, in.APIRequest) {
-			writeError(w, 403, "squad Git access is limited to the assigned project's repositories; "+codeHostAPIProjectPathHint(conn))
-			return
-		}
-		if conn.AuthMode != "personal" && !h.codeHostAPIInProject(r, run, task, conns, conn, in.APIRequest) {
-			writeError(w, 403, "this code host uses a shared token; a task may only call paths under its project's repositories ("+codeHostAPIProjectPathHint(conn)+")")
-			return
-		}
-		recheck = h.recheckCodeHostTask(run, func(ctx context.Context, task db.AgentTaskQueue, current []db.VcsConnection) bool {
-			return (run.Squad == "" && conn.AuthMode == "personal") || h.codeHostAPIInProject(r.WithContext(ctx), run, task, current, conn, in.APIRequest)
-		})
 		user = run.User
+		scoped := run.Squad != "" || conn.AuthMode != "personal"
+		access := gitlabtask.Access{Connection: conn}
+		recheck = h.recheckCodeHostTask(run, func(ctx context.Context, t db.AgentTaskQueue, current []db.VcsConnection) bool {
+			if !scoped {
+				return true
+			}
+			live, err := h.currentGitProject(ctx, run, t)
+			return err == nil && access.Current(current, live.ProjectID, taskProjectPaths(live, current, conn))
+		})
+		if scoped {
+			project, err := h.currentGitProject(ctx, run, task)
+			if err != nil {
+				writeError(w, 403, "task project unavailable")
+				return
+			}
+			access.Project = project.ProjectID
+			paths := taskProjectPaths(project, conns, conn)
+			if conn.Provider == "gitlab" {
+				identity, err := h.relayGitAuth(ctx, conn, user)
+				if err != nil {
+					writeError(w, 403, err.Error())
+					return
+				}
+				checked = &identity
+				lookup := h.taskProjectLookup(ctx, conn, identity, gitRelayCall{user: user, recheck: h.recheckCodeHostTask(run, func(ctx context.Context, t db.AgentTaskQueue, current []db.VcsConnection) bool {
+					live, err := h.currentGitProject(ctx, run, t)
+					return err == nil && live.ProjectID == access.Project && gitlabtask.SameConnection(conn, current)
+				})})
+				in.Path, access.Scope, ok = gitlabtask.Resolve(in.Method, in.Path, in.Segments(), in.Body, paths.Has, lookup)
+				if !ok || in.Validate() != nil || !recheck(ctx) {
+					writeError(w, 403, "GitLab source and target must be verified repositories of this task's project")
+					return
+				}
+			} else {
+				access.Scope.Source = in.Repository(conn.Provider)
+				if !access.Scope.Allowed(paths.Has) {
+					if run.Squad != "" {
+						writeError(w, 403, "squad Git access is limited to the assigned project's repositories; call repos/<owner>/<repo>/…")
+					} else {
+						writeError(w, 403, "this code host uses a shared token; a task may only call paths under its project's repositories (call repos/<owner>/<repo>/…)")
+					}
+					return
+				}
+			}
+		}
 	} else {
 		member, ok := h.workspaceMember(w, r, ws)
 		if !ok {
@@ -139,6 +175,10 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeError(w, 403, err.Error())
+		return
+	}
+	if checked != nil && !gitlabtask.SameIdentity(*checked, auth) {
+		writeError(w, 403, errGitRelayGrantChanged.Error())
 		return
 	}
 	if conn.RelayID.Valid {
@@ -220,31 +260,52 @@ func memberSharedCodeHostCall(conns []db.VcsConnection, conn db.VcsConnection, i
 	return target != "" && registeredCodeHostRepo(conns, conn, target, registered)
 }
 
-func (h *Handler) codeHostAPIInProject(r *http.Request, run poissonRun, task db.AgentTaskQueue, conns []db.VcsConnection, conn db.VcsConnection, in pullrequest.APIRequest) bool {
-	target := in.Repository(conn.Provider)
-	if target == "" {
-		return false
-	}
-	project, err := h.currentGitProject(r.Context(), run, task)
-	if err != nil {
-		return false
+func taskProjectPaths(project claimProjectContext, conns []db.VcsConnection, conn db.VcsConnection) gitlabtask.Paths {
+	paths := gitlabtask.Paths{}
+	// A task must not inherit the entire workspace list if the last
+	// repository was just removed from its assigned project.
+	if conn.Provider == "gitlab" && project.ProjectID != "" {
+		for _, resource := range project.Resources {
+			if resource.ResourceType != "github_repo" {
+				continue
+			}
+			var repo RepoData
+			if json.Unmarshal(resource.ResourceRef, &repo) == nil {
+				if path, ok := projectRepoPath(conns, conn, repo.URL); ok {
+					paths[strings.ToLower(path)] = true
+				}
+			}
+		}
+		return paths
 	}
 	for _, repo := range project.Repos {
-		if p, ok := projectRepoPath(conns, conn, repo.URL); ok && strings.EqualFold(p, target) {
-			return true
+		if path, ok := projectRepoPath(conns, conn, repo.URL); ok {
+			paths[strings.ToLower(path)] = true
 		}
 	}
-	return false
+	return paths
 }
 
-// codeHostAPIProjectPathHint names the path form a task may call on conn.
-// GitLab numeric project ids and project searches do not identify one of the
-// task's repositories, so they cannot be scoped.
-func codeHostAPIProjectPathHint(conn db.VcsConnection) string {
-	if conn.Provider == "gitlab" {
-		return "call projects/<url-encoded project path>/…, e.g. projects/group%2Fapp/merge_requests; numeric project ids and projects?search are not scoped to the task's project"
+// taskProjectLookup uses the task's own identity and transport, never a board token.
+func (h *Handler) taskProjectLookup(ctx context.Context, conn db.VcsConnection, auth relay.Auth, call gitRelayCall) gitlabtask.Lookup {
+	return func(path string) ([]byte, bool) {
+		request := pullrequest.APIRequest{Method: http.MethodGet, Path: path}
+		var result pullrequest.APIResult
+		var err error
+		if conn.RelayID.Valid {
+			if h.RelaySessions == nil {
+				return nil, false
+			}
+			result, err = h.gitlabRelayAPI(ctx, conn, auth, call, request)
+		} else {
+			instance, e := url.Parse(vcs.NormalizeInstanceURL(conn.InstanceUrl))
+			if e != nil || (auth.Mode != "token" && auth.Mode != "fixed") {
+				return nil, false
+			}
+			result, err = pullrequest.API(ctx, directGitClient, conn.Provider, instance, pullrequest.Authorization(conn.Provider, auth.Secret), request)
+		}
+		return result.Body, err == nil && result.Status == http.StatusOK
 	}
-	return "call repos/<owner>/<repo>/…"
 }
 
 func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, call gitRelayCall, auth relay.Auth, in pullrequest.APIRequest) {

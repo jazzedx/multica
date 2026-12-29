@@ -7,8 +7,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
+	"github.com/multica-ai/multica/server/internal/custom/gitlabtask"
 	"github.com/multica-ai/multica/server/internal/integrations/vcs"
 	"github.com/multica-ai/multica/server/internal/pullrequest"
 	"github.com/multica-ai/multica/server/internal/relay"
@@ -95,6 +97,9 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		inProject := func(project claimProjectContext, conns []db.VcsConnection) bool {
+			if conn.Provider == "gitlab" && !taskProjectPaths(project, conns, conn).Has(path) {
+				return false
+			}
 			for _, repo := range project.Repos {
 				if p, ok := projectRepoPath(conns, conn, repo.URL); ok && p == path {
 					return true
@@ -108,7 +113,7 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		recheck = h.recheckCodeHostTask(run, func(ctx context.Context, task db.AgentTaskQueue, current []db.VcsConnection) bool {
 			live, err := h.currentGitProject(ctx, run, task)
-			return err == nil && live.ProjectID == project.ProjectID && inProject(live, current)
+			return err == nil && live.ProjectID == project.ProjectID && gitlabtask.SameConnection(conn, current) && inProject(live, current)
 		})
 		user = run.User
 	} else {
@@ -128,7 +133,17 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, err.Error())
 		return
 	}
-	if conn.RelayID.Valid {
+	var projectID int
+	call := gitRelayCall{user: user, recheck: recheck}
+	if conn.Provider == "gitlab" && recheck != nil {
+		projectID, _ = gitlabtask.Find(path, h.taskProjectLookup(ctx, conn, auth, call))
+		live, err := h.relayGitAuth(ctx, conn, user)
+		if err != nil || !gitlabtask.SameIdentity(auth, live) || !recheck(ctx) {
+			writeError(w, 403, errGitRelayGrantChanged.Error())
+			return
+		}
+	}
+	if conn.RelayID.Valid && projectID == 0 {
 		h.relayPullRequest(w, r, conn, gitRelayCall{user: user, recheck: recheck}, path, auth, in.Request)
 		return
 	}
@@ -140,7 +155,25 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 	var result any
 	switch conn.Provider {
 	case "gitlab":
-		result, err = pullrequest.GitLab(ctx, directGitClient, instance, auth.Secret, path, in.Request)
+		client, project := directGitClient, path
+		if projectID > 0 {
+			project = strconv.Itoa(projectID)
+			if conn.RelayID.Valid {
+				instance = &url.URL{Scheme: "https", Host: "relay.invalid"}
+				client = &http.Client{Transport: gitlabtask.PullTransport{ID: projectID, Call: func(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+					req := pullrequest.APIRequest{Method: method, Path: path, Body: body}
+					if err := req.Validate(); err != nil {
+						return nil, err
+					}
+					res, err := h.gitlabRelayAPI(ctx, conn, auth, call, req)
+					if err != nil {
+						return nil, err
+					}
+					return activityAPIResponse(res), nil
+				}}}
+			}
+		}
+		result, err = pullrequest.GitLab(ctx, client, instance, auth.Secret, project, in.Request)
 	case "gitea", "forgejo":
 		result, err = pullrequest.Gitea(ctx, directGitClient, instance, auth.Secret, path, in.Request)
 	default:
