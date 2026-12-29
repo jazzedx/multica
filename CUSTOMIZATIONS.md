@@ -2024,3 +2024,11 @@ passkeys are available with the upstream email-code and Google sign-in flow.
 | `server/internal/service/task.go`, `server/pkg/db/queries/{chat,chat_admin}.sql` | Keep workbench execution sessions out of private chat lookups and pending indicators. Exclude retired group discussions from personal chat history. | High. Keep workspace and agent checks when inserting sessions and updating resume state. |
 | `server/internal/migrations/migrations_lint_fork_test.go`, `scripts/test-go.sh` | Retain shipped migration names and run migration tests in their own bounded group. | High. Keep new duplicate numbers blocked and verify fresh and upgraded databases. |
 | `scripts/install.test.sh`, `scripts/test-go.test.sh` | Exercise install permissions as an ordinary user and retain the affected-package selector alongside full CI. | Medium. Always run the workspace SQL guard on the handler lane. |
+
+## Scoped GitLab task requests
+
+- `server/internal/handler/repository_activity_relay.go` shares bounded project resolution with the activity board and limits busy retries to reads.
+- `server/internal/handler/code_host_api.go` binds the task's live repository and credential checks to the scoped resolver (high-risk authorization seam).
+- `server/internal/handler/code_host_pull.go` connects typed merge requests to the verified project and existing authenticated transport (high-risk dispatch seam).
+- `server/internal/handler/gitlab_task_integration_test.go` exercises the handler with a synthetic squad retry and a private GitLab fixture.
+- `server/cmd/multica/cmd_repo_api.go` describes the verified numeric project forms in command help.
