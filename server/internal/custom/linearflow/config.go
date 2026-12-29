@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -27,6 +28,16 @@ const defaultConfigSource = "内置默认配置"
 // humanOwnerPlaceholder is replaced by workflow.human_owner in the config's
 // text fields and referenced instruction files.
 const humanOwnerPlaceholder = "{{human_owner}}"
+
+// maxReturnsPlaceholder is replaced by a column's own max_returns in its
+// instructions and the appended circuit breaker rule, and by the largest
+// configured max_returns of the workflow everywhere else (agent prompts, the
+// collaboration contract, status descriptions).
+const maxReturnsPlaceholder = "{{max_returns}}"
+
+// defaultMaxReturns is what {{max_returns}} renders to when no column declares
+// a limit, so the breaker wording still names a concrete count.
+const defaultMaxReturns = 3
 
 //go:embed config/default
 var defaultConfigRoot embed.FS
@@ -198,9 +209,26 @@ func (l configLoader) build(raw *yamlConfig) (Config, error) {
 		return Config{}, l.wrap(fmt.Errorf("workflow: %w", err))
 	}
 
-	replace := func(text string) string {
-		return strings.ReplaceAll(text, humanOwnerPlaceholder, workflow.HumanOwner)
+	// Columns without their own return limit (agent prompts, the contract,
+	// status descriptions) quote the workflow's largest configured max_returns,
+	// keeping the breaker wording true for the pipeline as a whole.
+	workflowMaxReturns := 0
+	for _, item := range raw.Statuses {
+		if item.MaxReturns > workflowMaxReturns {
+			workflowMaxReturns = item.MaxReturns
+		}
 	}
+	if workflowMaxReturns <= 0 {
+		workflowMaxReturns = defaultMaxReturns
+	}
+	substitute := func(text string, maxReturns int) string {
+		if maxReturns <= 0 {
+			maxReturns = workflowMaxReturns
+		}
+		text = strings.ReplaceAll(text, humanOwnerPlaceholder, workflow.HumanOwner)
+		return strings.ReplaceAll(text, maxReturnsPlaceholder, strconv.Itoa(maxReturns))
+	}
+	replace := func(text string) string { return substitute(text, 0) }
 
 	agents := make([]pipeline.Agent, 0, len(raw.Agents))
 	agentByName := make(map[string]pipeline.Agent, len(raw.Agents))
@@ -255,9 +283,12 @@ func (l configLoader) build(raw *yamlConfig) (Config, error) {
 			}
 			instructions = content
 		}
-		instructions = replace(instructions)
+		// Column instructions and the appended breaker rule quote this column's
+		// own return limit; a column with max_returns 0 falls back to the
+		// workflow's largest configured one.
+		instructions = substitute(instructions, item.MaxReturns)
 		if item.MaxReturns > 0 && !item.OwnBreaker {
-			instructions += "\n\n" + replace(workflow.CircuitBreakerRule)
+			instructions += "\n\n" + substitute(workflow.CircuitBreakerRule, item.MaxReturns)
 		}
 
 		executor := pipeline.Executor{}

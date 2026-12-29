@@ -25,14 +25,15 @@ func newUUID() pgtype.UUID {
 // key and on lower(name) within a workspace, and so are an agent's and a
 // squad's name, and a squad member on (squad, type, id).
 type fakeStore struct {
-	statuses        []db.IssueStatus
-	agents          []db.Agent
-	squads          []db.Squad
-	squadMembers    []db.SquadMember
-	workflows       []db.IssueWorkflow
-	locks           int
-	workflowUpdates int
-	failOn          string
+	statuses          []db.IssueStatus
+	agents            []db.Agent
+	invocationTargets []db.AgentInvocationTarget
+	squads            []db.Squad
+	squadMembers      []db.SquadMember
+	workflows         []db.IssueWorkflow
+	locks             int
+	workflowUpdates   int
+	failOn            string
 }
 
 func (f *fakeStore) fail(method string) error {
@@ -111,6 +112,47 @@ func (f *fakeStore) CreateAgent(_ context.Context, arg db.CreateAgentParams) (db
 	}
 	f.agents = append(f.agents, created)
 	return created, nil
+}
+
+func (f *fakeStore) UpdateAgent(_ context.Context, arg db.UpdateAgentParams) (db.Agent, error) {
+	if err := f.fail("UpdateAgent"); err != nil {
+		return db.Agent{}, err
+	}
+	for i, row := range f.agents {
+		if row.ID != arg.ID {
+			continue
+		}
+		if arg.PermissionMode.Valid {
+			row.PermissionMode = arg.PermissionMode.String
+		}
+		if arg.Instructions.Valid {
+			row.Instructions = arg.Instructions.String
+		}
+		f.agents[i] = row
+		return row, nil
+	}
+	return db.Agent{}, errors.New("agent not found")
+}
+
+func (f *fakeStore) CreateAgentInvocationTarget(_ context.Context, arg db.CreateAgentInvocationTargetParams) error {
+	if err := f.fail("CreateAgentInvocationTarget"); err != nil {
+		return err
+	}
+	for i, row := range f.invocationTargets {
+		if row.AgentID == arg.AgentID && row.TargetType == arg.TargetType && row.TargetID == arg.TargetID {
+			row.CreatedBy = arg.CreatedBy
+			f.invocationTargets[i] = row
+			return nil
+		}
+	}
+	f.invocationTargets = append(f.invocationTargets, db.AgentInvocationTarget{
+		ID:         newUUID(),
+		AgentID:    arg.AgentID,
+		TargetType: arg.TargetType,
+		TargetID:   arg.TargetID,
+		CreatedBy:  arg.CreatedBy,
+	})
+	return nil
 }
 
 func (f *fakeStore) ListSquads(_ context.Context, _ pgtype.UUID) ([]db.Squad, error) {
@@ -312,10 +354,22 @@ func TestEnsureSeedsWhatTheDeclarationDeclares(t *testing.T) {
 		t.Fatalf("initial status %q, want todo", workflow.InitialStatusKey)
 	}
 
-	// The roster row a column refers to is the one the workflow hands to.
+	// The roster row a column refers to is the one the workflow hands to, and
+	// it is shared with the workspace so every member can dispatch it.
 	for _, agent := range store.agents {
 		if agent.OwnerID != ownerID || agent.WorkspaceID != workspaceID {
 			t.Fatalf("agent %q was seeded outside the workspace or without its owner", agent.Name)
+		}
+		if agent.PermissionMode != "public_to" {
+			t.Fatalf("agent %q permission mode = %q, want public_to", agent.Name, agent.PermissionMode)
+		}
+	}
+	if len(store.invocationTargets) != len(store.agents) {
+		t.Fatalf("seeded %d invocation targets, want %d", len(store.invocationTargets), len(store.agents))
+	}
+	for _, target := range store.invocationTargets {
+		if target.TargetType != "workspace" || target.TargetID != workspaceID || target.CreatedBy != ownerID {
+			t.Fatalf("invocation target = %+v, want the workspace target created by the owner", target)
 		}
 	}
 
@@ -388,6 +442,98 @@ func TestEnsureEncodesNextAndBack(t *testing.T) {
 	}
 	if _, ok := raw[1]["back_status_key"]; ok {
 		t.Fatal("a column without a route stored back_status_key")
+	}
+}
+
+func TestEnsureUpgradesASeededAgentsPermissionMode(t *testing.T) {
+	workspaceID, ownerID := newUUID(), newUUID()
+	seeded := db.Agent{ID: newUUID(), WorkspaceID: workspaceID, Name: "Drafter", OwnerID: ownerID, PermissionMode: "private"}
+	membersOwn := db.Agent{ID: newUUID(), WorkspaceID: workspaceID, Name: "Builder", OwnerID: newUUID(), PermissionMode: "private"}
+	store := &fakeStore{agents: []db.Agent{seeded, membersOwn}}
+
+	seedStore := func() {
+		t.Helper()
+		if err := Ensure(context.Background(), store, workspaceID, ownerID, validDeclaration()); err != nil {
+			t.Fatalf("Ensure: %v", err)
+		}
+	}
+	seedStore()
+
+	if got := store.agents[0]; got.PermissionMode != "public_to" {
+		t.Fatalf("seeded agent permission mode = %q, want public_to", got.PermissionMode)
+	}
+	if got := store.agents[1]; got.PermissionMode != "private" {
+		t.Fatalf("member-owned agent permission mode = %q, want it left private", got.PermissionMode)
+	}
+	// The upgraded Drafter and the newly created Reviewer both gain a workspace
+	// target; the member-owned Builder gains none.
+	if len(store.invocationTargets) != 2 {
+		t.Fatalf("got %d invocation targets, want one per seeded agent", len(store.invocationTargets))
+	}
+	foundDrafter := false
+	for _, target := range store.invocationTargets {
+		if target.AgentID == membersOwn.ID {
+			t.Fatalf("member-owned agent gained an invocation target: %+v", target)
+		}
+		if target.AgentID == seeded.ID {
+			foundDrafter = true
+			if target.TargetType != "workspace" || target.TargetID != workspaceID || target.CreatedBy != ownerID {
+				t.Fatalf("invocation target = %+v, want the workspace target created by the owner", target)
+			}
+		}
+	}
+	if !foundDrafter {
+		t.Fatal("upgraded seeded agent has no workspace invocation target")
+	}
+
+	// A second pass finds the seeded agents already shared and writes nothing.
+	seedStore()
+	if len(store.invocationTargets) != 2 {
+		t.Fatalf("second pass created %d invocation targets, want no new ones", len(store.invocationTargets))
+	}
+}
+
+func TestEnsureSharesAnAlreadyPublicSeededAgentWithWorkspace(t *testing.T) {
+	workspaceID, ownerID := newUUID(), newUUID()
+	seeded := db.Agent{ID: newUUID(), WorkspaceID: workspaceID, Name: "Drafter", OwnerID: ownerID, PermissionMode: "public_to"}
+	store := &fakeStore{agents: []db.Agent{seeded}}
+
+	if err := Ensure(context.Background(), store, workspaceID, ownerID, validDeclaration()); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	found := false
+	for _, target := range store.invocationTargets {
+		if target.AgentID == seeded.ID && target.TargetType == "workspace" && target.TargetID == workspaceID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("already-public seeded agent has no workspace invocation target")
+	}
+}
+
+func TestEnsureSharesSeededAgentsAfterAFailedAttempt(t *testing.T) {
+	workspaceID, ownerID := newUUID(), newUUID()
+	seeded := db.Agent{ID: newUUID(), WorkspaceID: workspaceID, Name: "Drafter", OwnerID: ownerID, PermissionMode: "private"}
+	store := &fakeStore{agents: []db.Agent{seeded}, failOn: "CreateAgentInvocationTarget"}
+
+	if err := Ensure(context.Background(), store, workspaceID, ownerID, validDeclaration()); !errors.Is(err, errBoom) {
+		t.Fatalf("Ensure = %v, want the store error", err)
+	}
+	// The permission upgrade landed before the target write failed; a retry
+	// must still add the workspace target.
+	store.failOn = ""
+	if err := Ensure(context.Background(), store, workspaceID, ownerID, validDeclaration()); err != nil {
+		t.Fatalf("Ensure retry: %v", err)
+	}
+	found := false
+	for _, target := range store.invocationTargets {
+		if target.AgentID == seeded.ID && target.TargetType == "workspace" && target.TargetID == workspaceID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("retry did not share the seeded agent with the workspace")
 	}
 }
 
@@ -643,6 +789,8 @@ func TestEnsureFailsOnAStoreError(t *testing.T) {
 		"CreateIssueStatusEntry",
 		"ListAllAgents",
 		"CreateAgent",
+		"CreateAgentInvocationTarget",
+		"UpdateAgent",
 		"ListSquads",
 		"CreateSquad",
 		"ListSquadMembers",
@@ -652,8 +800,16 @@ func TestEnsureFailsOnAStoreError(t *testing.T) {
 	}
 	for _, method := range methods {
 		t.Run(method, func(t *testing.T) {
+			workspaceID, ownerID := newUUID(), newUUID()
 			store := &fakeStore{failOn: method}
-			err := Ensure(context.Background(), store, newUUID(), newUUID(), validDeclaration())
+			if method == "UpdateAgent" {
+				// UpdateAgent only runs when a seeded agent already exists.
+				store.agents = []db.Agent{{
+					ID: newUUID(), WorkspaceID: workspaceID, Name: "Drafter",
+					OwnerID: ownerID, PermissionMode: "private",
+				}}
+			}
+			err := Ensure(context.Background(), store, workspaceID, ownerID, validDeclaration())
 			if !errors.Is(err, errBoom) {
 				t.Fatalf("Ensure returned %v, want the store error", err)
 			}

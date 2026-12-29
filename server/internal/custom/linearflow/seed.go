@@ -146,7 +146,6 @@ func upgradeWithConfig(ctx context.Context, q UpgradeStore, workspaceID, ownerID
 // seed's generated squad prompts needs.
 type UpgradeStore interface {
 	pipeline.UpgradeStore
-	UpdateAgent(ctx context.Context, arg db.UpdateAgentParams) (db.Agent, error)
 }
 
 // isLegacyAgentPrompt reports whether instructions came from an earlier seed's

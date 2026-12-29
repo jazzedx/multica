@@ -21,7 +21,7 @@
 <配置目录>/
   pipeline.yaml
   agents/FlowDesigner.md  FlowDeveloper.md  FlowReviewer.md  FlowTester.md  FlowMerger.md
-  instructions/design.md  dev.md  review.md  test.md  merge.md  collaboration-contract.md
+  instructions/design.md  design-review.md  dev.md  review.md  test.md  acceptance.md  blocked.md  merge.md  collaboration-contract.md
 ```
 
 路径相对配置目录，外部目录与内置默认同构。设置环境变量后**整体替换**内置默认，不做逐项合并；任何被引用的文件缺失或为空都会报错，不会静默回退。
@@ -34,7 +34,7 @@
 | `workflow.initial_status_key` | 初始状态键，须在 `statuses` 中 |
 | `workflow.reuse_named_statuses` / `restore_archived_statuses` / `refresh_status_descriptions` | 对应 `pipeline.Declaration` 的三个开关 |
 | `workflow.human_owner` | 替换文本中 `{{human_owner}}` 的称呼，默认「负责人」；不能为空，也不能再包含占位符 |
-| `workflow.circuit_breaker_rule` | 追加到 `max_returns > 0` 且 `own_breaker: false` 的状态指令后的熔断规则 |
+| `workflow.circuit_breaker_rule` | 追加到 `max_returns > 0` 且 `own_breaker: false` 的状态指令后的熔断规则；文本可写 `{{max_returns}}`，按该状态自身的 `max_returns` 替换 |
 | `workflow.collaboration_contract_file` | 公共协作契约文件，追加到每个智能体提示词后 |
 | `statuses` | 按看板顺序的状态列，见下表 |
 | `agents` | 智能体列表：`name`、`brief`、`role`、`prompt_file`；名称唯一（不区分大小写），提示词文件须存在且非空 |
@@ -90,7 +90,10 @@
 
 ### 占位符
 
-`pipeline.yaml` 的文本字段与引用的 Markdown 文件里可以写 `{{human_owner}}`，加载时替换为 `workflow.human_owner`。内置默认的智能体提示词用它代替了原先写死的人名。
+`pipeline.yaml` 的文本字段与引用的 Markdown 文件里可以写占位符，加载时替换：
+
+- `{{human_owner}}`：替换为 `workflow.human_owner`。内置默认的智能体提示词用它代替了原先写死的人名。
+- `{{max_returns}}`：替换为熔断次数。状态列指令与追加的 `circuit_breaker_rule` 用该列自己的 `max_returns`；其余文本（智能体提示词、协作契约、状态描述、旧版指令映射）用工作流内各列的最大值，列未设置（`0`）时也回退到工作流最大值；整个工作流都没有配置 `max_returns` 时按 `3` 渲染。内置默认配置用它代替了原先写死的「3 次」。
 
 ### 校验
 
@@ -136,4 +139,4 @@ MULTICA_LINEARFLOW_CONFIG_PATH=/srv/multica-linearflow-config
 cd server && go test ./internal/custom/linearflow/...
 ```
 
-`config_test.go` 覆盖默认配置加载、外部目录覆盖、读取失败、校验失败、`strict`/`max_returns` 映射、旧版指令映射来自配置与 `human_owner` 替换。
+`config_test.go` 覆盖默认配置加载、外部目录覆盖、读取失败、校验失败、`strict`/`max_returns` 映射、旧版指令映射来自配置与 `human_owner`、`max_returns` 占位符替换。

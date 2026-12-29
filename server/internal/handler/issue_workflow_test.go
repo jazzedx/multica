@@ -497,6 +497,43 @@ func TestCreateIssueWithoutStatusStartsOnTheWorkflowFirstStatus(t *testing.T) {
 	}
 }
 
+func TestCreateIssueWithoutStatusStartsOnTheConfiguredInitialStatus(t *testing.T) {
+	seedTestCatalog(t)
+	resetDefaultWorkflow(t)
+	wf := createTestWorkflow(t, "Initial column "+workflowTestSuffix(), "in_progress")
+	// Seed paths write the configured initial column directly; the workflow API
+	// always stores todo. A workflow listing todo must still start issues on
+	// its configured initial column.
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE issue_workflow SET steps = $1::jsonb, initial_status_key = 'in_progress' WHERE id = $2`,
+		`[{"status_key":"backlog"},{"status_key":"todo"},{"status_key":"in_progress"},{"status_key":"blocked"},{"status_key":"done"},{"status_key":"cancelled"}]`, wf.ID,
+	); err != nil {
+		t.Fatalf("set the initial column: %v", err)
+	}
+	projectID := createWorkflowTestProject(t, "Initial column project")
+	setProjectWorkflow(t, projectID, map[string]any{"workflow_id": wf.ID}).Want(http.StatusOK)
+
+	var created IssueResponse
+	testutil.Call(t, testHandler.CreateIssue, newRequest("POST", "/api/issues?workspace_id="+testWorkspaceID, map[string]any{
+		"title":      "starts on the configured initial column",
+		"project_id": projectID,
+	})).Want(http.StatusCreated).JSON(&created)
+	if created.Status != "in_progress" {
+		t.Fatalf("created status = %q, want the configured initial column in_progress", created.Status)
+	}
+
+	// An explicit status keeps taking precedence.
+	var explicit IssueResponse
+	testutil.Call(t, testHandler.CreateIssue, newRequest("POST", "/api/issues?workspace_id="+testWorkspaceID, map[string]any{
+		"title":      "explicit todo on a workflow that lists it",
+		"project_id": projectID,
+		"status":     "todo",
+	})).Want(http.StatusCreated).JSON(&explicit)
+	if explicit.Status != "todo" {
+		t.Fatalf("explicit status = %q, want todo", explicit.Status)
+	}
+}
+
 func TestUpdateIssueRejectsStatusOutsideNamedWorkflow(t *testing.T) {
 	seedTestCatalog(t)
 	resetDefaultWorkflow(t)

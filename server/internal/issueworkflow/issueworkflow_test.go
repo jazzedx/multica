@@ -424,6 +424,41 @@ func TestMoveTargetFallsBackToTheFirstListedStatusWithoutTodo(t *testing.T) {
 	}
 }
 
+func TestDefaultStatusPrefersTheConfiguredInitialColumn(t *testing.T) {
+	steps := stepsFor([]string{"todo", "flow_design", "done"})
+	def := Definition{Name: "Pipeline", InitialStatusKey: "flow_design", Steps: steps}
+	if got := def.DefaultStatus(); got != "flow_design" {
+		t.Fatalf("DefaultStatus = %q, want the configured initial column", got)
+	}
+	// An initial key the workflow does not list is ignored, like a row written
+	// before the column was renamed away: todo, else the first column, stays.
+	stale := Definition{Name: "Pipeline", InitialStatusKey: "gone", Steps: steps}
+	if got := stale.DefaultStatus(); got != "todo" {
+		t.Fatalf("DefaultStatus with a stale initial = %q, want todo", got)
+	}
+	first := Definition{Name: "Pipeline", InitialStatusKey: "gone", Steps: stepsFor([]string{"stage_1", "done"})}
+	if got := first.DefaultStatus(); got != "stage_1" {
+		t.Fatalf("DefaultStatus without todo = %q, want the first listed status", got)
+	}
+}
+
+func TestDecodeCarriesTheInitialStatusKey(t *testing.T) {
+	raw, err := EncodeSteps(stepsFor([]string{"todo", "flow_design", "done"}))
+	if err != nil {
+		t.Fatalf("EncodeSteps: %v", err)
+	}
+	def, err := Decode(db.IssueWorkflow{Name: "Pipeline", InitialStatusKey: "flow_design", Steps: raw})
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if def.InitialStatusKey != "flow_design" {
+		t.Fatalf("InitialStatusKey = %q, want flow_design", def.InitialStatusKey)
+	}
+	if got := def.DefaultStatus(); got != "flow_design" {
+		t.Fatalf("DefaultStatus = %q, want the decoded initial column", got)
+	}
+}
+
 func TestCheckStatusListsAllowedKeys(t *testing.T) {
 	def := devDefinition()
 	if err := CheckStatus(nil, "anything"); err != nil {

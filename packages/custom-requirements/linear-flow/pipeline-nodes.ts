@@ -107,7 +107,7 @@ export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, Lin
     handlerKind: "agent",
     manualGate: false,
     nextKey: "flow_design_review",
-    backKey: "todo",
+    backKey: null,
     nextActionLabel: "等待方案设计完成",
   },
   flow_design_review: {

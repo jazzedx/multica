@@ -1348,9 +1348,12 @@ No stage carries `confirm_before_advance` in the seed: every agent stage
 (`方案设计`, `开发中`, `AI 代码自审`, `业务验证`, `待合并/批量发版`) advances
 to the next stage on its own, while the flag stays editable per column. Agent
 columns `todo`, `flow_design`, `flow_dev`, `flow_self_review`, `flow_test` and
-`flow_merge` are `strict: true`; all except `todo` carry `max_returns: 3`
-(enforced by the workflow engine: at most 3 returns to `back_status_key`, then
-the run must stop at `blocked`). `待合并/批量发版` (`flow_merge`) routes
+`flow_merge` are `strict: true`; all except `todo` and `flow_design` carry
+`max_returns: 3` (enforced by the workflow engine: at most 3 returns to
+`back_status_key`, then the run must stop at `blocked`). `方案设计` itself has
+no `back_status_key`/`max_returns` (a rejected design is re-run in `方案设计`
+when `方案确认` bounces it back, and a breaker escalation moves it to
+`blocked`), so it only advances or blocks. `待合并/批量发版` (`flow_merge`) routes
 `back_status_key` to `开发中` (`flow_dev`) so a merge or CI failure returns to
 the stage that can change code, and advances to `已完成` (`done`). `人工验收`
 (`flow_review`) also routes `back_status_key` to `开发中` (`flow_dev`) so a
@@ -1359,8 +1362,12 @@ rejected business result sends the issue straight back to the developer.
 (`instructions/design.md`: range boundary, design/API contract, impact and
 rollback, atomic dev checklist; no code edits or commits; a `<details>`
 design-summary JSON at the end of the comment; stop and ask the owner when the
-requirement is missing or contradictory). `方案设计` routes `back_status_key`
-to `待办`.
+requirement is missing or contradictory). The manual gate columns carry their
+own briefs instead: `方案确认` uses `instructions/design-review.md` (first human
+gate: approve the core spec or bounce to `方案设计`), `人工验收` uses
+`instructions/acceptance.md` (second human gate: sign off on the 《验收证据包》
+or bounce to `开发中`), and `阻塞/需介入` uses `instructions/blocked.md` (exit
+rules: resume to `开发中`, redo the design in `方案设计`, or cancel).
 `开发中` (`flow_dev`) uses `instructions/dev.md`: implement the confirmed spec
 on an isolated branch following repository `docs/branch-naming.md` (base
 `origin/vertex-dev`, branch `<user.name 原样小写>/fea_<标识>`, commit prefix
@@ -1369,14 +1376,15 @@ never push directly to `vertex-dev`/main, run unit tests and lint, push the
 task branch without opening a PR, and post a handoff comment with the remote
 branch, latest commit hash, changed files and test/lint results; a fatal spec
 flaw stops coding and bounces back to `方案设计`, and a repeated failing fix
-(3 attempts) stops and moves to `阻塞/需介入` (`blocked`).
+(`{{max_returns}}` attempts, 3 by default) stops and moves to `阻塞/需介入` (`blocked`).
 `AI 代码自审` (`flow_self_review`) uses `instructions/review.md`: pull the
 latest remote task branch named in the comments and review it against the
 confirmed spec on contract consistency, code quality and conventions, security
 and dependency risks, and test coverage; report `【审查通过】` to advance to
 `业务验证`, otherwise list blocking defects as file path + line + description +
 suggestion and bounce back to `开发中`. It states its own circuit breaker
-(【熔断机制】: repeated bounce of the same problem 3 times → stop bouncing and
+(【熔断机制】: repeated bounce of the same problem `{{max_returns}}` times → stop
+bouncing and
 move to `阻塞/需介入`), so `own_breaker: true` and the shared breaker line is
 not appended to it.
 `业务验证` (`flow_test`) uses `instructions/test.md`: pull the latest remote
@@ -1387,7 +1395,8 @@ key screenshots/recordings or request/response summaries, and preview URLs when
 available; report `【验证通过】` to advance to `人工验收`, otherwise write repro
 steps, actual vs expected difference and error logs and bounce back to
 `开发中`. It states its own circuit breaker (【熔断机制】: the same problem still
-failing after fixes for 3 times → stop bouncing and move to `阻塞/需介入`), so
+failing after fixes for `{{max_returns}}` times → stop bouncing and move to
+`阻塞/需介入`), so
 `own_breaker: true` skips the shared breaker line.
 `待合并/批量发版` (`flow_merge`) uses `instructions/merge.md`: pull the latest
 remote task branch named in the comments, check merge conflicts against the
@@ -1405,15 +1414,16 @@ requirements or architecture/security risks to the human owner, move the issue
 to `blocked` when human intervention is needed); `FlowDeveloper` works only on
 the isolated task branch with `origin/vertex-dev` base and repo branch/commit
 rules, never opens a PR, fixes review/QA feedback item by item with the latest
-commit hash in comments, and stops retrying after 3 failed attempts on the same
+commit hash in comments, and stops retrying after the configured
+`{{max_returns}}` failed attempts on the same
 error to move the issue to `blocked`; `FlowReviewer` audits only (never edits
 code or commits), posts review conclusion/evidence, lists defects as file path +
 line + description + suggestion and bounces to `开发中`, moving to `blocked`
-after 3 repeated bounces; `FlowTester` validates in a real running environment,
+after `{{max_returns}}` repeated bounces; `FlowTester` validates in a real running environment,
 posts the `《验收证据包》` with test totals, screenshots/recordings or
 request/response summaries and preview URLs, never edits source, bounces
-failures with repro steps and error logs, and moves to `blocked` after 3
-repeated failures; `FlowMerger` checks conflicts against `origin/vertex-dev`,
+failures with repro steps and error logs, and moves to `blocked` after
+`{{max_returns}}` repeated failures; `FlowMerger` checks conflicts against `origin/vertex-dev`,
 opens a PR/MR targeting `vertex-dev`, deletes the merged task branch after CI
 passes, bounces conflicts/build failures to `开发中` without force push, and
 moves to `blocked` when repository permissions/rules block merging. Every agent
@@ -1423,15 +1433,20 @@ prompt ends with the shared collaboration contract
 work from the latest remote task-branch commit named in the comments, branch
 and commit rules follow `docs/branch-naming.md` with `origin/vertex-dev` as the
 default integration branch, only `@FlowDeveloper` pushes business code and only
-`@FlowMerger` creates PRs/touches integration branches, and 3 consecutive
+`@FlowMerger` creates PRs/touches integration branches, and `{{max_returns}}` consecutive
 bounces/errors in one stage stop automation and move the issue to
 `阻塞/需介入` (`blocked`) for the human owner. The shared circuit breaker
 (`workflow.circuit_breaker_rule`) is appended to every status with
-`max_returns > 0` and `own_breaker: false`: `flow_design`, `flow_dev` and
-`flow_merge` (the stages with a back route and no built-in breaker text in their
-instructions). `阻塞/需介入` states the same 3-times rule in its description.
-The stages marked `skippable` (AI 代码自审 / 业务验证 in the seed) can be jumped over
-from the preceding stage, even when that stage's handler advances on its own; both flags are editable per column in the
+`max_returns > 0` and `own_breaker: false`: `flow_dev` and
+`flow_merge` (the agent stages with a back route and no built-in breaker text in their
+instructions). `阻塞/需介入` states the same breaker rule in its own
+instructions file and status description. All breaker counts are written as the
+`{{max_returns}}` placeholder: column instructions and the appended breaker use
+that column's `max_returns`; agent prompts, the collaboration contract, status
+descriptions and legacy briefs use the workflow's largest column value (a column
+with `max_returns: 0` falls back to it too).
+No stage is `skippable` in the default seed (every gate runs; the flag stays
+editable per column in the
 workflow editor. Status keys are `backlog`, `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `flow_test`,
 `flow_review`, `flow_merge`, `blocked`, `done`, `cancelled`. The declaration sets
 `ReuseNamedStatuses`, so a workspace that already has an active status with the
@@ -1469,9 +1484,11 @@ columns cannot hand off; `max_returns` is bounded 0–20 and requires a `blocked
 column; `{{status:<key>}}` references in instructions must name a pipeline
 column; and a person-handled column without `member_exit` must be a gate
 between AI stages (or the first column). The `linearflow` loader exposes YAML
-`strict` and `max_returns` on each status and appends the shared
+`strict` and `max_returns` on each status, appends the shared
 `workflow.circuit_breaker_rule` only to columns with `max_returns > 0` and
-`own_breaker: false`.
+`own_breaker: false`, and substitutes the `{{human_owner}}` / `{{max_returns}}`
+placeholders in every configured text (per-column counts for column
+instructions and the appended breaker, the workflow maximum elsewhere).
 
 | File | Change | Risk |
 | --- | --- | --- |
@@ -1480,8 +1497,8 @@ between AI stages (or the first column). The `linearflow` loader exposes YAML
 | `Dockerfile` | Add `./cmd/backfill_linear_pipeline` to the Go build list and copy the binary into the runtime image | Low. Build list/COPY lines only; re-apply on merges touching the Dockerfile binary list. |
 | `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` / `MemberExit` / `Strict` / `MaxReturns` fields; `Agent.Role` squad role label; `Declaration.ReuseNamedStatuses` / `RestoreArchivedStatuses` / `Squads`; project seeding fields removed | Low. Additive fields on the custom pipeline declaration. |
 | `server/internal/custom/pipeline/validate.go` | Accept `ExecutorNone`; reject confirmation on non-agent/squad columns, skippable terminal columns, handoff on terminal/parked `backlog` columns, missing/out-of-order fixed statuses (`todo`/`done`/`cancelled` required; `backlog`/`blocked` optional with fixed positions), `max_returns` outside 0–20 or without a `blocked` column, and `{{status:<key>}}` references to unknown columns | Low. Only tightens validation for declarations; mirrors `issueworkflow` rules without importing upstream packages. |
-| `server/internal/custom/pipeline/seed.go` | `StoredStep`/`encodeSteps` carry `confirm_before_advance`, `skippable`, `strict` and `max_returns`; `resolveHandler` maps `ExecutorNone` to handler `none`; `ensureStatuses` returns resolved keys, restores archived statuses on opt-in, and `ensureWorkflow`/`encodeSteps` remap initial, next and back routes when `ReuseNamedStatuses` matches an existing status by name; `ensureSquadMembers` seeds declared member roles and fills a blank role on a seated member via `UpdateSquadMemberRole` while keeping a person-set role; `Upgrade` rewrites an older workflow in place; seeds declared standalone squads (`Declaration.Squads`); no project is created or bound | Low. Additive JSON fields; existing declarations encode as before; reuse/restore/upgrade paths only run for declarations that opt in. |
-| `server/internal/custom/linearflow/config.go` + `config/default/{pipeline.yaml,agents/*.md,instructions/*.md}` | YAML `strict`/`max_returns` fields mapped to `pipeline.Column`; shared `workflow.circuit_breaker_rule` appended only when `max_returns > 0 && !own_breaker`; default seed uses `blocked` (platform built-in), strict routing with `max_returns: 3` on agent stages, repo-aligned branch/commit/PR rules (`origin/vertex-dev`, `docs/branch-naming.md`, `MULT-<编号>` commits), no invented protocol markers; squad documented as a seed-only roster | Low. Own custom package; defaults are data, external overrides still replace them wholesale. |
+| `server/internal/custom/pipeline/seed.go` | `StoredStep`/`encodeSteps` carry `confirm_before_advance`, `skippable`, `strict` and `max_returns`; `resolveHandler` maps `ExecutorNone` to handler `none`; `ensureStatuses` returns resolved keys, restores archived statuses on opt-in, and `ensureWorkflow`/`encodeSteps` remap initial, next and back routes when `ReuseNamedStatuses` matches an existing status by name; `ensureSquadMembers` seeds declared member roles and fills a blank role on a seated member via `UpdateSquadMemberRole` while keeping a person-set role; `Upgrade` rewrites an older workflow in place; seeds declared standalone squads (`Declaration.Squads`); `ensureAgents` seeds declared agents with `permission_mode: public_to` and an idempotent workspace `agent_invocation_target` row (and upgrades an existing owner-seeded `private` agent of the same name/owner, never a member's own agent), so every workspace member can dispatch pipeline agents; no project is created or bound | Low. Additive JSON fields; existing declarations encode as before; reuse/restore/upgrade paths only run for declarations that opt in. |
+| `server/internal/custom/linearflow/config.go` + `config/default/{pipeline.yaml,agents/*.md,instructions/*.md}` | YAML `strict`/`max_returns` fields mapped to `pipeline.Column`; shared `workflow.circuit_breaker_rule` appended only when `max_returns > 0 && !own_breaker`; `{{human_owner}}`/`{{max_returns}}` placeholders substituted at load (per-column count for column instructions and the appended breaker, workflow max elsewhere); default seed uses `blocked` (platform built-in), strict routing with `max_returns: 3` on the returning agent stages (no return route on `flow_design`), dedicated gate briefs `instructions/{design-review,acceptance,blocked}.md` for the manual gates, no `skippable` stage, repo-aligned branch/commit/PR rules (`origin/vertex-dev`, `docs/branch-naming.md`, `MULT-<编号>` commits), no invented protocol markers; squad documented as a seed-only roster | Low. Own custom package; defaults are data, external overrides still replace them wholesale. |
 | `server/internal/issueworkflow/issueworkflow.go` | Additive optional `Step`/`storedStep` fields (`confirm_before_advance`, `skippable`), decode/encode round-trip, `NormalizeHandoff` clears confirmation off agent/squad columns, `Validate`/`ValidateHandoff` reject confirmation on non-agent columns and skippable terminal statuses; legacy step-command briefs tell a confirm stage to hold the issue | **Medium.** Touches upstream workflow engine structs and validation; edits are additive and JSON round-trip is covered by `TestEncodeStepsRoundTripsStageFlags`. Re-apply on merges touching `issueworkflow`. |
 | `server/internal/issueworkflow/statusmap.go` | Status map entries note confirmation/skip; current confirm stage adds a "do not move the issue" instruction | Low. Additive brief lines only for steps carrying the new flags. |
 | `server/internal/handler/issue_workflow.go` | New optional `confirm_before_advance` / `skippable` payload/input fields mapped in `stepToPayload`, `payloadToStep`, `resolveStepInputs` | Low. Additive fields; omitted fields stay false. |
@@ -1507,12 +1524,14 @@ between AI stages (or the first column). The `linearflow` loader exposes YAML
 项目迁移的 `MoveTarget` 同样兜底 `todo`，导致提交被拒并返回
 `status "todo" is not part of this project's workflow ...`。
 
-修复为「起始状态取工作流首个状态，仅在工作流未知/为空时回落 `todo`」：
+修复为「起始状态优先取工作流配置的 `initial_status_key`，否则取 `todo`（若列出），
+再否则取工作流首个状态；工作流未知/为空时回落 `todo`」：
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/issueworkflow/issueworkflow.go` | `Definition.DefaultStatus()` 返回 `todo`（若列出）或首个步骤；`MoveTarget` 兜底改为 `DefaultStatus()` | **Medium.** Upstream workflow engine helper used by create/move paths; registered in the existing `issueworkflow` seam. |
-| `server/internal/handler/issue.go` | `CreateIssue` 在请求未显式指定状态时，若默认 `todo` 不在项目/默认工作流内，改用该工作流的 `DefaultStatus()` 并重新校验 | **Medium.** Inside upstream `CreateIssue` body; explicit invalid statuses are still rejected. Covered by `TestCreateIssueWithoutStatusStartsOnTheWorkflowFirstStatus`. |
+| `server/internal/issueworkflow/issueworkflow.go` | Additive `Definition.InitialStatusKey` (decoded from the stored `issue_workflow.initial_status_key` column, only trusted when the key exists in the steps); `Definition.DefaultStatus()` returns the configured initial column, else `todo` (if listed), else the first step; `MoveTarget` fallback uses `DefaultStatus()` | **Medium.** Upstream workflow engine structs/helper used by create/move paths; edits are additive. Covered by `TestDefaultStatusPrefersTheConfiguredInitialColumn` and `TestDecodeCarriesTheInitialStatusKey`. Re-apply on merges touching `issueworkflow`. |
+| `server/internal/handler/issue.go` | `CreateIssue` without an explicit status always starts the issue on the effective workflow's `DefaultStatus()` (configured initial column first) and re-runs workflow validation; explicit statuses keep their existing validation | **Medium.** Inside upstream `CreateIssue` body; explicit invalid statuses are still rejected. Covered by `TestCreateIssueWithoutStatusStartsOnTheWorkflowFirstStatus` and `TestCreateIssueWithoutStatusStartsOnTheConfiguredInitialStatus`. |
+| `server/internal/service/issue.go` | `createOnce` fallback status changed from `todo` to `def.DefaultStatus()` | Low. Same helper, now honors the configured initial column for non-handler creation paths (autopilot/channel/task). |
 | `packages/core/issue-workflows/queries.ts`、`packages/core/issue-workflows/index.ts` | 新增导出 `workflowStartStatus(workflow)`（首列，未知/空回落 `todo`） | Low. Pure helper, additive export. |
 | `packages/views/modals/create-issue.tsx` | 状态兜底、工作流切换重置与状态字段默认隐藏判断改用 `workflowStartStatus(createWorkflow)` | Low. Only changes the fallback when a workflow rejects the current status; ordinary workflows starting at `todo` keep behavior. |
 | `packages/core/issue-workflows/queries.test.ts`、`packages/views/modals/create-issue.test.tsx` | 覆盖无 `todo` 工作流的起始状态与创建提交 | Low. Tests only. |

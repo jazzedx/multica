@@ -181,7 +181,11 @@ type Definition struct {
 	ID        pgtype.UUID
 	Name      string
 	IsDefault bool
-	Steps     []Step
+	// InitialStatusKey is the column a new issue starts in, from the stored
+	// row. Empty means unconfigured; DefaultStatus then falls back to todo,
+	// the first column, or todo.
+	InitialStatusKey string
+	Steps            []Step
 }
 
 // HandsOff reports whether entering the step reassigns the issue.
@@ -221,7 +225,13 @@ func Decode(row db.IssueWorkflow) (Definition, error) {
 	if err != nil {
 		return Definition{}, err
 	}
-	return Definition{ID: row.ID, Name: row.Name, IsDefault: row.IsDefault, Steps: steps}, nil
+	return Definition{
+		ID:               row.ID,
+		Name:             row.Name,
+		IsDefault:        row.IsDefault,
+		InitialStatusKey: strings.TrimSpace(row.InitialStatusKey),
+		Steps:            steps,
+	}, nil
 }
 
 // DecodeSteps parses a stored steps array, normalizing a missing handler to
@@ -314,9 +324,13 @@ func (d Definition) Has(key string) bool {
 	return ok
 }
 
-// DefaultStatus is where a new issue starts in this workflow: todo when the
-// workflow lists it, else its first step. Custom pipelines may omit todo.
+// DefaultStatus is where a new issue starts in this workflow: the configured
+// initial column when the row names one it lists, else todo when the workflow
+// lists it, else its first step. Custom pipelines may omit todo.
 func (d Definition) DefaultStatus() string {
+	if d.InitialStatusKey != "" && d.Has(d.InitialStatusKey) {
+		return d.InitialStatusKey
+	}
 	if d.Has(StartStatus) {
 		return StartStatus
 	}
