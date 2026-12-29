@@ -65,9 +65,8 @@ const (
 
 // Strong-reminder fallback copy (VTX-410 B): while the Xiaowei strong
 // reminder permission is not granted, a critical alert is delivered to the
-// notification center with a heavier title prefix and an explanatory line.
+// notification center with a line that explains the weaker channel.
 const (
-	criticalTitlePrefix  = "【严重】"
 	criticalFallbackNote = "严重告警：当前仅通过 WeLink 通知中心提醒，未启用强提醒。"
 )
 

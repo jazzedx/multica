@@ -649,105 +649,216 @@ func (h *Handler) WelinkEntryScript(w http.ResponseWriter, r *http.Request) {
 }
 
 // welinkEntryScript is the entry page logic, kept out of the HTML so the CSP
-// stays inline-free. It loads the WeLink JSAPI dynamically, races
-// getAuthCode against a timeout (a plain browser has no native bridge and the
-// promise may never settle), and posts the code with the signed state.
+// stays inline-free. The page opens on a confirm card ("授权 Vertex Multica");
+// only after the member confirms does it load the WeLink JSAPI dynamically,
+// race getAuthCode against a timeout (a plain browser has no native bridge and
+// the promise may never settle), and post the code with the signed state.
 const welinkEntryScript = `(function () {
   var params = new URLSearchParams(location.search);
   var state = params.get("state") || "";
-  var statusEl = document.getElementById("status");
-  var detailEl = document.getElementById("detail");
-  function setStatus(cls, text, detail) {
-    statusEl.className = "state " + cls;
-    statusEl.textContent = text;
-    detailEl.textContent = detail || "";
+  var body = document.body;
+  var appId = body.getAttribute("data-app-id") || "";
+  var sdkUrl = body.getAttribute("data-sdk") || "";
+  var bindEndpoint = body.getAttribute("data-bind-endpoint") || "/api/welink/bind/lightapp";
+  var views = {
+    confirm: document.getElementById("view-confirm"),
+    progress: document.getElementById("view-progress"),
+    success: document.getElementById("view-success"),
+    error: document.getElementById("view-error")
+  };
+  var errorStatusEl = document.getElementById("error-status");
+  var errorDetailEl = document.getElementById("error-detail");
+  function show(name) {
+    Object.keys(views).forEach(function (key) {
+      if (views[key]) views[key].className = "card" + (key === name ? "" : " hidden");
+    });
   }
-  function fail(text, detail) { setStatus("err", text, detail || ""); }
-  function succeed() { setStatus("ok", "绑定成功，可以关闭本页面。", "Bound. You can close this page."); }
+  function fail(status, detail) {
+    errorStatusEl.textContent = status;
+    errorDetailEl.textContent = detail || "";
+    show("error");
+  }
+  function succeed() { show("success"); }
+
   if (!state) {
-    fail("缺少绑定状态 / missing state", "请从 Multica 应用页重新获取二维码。 / Re-open the QR from the Multica Apps page.");
+    fail("缺少绑定状态", "请返回 Vertex Multica 应用页重新获取二维码。");
     return;
   }
-  var appId = document.body.getAttribute("data-app-id") || "";
   if (!appId) {
-    fail("WeLink 应用未配置 / WeLink app not configured", "请联系平台管理员在 Multica 设置 › 集成 › WeLink 通知中保存凭据。");
+    fail("WeLink 应用未配置", "请联系平台管理员在 Vertex Multica 设置 › 集成 › WeLink 通知中保存凭据。");
     return;
   }
-  var tries = 0;
-  var sdkLoaded = false;
-  function capture() {
+  if (!window.fetch || !window.Promise) {
+    fail("当前 WeLink 版本过低", "请在手机 WeLink 客户端内打开本页面。");
+    return;
+  }
+
+  var sdkPromise = null;
+  function loadSdk() {
     if (window.HWH5 && typeof window.HWH5.getAuthCode === "function") {
+      return Promise.resolve();
+    }
+    if (sdkPromise) return sdkPromise;
+    sdkPromise = new Promise(function (resolve, reject) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        reject(new Error("sdk_timeout"));
+      }, 8000);
+      var sdk = document.createElement("script");
+      sdk.src = sdkUrl;
+      sdk.async = true;
+      sdk.onload = function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (window.HWH5 && typeof window.HWH5.getAuthCode === "function") resolve();
+        else reject(new Error("sdk_unavailable"));
+      };
+      sdk.onerror = function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error("sdk_load_failed"));
+      };
+      document.head.appendChild(sdk);
+    });
+    return sdkPromise;
+  }
+
+  function capture() {
+    show("progress");
+    loadSdk().then(function () {
       var authTimeout = setTimeout(function () {
-        fail("WeLink 免登超时 / getAuthCode timeout", "当前环境没有 WeLink 客户端桥接或桥接未响应。请在 WeLink 客户端内打开，或在 Multica 用工号绑定。 / No WeLink bridge in this environment; open in the WeLink client or bind by employee number in Multica.");
+        fail("WeLink 免登超时", "当前环境没有 WeLink 客户端桥接或桥接未响应。请在手机 WeLink 客户端内打开，或在 Vertex Multica 中用工号绑定。");
       }, 6000);
       Promise.resolve(window.HWH5.getAuthCode({ clientId: appId })).then(function (res) {
         clearTimeout(authTimeout);
         var code = res && (res.code || (res.data && res.data.code));
-        if (!code) { fail("未取到免登授权码 / no auth code", JSON.stringify(res || {})); return; }
-        fetch("/api/welink/bind/lightapp", {
+        if (!code) {
+          fail("未取到免登授权码", "请返回 Vertex Multica 应用页重试，或在 Vertex Multica 中用工号绑定。");
+          return;
+        }
+        fetch(bindEndpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ state: state, code: code })
         }).then(function (resp) {
-          return resp.json().then(function (body) { return [resp.status, body]; });
+          return resp.json().then(function (data) { return [resp.status, data]; });
         }).then(function (pair) {
           if (pair[0] === 200 && pair[1] && pair[1].status === "bound") {
             succeed();
             return;
           }
-          fail("绑定失败 / bind failed", String((pair[1] && (pair[1].error || pair[1].code)) || pair[0]));
-        }).catch(function (e) { fail("绑定请求失败 / request failed", String(e)); });
-      }).catch(function (e) {
+          fail("授权失败", "请返回 Vertex Multica 应用页重新获取二维码，或在 Vertex Multica 中用工号绑定。");
+        }).catch(function () {
+          fail("授权请求失败", "请检查网络后重试，或返回 Vertex Multica 应用页重新获取二维码。");
+        });
+      }).catch(function () {
         clearTimeout(authTimeout);
-        fail("免登授权失败 / getAuthCode failed", String((e && e.message) || e));
+        fail("免登授权失败", "请返回 Vertex Multica 应用页重试，或在 Vertex Multica 中用工号绑定。");
       });
-      return;
-    }
-    if (tries++ < 20) { setTimeout(capture, 300); return; }
-    fail("当前环境不支持 WeLink 免登 / JSAPI unavailable", "请在手机 WeLink 客户端内扫码打开本页面，或改在 Multica 中用工号绑定。 / Open in the mobile WeLink client, or bind by employee number in Multica.");
+    }).catch(function (err) {
+      var reason = String((err && err.message) || err);
+      if (reason === "sdk_load_failed") {
+        fail("WeLink JSAPI 加载失败", "请检查网络后重试，或在 Vertex Multica 中用工号绑定。");
+      } else {
+        fail("当前环境不支持 WeLink 免登", "请在手机 WeLink 客户端内扫码打开本页面，或在 Vertex Multica 中用工号绑定。");
+      }
+    });
   }
-  var sdk = document.createElement("script");
-  sdk.src = "https://open.welink.huaweicloud.com/wecode/docs/jsapi/2.0.1/hwh5-cloudonline.js";
-  sdk.async = true;
-  sdk.onload = function () { sdkLoaded = true; capture(); };
-  sdk.onerror = function () { fail("WeLink JSAPI 加载失败 / JSAPI load failed", "请检查网络后重试，或改在 Multica 中用工号绑定。 / Check the network, or bind by employee number in Multica."); };
-  document.head.appendChild(sdk);
-  setTimeout(function () {
-    if (!sdkLoaded) {
-      fail("WeLink JSAPI 不可用 / JSAPI unavailable", "请在手机 WeLink 客户端内扫码打开本页面，或改在 Multica 中用工号绑定。 / Open in the mobile WeLink client, or bind by employee number in Multica.");
-    }
-  }, 8000);
+
+  var confirmBtn = document.getElementById("confirm");
+  if (confirmBtn) confirmBtn.addEventListener("click", function () {
+    confirmBtn.disabled = true;
+    capture();
+  });
+  var retryBtn = document.getElementById("retry");
+  if (retryBtn) retryBtn.addEventListener("click", function () {
+    retryBtn.disabled = true;
+    capture();
+  });
 })();`
 
-// welinkEntryPageHTML builds the standalone entry page. It is intentionally
-// vanilla: it runs inside the WeLink webview without the multica bundle, and
-// the app id is the only server-side value it embeds (the secret never is).
-// The page logic lives in /api/welink/entry.js so the CSP stays inline-free.
+// welinkEntryPageHTML builds the standalone entry page shown inside the WeLink
+// webview after a scan: a confirm card ("授权 Vertex Multica") first, then the
+// processing state, a productized success page, or an error card with retry.
+// It is intentionally vanilla: it runs without the multica bundle, and the app
+// id is the only server-side value it embeds (the secret never is). The page
+// logic lives in /api/welink/entry.js so the CSP stays inline-free.
 func welinkEntryPageHTML(appID string) string {
 	appIDJSON, err := json.Marshal(appID)
 	if err != nil {
 		appIDJSON = []byte(`""`)
 	}
+	sdkJSON, _ := json.Marshal(welinkJSAPIScript)
 	return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Multica · WeLink 绑定</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>授权 Vertex Multica</title>
 <style>
-body{margin:0;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:#f6f7f8;color:#1f2328;display:flex;min-height:100vh;align-items:center;justify-content:center}
-main{max-width:440px;padding:28px 24px;text-align:center}
-h1{font-size:18px;margin:0 0 10px}
-.state{font-size:15px;font-weight:600;margin:4px 0;line-height:1.6}
-.detail{font-size:12px;color:#8b949e;margin:6px 0 0;line-height:1.6;word-break:break-all}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6f7;color:#1f2328;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px 16px}
+main{width:100%;max-width:400px}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:28px 24px;text-align:center}
+.hidden{display:none}
+.brand{display:inline-flex;align-items:center;gap:8px;margin-bottom:20px}
+.logo{display:inline-flex;width:28px;height:28px;border-radius:7px;background:#1f2328;color:#fff;font-size:15px;font-weight:700;align-items:center;justify-content:center}
+.brand-name{font-size:13px;font-weight:600;letter-spacing:.01em;color:#1f2328}
+h1{font-size:19px;font-weight:600;margin:0 0 8px;line-height:1.4}
+.desc{font-size:14px;color:#57606a;margin:0;line-height:1.65}
+.scopes{list-style:none;margin:18px 0 0;padding:14px 16px;background:#f6f8fa;border-radius:8px;text-align:left}
+.scopes li{font-size:13px;color:#57606a;line-height:1.7;padding-left:14px;position:relative}
+.scopes li::before{content:"";position:absolute;left:0;top:.72em;width:4px;height:4px;border-radius:50%;background:#8c959f}
+.btn{display:block;width:100%;margin-top:20px;padding:11px 16px;font-size:15px;font-weight:600;border-radius:8px;border:1px solid #d0d7de;background:#fff;color:#1f2328;cursor:pointer}
+.btn.primary{background:#1f2328;border-color:#1f2328;color:#fff}
+.btn:disabled{opacity:.6}
+.hint{font-size:12px;color:#8b949e;margin:14px 0 0;line-height:1.6}
+.state{font-size:15px;font-weight:600;margin:12px 0 0;line-height:1.6}
+.detail{font-size:12px;color:#8b949e;margin:8px 0 0;line-height:1.6;word-break:break-word}
 .ok{color:#1a7f37}.err{color:#cf222e}.wait{color:#57606a}
+.check,.mark{display:inline-flex;width:44px;height:44px;border-radius:50%;align-items:center;justify-content:center;font-size:22px;font-weight:700;margin-bottom:14px}
+.check{background:#dafbe1;color:#1a7f37}
+.mark{background:#ffebe9;color:#cf222e}
+.spinner{display:inline-block;width:26px;height:26px;border:2px solid #d0d7de;border-top-color:#1f2328;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 </style>
 </head>
-<body data-app-id=` + string(appIDJSON) + `>
+<body data-app-id=` + string(appIDJSON) + ` data-sdk=` + string(sdkJSON) + ` data-bind-endpoint="/api/welink/bind/lightapp">
 <main>
-<h1>Multica · 绑定 WeLink / Bind WeLink</h1>
-<p id="status" class="state wait">正在获取 WeLink 身份… / Capturing WeLink identity…</p>
-<p id="detail" class="detail"></p>
+<section id="view-confirm" class="card">
+  <div class="brand"><span class="logo" aria-hidden="true">V</span><span class="brand-name">Vertex Multica</span></div>
+  <h1>授权 Vertex Multica</h1>
+  <p class="desc">绑定你的 WeLink 账号，接收任务阻塞与运维告警通知。</p>
+  <ul class="scopes">
+    <li>读取你的 WeLink 身份，用于消息推送</li>
+    <li>仅用于通知投递，不会访问其他 WeLink 数据</li>
+  </ul>
+  <button id="confirm" class="btn primary" type="button">确认授权</button>
+  <p class="hint">请在 WeLink 客户端内完成授权</p>
+</section>
+<section id="view-progress" class="card hidden">
+  <span class="spinner" aria-hidden="true"></span>
+  <p class="state wait">正在获取 WeLink 身份…</p>
+  <p class="detail">Authorization in progress…</p>
+</section>
+<section id="view-success" class="card hidden">
+  <span class="check" aria-hidden="true">✓</span>
+  <h1>授权成功</h1>
+  <p class="state ok">已成功授权 Vertex Multica</p>
+  <p class="desc">你的 WeLink 账号已绑定，现在可以接收来自 Vertex Multica 的任务与告警通知。</p>
+  <p class="hint">可以关闭本页面，返回 Vertex Multica 继续操作。</p>
+</section>
+<section id="view-error" class="card hidden">
+  <span class="mark" aria-hidden="true">!</span>
+  <h1>授权未完成</h1>
+  <p id="error-status" class="state err"></p>
+  <p id="error-detail" class="detail"></p>
+  <button id="retry" class="btn" type="button">重新授权</button>
+</section>
 </main>
 <script src="/api/welink/entry.js"></script>
 </body>

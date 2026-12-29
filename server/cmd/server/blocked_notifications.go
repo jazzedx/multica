@@ -84,6 +84,65 @@ func startBlockedNotices(ctx context.Context, bus *events.Bus, q *db.Queries, h 
 			}
 		}()
 	}
+	if n.welink != nil {
+		// The WeLink blocked_task channel is policy-driven: it follows the
+		// issue's status transition directly instead of the inbox fanout, so
+		// the member who moved the issue to blocked (or anyone not subscribed
+		// to it) still gets the WeLink card when the policy names them.
+		welinkJobs := subscribeWelinkBlockedIssues(bus)
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case job := <-welinkJobs:
+					n.queueWelinkIssue(ctx, job)
+				}
+			}
+		}()
+	}
+}
+
+// welinkBlockedEvent is one issue transition into blocked, queued for the
+// WeLink blocked_task channel.
+type welinkBlockedEvent struct {
+	workspaceID pgtype.UUID
+	issueID     pgtype.UUID
+}
+
+// subscribeWelinkBlockedIssues watches issue:updated for a status transition
+// into blocked. The inbox item is not needed: only the issue identity travels
+// through the channel and the worker re-checks the issue and the policy.
+func subscribeWelinkBlockedIssues(bus *events.Bus) <-chan welinkBlockedEvent {
+	jobs := make(chan welinkBlockedEvent, 256)
+	bus.Subscribe(protocol.EventIssueUpdated, func(e events.Event) {
+		payload, _ := e.Payload.(map[string]any)
+		if changed, _ := payload["status_changed"].(bool); !changed {
+			return
+		}
+		issue, ok := payload["issue"].(handler.IssueResponse)
+		if !ok || issue.Status != issuestatus.Blocked {
+			return
+		}
+		prev, _ := payload["prev_status"].(string)
+		if prev == "" || prev == issuestatus.Blocked {
+			return
+		}
+		ws, err := util.ParseUUID(e.WorkspaceID)
+		if err != nil {
+			return
+		}
+		issueID, err := util.ParseUUID(issue.ID)
+		if err != nil {
+			return
+		}
+		select {
+		case jobs <- welinkBlockedEvent{workspaceID: ws, issueID: issueID}:
+		default:
+			slog.Warn("weLink blocked issue queue full", "issue_id", issue.ID)
+		}
+	})
+	return jobs
 }
 
 func enteredBlocked(raw []byte) bool {
@@ -193,7 +252,25 @@ func (n blockedNotifier) queueWelink(ctx context.Context, job db.GetInboxItemInW
 	if err != nil || issue.Status != issuestatus.Blocked {
 		return
 	}
-	workspace, err := n.q.GetWorkspace(ctx, item.WorkspaceID)
+	n.enqueueWelinkBlocked(ctx, item.WorkspaceID, issue)
+}
+
+// queueWelinkIssue handles the policy-driven path: an issue moved into blocked
+// is offered to the workspace's blocked_task policy recipients whether or not
+// an inbox item was created for them.
+func (n blockedNotifier) queueWelinkIssue(ctx context.Context, job welinkBlockedEvent) {
+	if n.welink == nil {
+		return
+	}
+	issue, err := n.q.GetIssueInWorkspaceWithoutDescription(ctx, db.GetIssueInWorkspaceWithoutDescriptionParams{WorkspaceID: job.workspaceID, ID: job.issueID})
+	if err != nil || issue.Status != issuestatus.Blocked {
+		return
+	}
+	n.enqueueWelinkBlocked(ctx, job.workspaceID, issue)
+}
+
+func (n blockedNotifier) enqueueWelinkBlocked(ctx context.Context, ws pgtype.UUID, issue db.GetIssueInWorkspaceWithoutDescriptionRow) {
+	workspace, err := n.q.GetWorkspace(ctx, ws)
 	if err != nil {
 		return
 	}
@@ -202,7 +279,7 @@ func (n blockedNotifier) queueWelink(ctx context.Context, job db.GetInboxItemInW
 	if base, err := url.Parse(n.appURL); err == nil && base.Scheme == "https" && base.Hostname() != "" && base.User == nil && base.RawQuery == "" && base.Fragment == "" {
 		link = channel.IssueWebLink(n.appURL, workspace.Slug, identifier)
 	}
-	ws, projectID := item.WorkspaceID, issue.ProjectID
+	projectID := issue.ProjectID
 	allow := func(ctx context.Context, userID string) (bool, error) {
 		uid, err := util.ParseUUID(userID)
 		if err != nil {
@@ -221,16 +298,16 @@ func (n blockedNotifier) queueWelink(ctx context.Context, job db.GetInboxItemInW
 		}
 		return hidden.CanSeeProject(projectID), nil
 	}
-	content := identifier + " · 任务被阻塞"
+	msg := welink.BlockedTaskMessage(identifier, issue.Title, n.appURL)
 	if err := n.welink(ctx, welinkBlockedJob{
-		workspaceID: util.UUIDToString(item.WorkspaceID),
+		workspaceID: util.UUIDToString(ws),
 		issueID:     util.UUIDToString(issue.ID),
-		title:       issue.Title,
-		content:     content,
+		title:       msg.Title,
+		content:     msg.Content,
 		link:        link,
 		allow:       allow,
 	}); err != nil {
-		slog.Warn("blocked notice WeLink enqueue failed", "item_id", util.UUIDToString(item.ID), "error", err)
+		slog.Warn("blocked notice WeLink enqueue failed", "issue_id", util.UUIDToString(issue.ID), "error", err)
 	}
 }
 

@@ -55,25 +55,35 @@ func TestEvaluateSampleOpsAlerts(t *testing.T) {
 func TestOpsAlertMessageStrongReminderFallback(t *testing.T) {
 	cfg := DefaultConfig()
 	critical := OpsAlert{Key: "cpu", Level: LevelCritical, Title: "s1 CPU 使用率过高", Content: "CPU 95%"}
-	msg := OpsAlertMessage(cfg, critical, "https://app.example.test/ws/boards")
-	if msg.Title != criticalTitlePrefix+critical.Title {
-		t.Errorf("critical title = %q, want prefix %q", msg.Title, criticalTitlePrefix)
+	msg := OpsAlertMessage(cfg, critical, "https://app.example.test/ws/boards?view=ops")
+	if msg.Title != "【Multica通知】您有一条运维告警" {
+		t.Errorf("critical title = %q", msg.Title)
 	}
-	if msg.Content == critical.Content || !strings.Contains(msg.Content, criticalFallbackNote) {
-		t.Errorf("critical content = %q, want the fallback note", msg.Content)
+	if !strings.Contains(msg.Content, "运维看板 · "+critical.Title) {
+		t.Errorf("critical content = %q, want the ops board scene and alert title", msg.Content)
 	}
-	if msg.URLPath != "https://app.example.test/ws/boards" {
+	if !strings.Contains(msg.Content, critical.Content) || !strings.Contains(msg.Content, criticalFallbackNote) {
+		t.Errorf("critical content = %q, want the alert detail and fallback note", msg.Content)
+	}
+	if !strings.Contains(msg.Content, "详细请访问: https://app.example.test") {
+		t.Errorf("critical content = %q, want the app home link", msg.Content)
+	}
+	if msg.URLPath != "https://app.example.test/ws/boards?view=ops" {
 		t.Errorf("urlPath = %q", msg.URLPath)
 	}
 	// A warning is not escalated, and an approved strong reminder turns the
 	// fallback copy off.
 	warning := OpsAlert{Key: "cpu", Level: LevelWarning, Title: "warning", Content: "CPU 85%"}
-	if got := OpsAlertMessage(cfg, warning, ""); got.Title != warning.Title || got.Content != warning.Content {
+	got := OpsAlertMessage(cfg, warning, "")
+	if got.Title != "【Multica通知】您有一条运维告警" || !strings.Contains(got.Content, "运维看板 · warning") {
 		t.Errorf("warning message changed: %+v", got)
 	}
+	if strings.Contains(got.Content, criticalFallbackNote) {
+		t.Errorf("warning content = %q, should not carry the critical note", got.Content)
+	}
 	cfg.StrongReminder = true
-	if got := OpsAlertMessage(cfg, critical, ""); got.Title != critical.Title {
-		t.Errorf("strong-reminder title = %q, want unprefixed", got.Title)
+	if got := OpsAlertMessage(cfg, critical, ""); strings.Contains(got.Content, criticalFallbackNote) {
+		t.Errorf("strong-reminder content = %q, want no fallback note", got.Content)
 	}
 }
 
