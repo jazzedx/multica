@@ -1932,7 +1932,7 @@ export function createIssueDialogContentClass(isExpanded: boolean) {
     "max-sm:h-full!",
     isExpanded
       ? "max-sm:max-w-full! max-sm:max-h-full sm:!h-5/6 sm:!max-w-4xl"
-      : "!max-w-[calc(100%-1.5rem)] sm:!h-[26rem] sm:!max-w-2xl",
+      : "!max-w-[calc(100%-1.5rem)] sm:!h-[36rem] sm:!max-w-2xl",
   );
 }
 
