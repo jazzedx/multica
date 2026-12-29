@@ -5,6 +5,7 @@ import { useIssueCreateSettingsStore } from "@multica/core/issues/stores/issue-c
 import type { IssueRelationSuggestion } from "@multica/core/types";
 import { useIssueRelationSuggestions } from "./use-issue-relation-suggestions";
 import {
+  IssueRelationSuggestionHint,
   IssueRelationSuggestionPanel,
   type PendingIssueRelation,
 } from "./issue-relation-suggestion-panel";
@@ -27,6 +28,7 @@ export function CreateIssueRelationSuggestions({
   onView,
   onAppend,
   className,
+  variant = "panel",
 }: {
   useDraft?: typeof useIssueDraftStore;
   workspaceId: string;
@@ -40,6 +42,7 @@ export function CreateIssueRelationSuggestions({
   onView: (item: IssueRelationSuggestion) => void;
   onAppend: (item: IssueRelationSuggestion) => void;
   className?: string;
+  variant?: "panel" | "hint";
 }) {
   const title = useDraft((s) => s.draft.title);
   const description = useDraft((s) => s.draft.description);
@@ -50,21 +53,24 @@ export function CreateIssueRelationSuggestions({
     enabled: showRelationSuggestions,
   });
   if (!showRelationSuggestions) return null;
-  return (
-    <IssueRelationSuggestionPanel
-      className={className}
-      items={suggestions.items}
-      loading={suggestions.loading}
-      failed={suggestions.failed}
-      pending={pending}
-      onView={onView}
-      onAppend={onAppend}
-      onLink={onLink}
-      onUnlink={onUnlink}
-      onIgnore={() => {
-        suggestions.dismiss();
-        onClear();
-      }}
-    />
-  );
+  const onIgnore = () => {
+    suggestions.dismiss();
+    onClear();
+  };
+  const shared = {
+    items: suggestions.items,
+    loading: suggestions.loading,
+    failed: suggestions.failed,
+    pending,
+    onView,
+    onAppend,
+    onLink,
+    onUnlink,
+    onIgnore,
+    className,
+  };
+  if (variant === "hint") {
+    return <IssueRelationSuggestionHint {...shared} />;
+  }
+  return <IssueRelationSuggestionPanel {...shared} />;
 }

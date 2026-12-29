@@ -17,7 +17,7 @@ vi.mock("../../navigation", () => ({
   ),
 }));
 
-import { IssueRelationSuggestionPanel } from "./issue-relation-suggestion-panel";
+import { IssueRelationSuggestionHint, IssueRelationSuggestionPanel } from "./issue-relation-suggestion-panel";
 
 afterEach(cleanup);
 
@@ -124,5 +124,52 @@ describe("IssueRelationSuggestionPanel", () => {
   it("shows a quiet failure line without blocking when suggestions fail", () => {
     renderPanel({ failed: true });
     expect(screen.getByText(/Suggestions are unavailable/)).toBeTruthy();
+  });
+});
+
+describe("IssueRelationSuggestionHint", () => {
+  function renderHint(props: Partial<Parameters<typeof IssueRelationSuggestionHint>[0]> = {}) {
+    const defaults = {
+      items: [],
+      loading: false,
+      failed: false,
+      pending: [],
+      onView: vi.fn(),
+      onAppend: vi.fn(),
+      onLink: vi.fn(),
+      onUnlink: vi.fn(),
+      onIgnore: vi.fn(),
+    };
+    return renderWithI18n(<IssueRelationSuggestionHint {...defaults} {...props} />);
+  }
+
+  it("renders nothing while there are no suggestions", () => {
+    const { container } = renderHint({ loading: true });
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("shows a one-line hint with the matched count and stays collapsed by default", () => {
+    renderHint({ items: [item(), item({ issue: { ...item().issue, id: "i-2", identifier: "VTX-2", title: "第二条" } })] });
+    expect(screen.getByTestId("issue-relation-count")).toHaveTextContent("2");
+    expect(screen.getByRole("button", { name: "Possibly related tasks (2)" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Link to existing task" })).toBeNull();
+  });
+
+  it("expands the list below on click with non-wrapping titles and links", () => {
+    const onLink = vi.fn();
+    renderHint({ items: [item()], onLink });
+    fireEvent.click(screen.getByRole("button", { name: "Possibly related tasks (1)" }));
+    const title = screen.getByRole("link", { name: "登录后页面空白" });
+    expect(title).toHaveClass("truncate", "whitespace-nowrap");
+    fireEvent.click(screen.getByLabelText("Link this task"));
+    expect(onLink).toHaveBeenCalledWith(expect.objectContaining({ relation_type: "related" }));
+  });
+
+  it("dismisses through the ignore button", () => {
+    const onIgnore = vi.fn();
+    renderHint({ items: [item()], onIgnore });
+    fireEvent.click(screen.getByRole("button", { name: "Possibly related tasks (1)" }));
+    fireEvent.click(screen.getByLabelText("Ignore suggestions"));
+    expect(onIgnore).toHaveBeenCalled();
   });
 });
