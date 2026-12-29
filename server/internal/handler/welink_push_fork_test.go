@@ -43,6 +43,7 @@ func newWelinkPushFixture(t *testing.T, name string) welinkPushFixture {
 		_, _ = testPool.Exec(ctx, `DELETE FROM welink_delivery_log WHERE workspace_id=$1`, f.wsID)
 		_, _ = testPool.Exec(ctx, `DELETE FROM welink_push_queue WHERE workspace_id=$1`, f.wsID)
 		_, _ = testPool.Exec(ctx, `DELETE FROM welink_notify_policy WHERE workspace_id=$1`, f.wsID)
+		_, _ = testPool.Exec(ctx, `DELETE FROM welink_notify_group WHERE workspace_id=$1`, f.wsID)
 		_, _ = testPool.Exec(ctx, `DELETE FROM welink_user_binding WHERE user_id = ANY($1::uuid[])`, []string{f.userID, f.other, f.admin})
 	})
 	return f
@@ -62,11 +63,20 @@ func (f welinkPushFixture) bind(t *testing.T, userID, welinkUserID, status strin
 func (f welinkPushFixture) policy(t *testing.T, event string, minLevel any, recipients ...string) {
 	t.Helper()
 	raw, _ := json.Marshal(recipients)
+	condition := `{}`
+	if minLevel != nil {
+		level, _ := minLevel.(string)
+		encoded, _ := json.Marshal(map[string]any{"level": map[string]any{"op": ">=", "val": level}})
+		condition = string(encoded)
+	}
 	if _, err := testPool.Exec(context.Background(), `
-		INSERT INTO welink_notify_policy (workspace_id, event, min_level, recipient_ids, channel)
-		VALUES ($1, $2, $3, $4::jsonb, 'notification_center')
-		ON CONFLICT (workspace_id, event) DO UPDATE SET min_level = EXCLUDED.min_level, recipient_ids = EXCLUDED.recipient_ids, updated_at = now()`,
-		f.wsID, event, minLevel, string(raw)); err != nil {
+		DELETE FROM welink_notify_policy WHERE workspace_id = $1 AND event = $2`, f.wsID, event); err != nil {
+		t.Fatalf("clear policy: %v", err)
+	}
+	if _, err := testPool.Exec(context.Background(), `
+		INSERT INTO welink_notify_policy (workspace_id, event, condition, min_level, recipient_ids, channel)
+		VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, 'notification_center')`,
+		f.wsID, event, condition, minLevel, string(raw)); err != nil {
 		t.Fatalf("insert policy: %v", err)
 	}
 }
@@ -86,10 +96,11 @@ func TestWelinkPushQueue_PolicyLevelFilterAndPerRecipientRows(t *testing.T) {
 	ctx := context.Background()
 	cfg := welink.DefaultConfig()
 
+	ws := welink.Workspace{ID: f.wsID}
 	// A warning alert passes the "warning and above" policy: one row per recipient.
-	created, err := welink.Enqueue(ctx, testPool, welink.EnqueueInput{
-		WorkspaceID: f.wsID, Event: welink.EventOpsAlert, EventRef: "evt-1", Level: welink.LevelWarning,
-		Message: welink.Message{Title: "CPU 告警", Content: "CPU 95%"}, TTL: time.Hour, Now: time.Now(),
+	created, err := welink.Enqueue(ctx, testPool, cfg, ws, welink.EventInput{
+		Event: welink.EventOpsAlert, EventRef: "evt-1", Fields: map[string]string{"level": welink.LevelWarning},
+		Message: &welink.Message{Title: "CPU 告警", Content: "CPU 95%"}, TTL: time.Hour, Now: time.Now(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -98,17 +109,17 @@ func TestWelinkPushQueue_PolicyLevelFilterAndPerRecipientRows(t *testing.T) {
 		t.Fatalf("rows = %d, want 2 (one per recipient)", created)
 	}
 	// An info alert is below the policy threshold.
-	created, err = welink.Enqueue(ctx, testPool, welink.EnqueueInput{
-		WorkspaceID: f.wsID, Event: welink.EventOpsAlert, EventRef: "evt-2", Level: welink.LevelInfo,
-		Message: welink.Message{Title: "info"}, TTL: time.Hour, Now: time.Now(),
+	created, err = welink.Enqueue(ctx, testPool, cfg, ws, welink.EventInput{
+		Event: welink.EventOpsAlert, EventRef: "evt-2", Fields: map[string]string{"level": welink.LevelInfo},
+		Message: &welink.Message{Title: "info"}, TTL: time.Hour, Now: time.Now(),
 	})
 	if err != nil || created != 0 {
 		t.Fatalf("below-threshold rows = %d, %v; want 0", created, err)
 	}
-	// The same event ref inside the dedupe window does not enqueue twice.
-	created, err = welink.Enqueue(ctx, testPool, welink.EnqueueInput{
-		WorkspaceID: f.wsID, Event: welink.EventOpsAlert, EventRef: "evt-1", Level: welink.LevelWarning,
-		Message: welink.Message{Title: "CPU 告警"}, TTL: time.Hour, DedupeWindow: time.Hour, Now: time.Now(),
+	// The same event ref inside the policy's dedupe window does not enqueue twice.
+	created, err = welink.Enqueue(ctx, testPool, cfg, ws, welink.EventInput{
+		Event: welink.EventOpsAlert, EventRef: "evt-1", Fields: map[string]string{"level": welink.LevelWarning},
+		Message: &welink.Message{Title: "CPU 告警"}, TTL: time.Hour, Now: time.Now(),
 	})
 	if err != nil || created != 0 {
 		t.Fatalf("deduped rows = %d, %v; want 0", created, err)
@@ -123,9 +134,11 @@ func TestWelinkPushWorker_RetryTTLAndUnbound(t *testing.T) {
 	// f.other stays unbound: its row must fail independently.
 	ctx := context.Background()
 	now := time.Now().Add(-time.Minute)
-	if _, err := welink.Enqueue(ctx, testPool, welink.EnqueueInput{
-		WorkspaceID: f.wsID, Event: welink.EventBlockedTask, EventRef: "issue:retry",
-		Message: welink.Message{Title: "任务被阻塞", Content: "VTX-1 · xxx"}, TTL: time.Hour, Now: now,
+	cfg0 := welink.DefaultConfig()
+	if _, err := welink.Enqueue(ctx, testPool, cfg0, welink.Workspace{ID: f.wsID}, welink.EventInput{
+		Event: welink.EventBlockedTask, EventRef: "issue:retry",
+		Fields:  map[string]string{"任务号": "VTX-1", "标题": "任务被阻塞"},
+		Message: &welink.Message{Title: "任务被阻塞", Content: "VTX-1 · xxx"}, TTL: time.Hour, Now: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -173,9 +186,10 @@ func TestWelinkPushWorker_RetryTTLAndUnbound(t *testing.T) {
 
 	// TTL expiry: a pending row past its expires_at turns expired, never sent.
 	// The blocked_task policy still has the bound recipient (other's row failed).
-	if _, err := welink.Enqueue(ctx, testPool, welink.EnqueueInput{
-		WorkspaceID: f.wsID, Event: welink.EventBlockedTask, EventRef: "issue:expire",
-		Message: welink.Message{Title: "expire me"}, TTL: time.Minute, Now: clock,
+	if _, err := welink.Enqueue(ctx, testPool, cfg0, welink.Workspace{ID: f.wsID}, welink.EventInput{
+		Event: welink.EventBlockedTask, EventRef: "issue:expire",
+		Fields:  map[string]string{"标题": "expire me"},
+		Message: &welink.Message{Title: "expire me"}, TTL: time.Minute, Now: clock,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -199,9 +213,9 @@ func TestWelinkPushWorker_51019MarksBindingNeedsFollow(t *testing.T) {
 	f.bind(t, f.userID, "wx-user", "bound")
 	ctx := context.Background()
 	now := time.Now().Add(-time.Minute)
-	if _, err := welink.Enqueue(ctx, testPool, welink.EnqueueInput{
-		WorkspaceID: f.wsID, Event: welink.EventOpsAlert, EventRef: "evt-51019", Level: welink.LevelCritical,
-		Message: welink.Message{Title: "CPU 告警"}, TTL: time.Hour, Now: now,
+	if _, err := welink.Enqueue(ctx, testPool, welink.DefaultConfig(), welink.Workspace{ID: f.wsID}, welink.EventInput{
+		Event: welink.EventOpsAlert, EventRef: "evt-51019", Fields: map[string]string{"level": welink.LevelCritical},
+		Message: &welink.Message{Title: "CPU 告警"}, TTL: time.Hour, Now: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +301,7 @@ func TestWelinkBlockedHook_EnqueuesForPolicyRecipients(t *testing.T) {
 	f.policy(t, welink.EventBlockedTask, nil, f.userID, f.other)
 	ctx := context.Background()
 	cfg := welink.DefaultConfig()
-	created, err := welink.EnqueueBlockedTask(ctx, testPool, cfg, f.wsID, "issue-1", "任务被阻塞", "VTX-1 · title", "", func(_ context.Context, userID string) (bool, error) {
+	created, err := welink.EnqueueBlockedTask(ctx, testPool, cfg, welink.Workspace{ID: f.wsID}, "issue-1", "VTX-1", "任务被阻塞", "", func(_ context.Context, userID string) (bool, error) {
 		return userID == f.userID, nil
 	}, time.Now())
 	if err != nil {
@@ -296,11 +310,11 @@ func TestWelinkBlockedHook_EnqueuesForPolicyRecipients(t *testing.T) {
 	if created != 1 {
 		t.Fatalf("rows = %d, want 1 after the recipient filter", created)
 	}
-	var payload string
-	if err := testPool.QueryRow(ctx, `SELECT payload->>'title' FROM welink_push_queue WHERE workspace_id=$1`, f.wsID).Scan(&payload); err != nil {
+	var title, content string
+	if err := testPool.QueryRow(ctx, `SELECT payload->>'title', payload->>'content' FROM welink_push_queue WHERE workspace_id=$1`, f.wsID).Scan(&title, &content); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(payload, "任务被阻塞") {
-		t.Errorf("payload title = %q", payload)
+	if !strings.Contains(title, "阻塞任务") || !strings.Contains(content, "任务被阻塞") {
+		t.Errorf("payload title = %q content = %q", title, content)
 	}
 }

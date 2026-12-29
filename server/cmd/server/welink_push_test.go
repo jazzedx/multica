@@ -46,7 +46,7 @@ func TestBlockedNotifierQueuesWelinkThirdChannel(t *testing.T) {
 		appURL:     "https://app.example.test",
 		retryDelay: time.Millisecond,
 		welink: func(ctx context.Context, job welinkBlockedJob) error {
-			_, err := welink.EnqueueBlockedTask(ctx, testPool, cfg, job.workspaceID, job.issueID, job.title, job.content, job.link, job.allow, time.Now())
+			_, err := welink.EnqueueBlockedTask(ctx, testPool, cfg, welink.Workspace{ID: job.workspaceID, Name: job.workspaceName}, job.issueID, job.identifier, job.title, job.link, job.allow, time.Now())
 			return err
 		},
 	}
@@ -109,7 +109,7 @@ func TestBlockedIssueTransitionQueuesWelinkForPolicyRecipient(t *testing.T) {
 		q:      db.New(testPool),
 		appURL: "https://app.example.test",
 		welink: func(ctx context.Context, job welinkBlockedJob) error {
-			_, err := welink.EnqueueBlockedTask(ctx, testPool, cfg, job.workspaceID, job.issueID, job.title, job.content, job.link, job.allow, time.Now())
+			_, err := welink.EnqueueBlockedTask(ctx, testPool, cfg, welink.Workspace{ID: job.workspaceID, Name: job.workspaceName}, job.issueID, job.identifier, job.title, job.link, job.allow, time.Now())
 			return err
 		},
 	}

@@ -22,88 +22,169 @@ type DBTX interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// EnqueueInput describes one event occurrence's push request. Enqueue reads
-// the workspace's policy for the event, filters recipient levels, and writes
-// one queue row per policy recipient (one recipient's failure can never block
-// another's).
-type EnqueueInput struct {
-	WorkspaceID string
-	Event       string
-	EventRef    string
-	Level       string // ops_alert only; empty for events without levels
-	Message     Message
-	TTL         time.Duration
-	// DedupeWindow suppresses a new row for the same event_ref + recipient
-	// written within the window. Zero disables dedupe.
-	DedupeWindow time.Duration
+// Workspace names the workspace an event belongs to. Name fills the
+// template's {工作区}; when empty Enqueue loads it from the workspace row.
+type Workspace struct {
+	ID   string
+	Name string
+}
+
+// EventInput describes one event occurrence for the generic enqueue path.
+// Fields carries the event's structured values: they feed both the policy's
+// condition schema and the event's notification template. Message optionally
+// overrides the template-rendered card.
+type EventInput struct {
+	Event    string
+	EventRef string
+	Fields   map[string]string
+	Message  *Message
+	URLPath  string
+	TTL      time.Duration
 	// AllowRecipient optionally filters the policy's recipients right before
 	// enqueueing (for example, a member without access to a private project).
 	AllowRecipient func(ctx context.Context, userID string) (bool, error)
 	Now            time.Time
 }
 
-// blockedDedupeWindow keeps a blocked-task notification from being enqueued
-// twice when several inbox items (one per subscriber) are processed for the
-// same blocked transition.
-const blockedDedupeWindow = 10 * time.Minute
-
 // Enqueue writes the queue rows for one event occurrence and returns how many
-// were created. A workspace with no policy for the event gets none. The mock
-// sender is inert, so this only stores rows; nothing leaves the process.
-func Enqueue(ctx context.Context, db DBTX, in EnqueueInput) (int, error) {
+// were created. It is generic: the event's catalog definition supplies the
+// condition schema and the template, the workspace's enabled policies for the
+// event are tried in sort_order (the first matching condition wins), their
+// recipient groups expand into members, and one queue row per recipient is
+// written with the policy's dedupe window. The mock sender is inert, so this
+// only stores rows; nothing leaves the process.
+func Enqueue(ctx context.Context, db DBTX, cfg Config, ws Workspace, in EventInput) (int, error) {
 	if in.Now.IsZero() {
 		in.Now = time.Now()
 	}
-	if !validEvent(in.Event) {
+	def, ok := LookupEvent(in.Event)
+	if !ok {
 		return 0, fmt.Errorf("weLink queue: unknown event %q", in.Event)
 	}
-	var policyID string
-	var minLevel *string
-	var rawRecipients []byte
-	err := db.QueryRow(ctx, `
-		SELECT id::text, min_level, recipient_ids
-		FROM welink_notify_policy
-		WHERE workspace_id = $1 AND event = $2`, in.WorkspaceID, in.Event).Scan(&policyID, &minLevel, &rawRecipients)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
+	if ws.ID == "" {
+		return 0, errors.New("weLink queue: workspace id is required")
 	}
+	if ws.Name == "" {
+		var name string
+		if err := db.QueryRow(ctx, `SELECT name FROM workspace WHERE id = $1`, ws.ID).Scan(&name); err == nil {
+			ws.Name = name
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return 0, err
+		}
+	}
+
+	rows, err := db.Query(ctx, `
+		SELECT id::text, condition, min_level, frequency, recipient_group_ids, recipient_ids
+		FROM welink_notify_policy
+		WHERE workspace_id = $1 AND event = $2 AND enabled = true
+		ORDER BY sort_order ASC, created_at ASC, id ASC`, ws.ID, in.Event)
 	if err != nil {
 		return 0, err
 	}
-	if in.Event == EventOpsAlert {
-		level := in.Level
-		if level == "" {
-			level = LevelInfo
-		}
-		threshold := ""
-		if minLevel != nil {
-			threshold = *minLevel
-		}
-		if !LevelAtLeast(level, threshold) {
-			return 0, nil
-		}
-		in.Level = level
+	type policyRow struct {
+		id        string
+		condition Condition
+		frequency Frequency
+		groupIDs  []string
+		legacyIDs []string
 	}
-	var recipients []string
-	if err := json.Unmarshal(rawRecipients, &recipients); err != nil {
-		return 0, fmt.Errorf("weLink queue: decode recipients: %w", err)
+	var policies []policyRow
+	for rows.Next() {
+		var row policyRow
+		var rawCondition, rawFrequency, rawGroups, rawRecipients []byte
+		var minLevel *string
+		if err := rows.Scan(&row.id, &rawCondition, &minLevel, &rawFrequency, &rawGroups, &rawRecipients); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		cond, err := ParseCondition(rawCondition)
+		if err != nil {
+			rows.Close()
+			return 0, err
+		}
+		// Legacy rows written before VTX-521 carry min_level instead of a
+		// condition: translate it against the event's schema.
+		if len(cond) == 0 && minLevel != nil && strings.TrimSpace(*minLevel) != "" {
+			if _, hasLevel := conditionField(def, "level"); hasLevel {
+				cond = Condition{"level": {Op: ConditionOpGte, Val: strings.TrimSpace(*minLevel)}}
+			}
+		}
+		freq, err := ParseFrequency(rawFrequency)
+		if err != nil {
+			rows.Close()
+			return 0, err
+		}
+		row.condition = cond
+		row.frequency = freq
+		row.groupIDs = decodeStringArray(rawGroups)
+		row.legacyIDs = decodeStringArray(rawRecipients)
+		policies = append(policies, row)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+
+	var matched *policyRow
+	for i := range policies {
+		if EvaluateCondition(def, policies[i].condition, in.Fields) {
+			matched = &policies[i]
+			break
+		}
+	}
+	if matched == nil {
+		return 0, nil
+	}
+
+	recipients, err := expandPolicyRecipients(ctx, db, ws.ID, matched.groupIDs, matched.legacyIDs)
+	if err != nil {
+		return 0, err
 	}
 	if len(recipients) == 0 {
 		return 0, nil
 	}
-	payload, err := json.Marshal(in.Message.Payload(in.Level))
+
+	fields := make(map[string]string, len(in.Fields)+2)
+	for k, v := range in.Fields {
+		fields[k] = v
+	}
+	if _, ok := fields["工作区"]; !ok {
+		fields["工作区"] = ws.Name
+	}
+	if in.URLPath != "" {
+		if _, ok := fields["站点"]; !ok {
+			fields["站点"] = BaseURLFromLink(in.URLPath)
+		}
+	}
+	var msg Message
+	if in.Message != nil {
+		msg = *in.Message
+	} else {
+		msg = RenderTemplate(def, fields)
+	}
+	if msg.URLPath == "" {
+		msg.URLPath = in.URLPath
+	}
+	payload, err := json.Marshal(msg.Payload(strings.TrimSpace(in.Fields["level"])))
+	if err != nil {
+		return 0, err
+	}
+
+	freq, err := NormalizeFrequency(in.Event, matched.frequency)
+	if err != nil {
+		return 0, err
+	}
+	cutoff, _, err := freq.DedupeCutoff(in.Now)
 	if err != nil {
 		return 0, err
 	}
 	ttl := in.TTL
 	if ttl <= 0 {
-		ttl = DefaultConfig().TTLFor(in.Event)
+		ttl = cfg.TTLFor(in.Event)
 	}
 	expiresAt := in.Now.Add(ttl)
-	cutoff := time.Time{}
-	if in.DedupeWindow > 0 {
-		cutoff = in.Now.Add(-in.DedupeWindow)
-	}
+
 	created := 0
 	for _, recipientID := range recipients {
 		recipientID = strings.TrimSpace(recipientID)
@@ -130,7 +211,7 @@ func Enqueue(ctx context.Context, db DBTX, in EnqueueInput) (int, error) {
 				WHERE workspace_id = $1 AND event = $2 AND event_ref = $3 AND recipient_id = $6
 				  AND created_at > $10
 			)`,
-			in.WorkspaceID, in.Event, in.EventRef, policyID, RecipientKindDM, recipientID,
+			ws.ID, in.Event, in.EventRef, matched.id, RecipientKindDM, recipientID,
 			string(payload), in.Now, expiresAt, cutoff)
 		if err != nil {
 			return created, err
@@ -140,31 +221,77 @@ func Enqueue(ctx context.Context, db DBTX, in EnqueueInput) (int, error) {
 	return created, nil
 }
 
-func validEvent(event string) bool {
-	return event == EventOpsAlert || event == EventBlockedTask
+func decodeStringArray(raw []byte) []string {
+	out := []string{}
+	if len(raw) == 0 {
+		return out
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return []string{}
+	}
+	return out
+}
+
+// expandPolicyRecipients resolves a policy's recipient groups into member ids.
+// Legacy rows written before recipient groups carry a flat recipient_ids list;
+// it is used only when no group is configured.
+func expandPolicyRecipients(ctx context.Context, db DBTX, workspaceID string, groupIDs, legacyIDs []string) ([]string, error) {
+	if len(groupIDs) == 0 {
+		return legacyIDs, nil
+	}
+	rows, err := db.Query(ctx, `
+		SELECT group_id::text, name, member_ids
+		FROM welink_notify_group
+		WHERE workspace_id = $1 AND group_id::text = ANY($2::text[])`, workspaceID, groupIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	groups := []Group{}
+	for rows.Next() {
+		var group Group
+		var rawMembers []byte
+		if err := rows.Scan(&group.ID, &group.Name, &rawMembers); err != nil {
+			return nil, err
+		}
+		group.MemberIDs = decodeStringArray(rawMembers)
+		groups = append(groups, group)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return ExpandGroupMembers(groups, groupIDs), nil
 }
 
 // EnqueueOpsSample evaluates one server sample against the ops alert rules and
 // enqueues an ops_alert per alert that matches the workspace policy. Each
-// alert dedupes within the alert TTL, so the 60-second sampler does not
+// alert dedupes by the policy's frequency, so the 60-second sampler does not
 // re-notify about the same condition every minute.
-func EnqueueOpsSample(ctx context.Context, db DBTX, cfg Config, workspaceID, serverID, serverName string, sample serverconn.Sample, urlPath string, now time.Time) (int, error) {
+func EnqueueOpsSample(ctx context.Context, db DBTX, cfg Config, ws Workspace, serverID, serverName string, sample serverconn.Sample, urlPath string, now time.Time) (int, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
 	ttl := cfg.TTLFor(EventOpsAlert)
 	created := 0
 	for _, alert := range EvaluateSample(serverName, sample) {
-		msg := OpsAlertMessage(cfg, alert, urlPath)
-		n, err := Enqueue(ctx, db, EnqueueInput{
-			WorkspaceID:  workspaceID,
-			Event:        EventOpsAlert,
-			EventRef:     "server:" + serverID + ":" + alert.Key,
-			Level:        alert.Level,
-			Message:      msg,
-			TTL:          ttl,
-			DedupeWindow: ttl,
-			Now:          now,
+		detail := alert.Content
+		if alert.Level == LevelCritical && !cfg.StrongReminder {
+			detail = detail + "\n" + criticalFallbackNote
+		}
+		n, err := Enqueue(ctx, db, cfg, ws, EventInput{
+			Event:    EventOpsAlert,
+			EventRef: "server:" + serverID + ":" + alert.Key,
+			Fields: map[string]string{
+				"level": alert.Level,
+				"场景":    OpsBoardScene,
+				"对象":    serverName,
+				"告警项":   alert.Title,
+				"明细":    detail,
+				"站点":    BaseURLFromLink(urlPath),
+			},
+			URLPath: urlPath,
+			TTL:     ttl,
+			Now:     now,
 		})
 		if err != nil {
 			return created, err
@@ -175,19 +302,22 @@ func EnqueueOpsSample(ctx context.Context, db DBTX, cfg Config, workspaceID, ser
 }
 
 // EnqueueBlockedTask writes the blocked_task queue rows for one blocked
-// transition of an issue. The event ref is the issue id, deduped over a short
-// window so the several inbox items of one transition do not double-enqueue.
-func EnqueueBlockedTask(ctx context.Context, db DBTX, cfg Config, workspaceID, issueID, title, content, urlPath string, allow func(ctx context.Context, userID string) (bool, error), now time.Time) (int, error) {
+// transition of an issue. The event ref is the issue id; the policy's
+// frequency decides whether a repeat is suppressed.
+func EnqueueBlockedTask(ctx context.Context, db DBTX, cfg Config, ws Workspace, issueID, identifier, title, urlPath string, allow func(ctx context.Context, userID string) (bool, error), now time.Time) (int, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	return Enqueue(ctx, db, EnqueueInput{
-		WorkspaceID:    workspaceID,
-		Event:          EventBlockedTask,
-		EventRef:       "issue:" + issueID,
-		Message:        Message{Title: title, Content: content, URLPath: urlPath},
+	return Enqueue(ctx, db, cfg, ws, EventInput{
+		Event:    EventBlockedTask,
+		EventRef: "issue:" + issueID,
+		Fields: map[string]string{
+			"任务号": strings.TrimSpace(identifier),
+			"标题":  strings.TrimSpace(title),
+			"站点":  BaseURLFromLink(urlPath),
+		},
+		URLPath:        urlPath,
 		TTL:            cfg.TTLFor(EventBlockedTask),
-		DedupeWindow:   blockedDedupeWindow,
 		AllowRecipient: allow,
 		Now:            now,
 	})

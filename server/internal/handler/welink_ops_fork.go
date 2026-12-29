@@ -37,7 +37,7 @@ func (h *Handler) welinkNotifyOpsSample(ctx context.Context, s savedServer, samp
 		return
 	}
 	link := h.welinkOpsBoardLink(ctx, s.Workspace)
-	if _, err := welink.EnqueueOpsSample(ctx, h.DB, h.WelinkConfig, s.Workspace, s.ID, s.Name, sample, link, time.Now()); err != nil && ctx.Err() == nil {
+	if _, err := welink.EnqueueOpsSample(ctx, h.DB, h.WelinkConfig, welink.Workspace{ID: s.Workspace}, s.ID, s.Name, sample, link, time.Now()); err != nil && ctx.Err() == nil {
 		slog.WarnContext(ctx, "weLink ops alert enqueue failed", "workspace_id", s.Workspace, "server_id", s.ID, "error", err)
 	}
 }
