@@ -17,6 +17,8 @@ import {
   parseAnalysisAssistantReply,
   parseAnalysisDecision,
   parseLatestAnalysisSplitDraft,
+  parseLatestSplitSuggestions,
+  splitSuggestionsComment,
 } from "./analysis-model";
 import { parseDocsCatalog } from "./model";
 
@@ -729,5 +731,138 @@ describe("MULT-239 split source options and draft snapshots", () => {
       "REQ-0241",
     );
     expect(parsed?.children[0]?.acceptance).toBeUndefined();
+  });
+});
+
+describe("MULT-290 source trace mention matching and split suggestion recovery", () => {
+  const MENTION_CATALOG = parseDocsCatalog({
+    project_id: "p1",
+    project_name: "项目一",
+    exists: true,
+    tree: {
+      root_folder: { id: "f-root", title: "项目知识库" },
+      project_folder: { id: "f-project", title: "项目一" },
+      folders: {
+        materials: { id: "f-materials", title: "01 原始素材" },
+        knowledge: { id: "f-knowledge", title: "02 业务知识" },
+        stages: { id: "f-stages", title: "03 阶段文档" },
+        archive: { id: "f-archive", title: "04 复盘归档" },
+      },
+    },
+    materials: [
+      {
+        doc_id: "86aa9464-7527-42bc-8c3a-5f183f7eea89",
+        doc_title: "MAT-003 互联网调研",
+        material_id: "MAT-003",
+        name: "互联网调研",
+      },
+    ],
+    knowledge: [],
+    stage_docs: [],
+  })!;
+
+  it("resolves the MULT-284 mention-wrapped material reference without manual edits", () => {
+    const description = [
+      "支持需求拆分。",
+      "",
+      "## 来源追溯",
+      "",
+      "- 来源：内部",
+      "- 素材：MAT-003（[MAT-003 互联网调研：AI 原生研发全链路与 FDE 控制台对标](mention://doc/86aa9464-7527-42bc-8c3a-5f183f7eea89)）",
+    ].join("\n");
+    const pkg = buildAnalysisPackage({
+      requirementId: "MULT-284",
+      requirementTitle: "需求拆分",
+      issueId: "issue-1",
+      description,
+      catalog: MENTION_CATALOG,
+      comments: [],
+    });
+    expect(pkg.materials).toEqual([
+      {
+        id: "MAT-003",
+        name: "互联网调研",
+        docId: "86aa9464-7527-42bc-8c3a-5f183f7eea89",
+        docTitle: "MAT-003 互联网调研",
+        found: true,
+      },
+    ]);
+    expect(pkg.gaps.some((gap) => gap.kind === "unknown_material")).toBe(false);
+    const options = buildSplitSourceOptions(pkg, MENTION_CATALOG);
+    expect(options.some((option) => option.id === "MAT-003")).toBe(true);
+  });
+
+  it("falls back to the mention docId when only a doc link is given", () => {
+    const pkg = buildAnalysisPackage({
+      requirementId: "MULT-284",
+      requirementTitle: "需求拆分",
+      issueId: "issue-1",
+      description:
+        "## 来源追溯\n\n- 素材：[互联网调研](mention://doc/86aa9464-7527-42bc-8c3a-5f183f7eea89)",
+      catalog: MENTION_CATALOG,
+      comments: [],
+    });
+    expect(pkg.materials[0]).toMatchObject({ id: "MAT-003", found: true });
+    expect(pkg.gaps.some((gap) => gap.kind === "unknown_material")).toBe(false);
+  });
+
+  it("restores the latest persisted split suggestions and skips corrupt records", () => {
+    const marker = splitSuggestionsComment("REQ-0241", "task-1", {
+      splitSuggestions: [
+        {
+          title: "阶段进度入口",
+          level: "L1",
+          scope: "任务阶段进度入口",
+          exclusions: [],
+          independentAcceptance: true,
+          independentDelivery: true,
+          affectedQualityAttributes: ["功能性"],
+          sources: ["MAT-003"],
+        },
+      ],
+      splitProblems: ["拆分建议：L1「旧建议」缺少可追溯来源"],
+    });
+    expect(marker).toContain(
+      "<!-- analysis:split-suggestions requirement=REQ-0241 version=1 sourceTask=task-1 -->",
+    );
+    const parsed = parseLatestSplitSuggestions(
+      [
+        {
+          content: splitSuggestionsComment("REQ-0999", "task-0", {
+            splitSuggestions: [],
+            splitProblems: ["其他需求的问题"],
+          }),
+          created_at: "2026-12-27T10:00:00Z",
+        },
+        { content: marker, created_at: "2026-12-27T10:01:00Z" },
+        {
+          content:
+            "/note\n<!-- analysis:split-suggestions requirement=REQ-0241 version=1 sourceTask=task-2 -->\n{not json",
+          created_at: "2026-12-27T10:02:00Z",
+        },
+      ],
+      "REQ-0241",
+    );
+    expect(parsed?.splitSuggestions.map((entry) => entry.title)).toEqual(["阶段进度入口"]);
+    expect(parsed?.splitSuggestions[0]?.sources).toEqual(["MAT-003"]);
+    expect(parsed?.splitProblems).toEqual(["拆分建议：L1「旧建议」缺少可追溯来源"]);
+
+    const latest = parseLatestSplitSuggestions(
+      [
+        { content: marker, created_at: "2026-12-27T10:01:00Z" },
+        {
+          content: splitSuggestionsComment("REQ-0241", "task-3", {
+            splitSuggestions: [],
+            splitProblems: ["拆分建议：L1「新建议」引用了分析包中不存在的来源：MAT-999"],
+          }),
+          created_at: "2026-12-27T10:03:00Z",
+        },
+      ],
+      "REQ-0241",
+    );
+    expect(latest?.splitSuggestions).toEqual([]);
+    expect(latest?.splitProblems).toEqual([
+      "拆分建议：L1「新建议」引用了分析包中不存在的来源：MAT-999",
+    ]);
   });
 });

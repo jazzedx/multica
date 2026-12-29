@@ -28,7 +28,7 @@ const analysisSystemPrompt = `你是文档工作台的「需求分析助手」�
 - 只输出一个 JSON 对象，不要输出任何其他文字，也不要包在代码块里。
 - JSON 的形状是：{"reply":"给用户看的回答","citations":[{"type":"material","id":"MAT-001","quote":"素材可检索文本中的原文片段"}],"scopeDraft":["范围条目"],"exclusionDraft":["排除项条目"],"oqSuggestions":[{"id":"OQ-001","decision":"关闭|延后|转需求|豁免","owner":"责任人"}],"knowledgeSuggestions":[{"id":"条目ID或拟新增ID","categoryKey":"知识分类 key（可空）","title":"标题","content":"建议内容","source":"来源（素材/需求/PRD 等，可空）","relatedRequirements":["需求编号"],"kind":"new|update|oq","conflict":false,"conflictReason":"若与已确认知识冲突说明冲突"}],"splitSuggestions":[{"title":"L1 Feature/Story 标题","level":"L1","scope":"这一片独立范围","exclusions":["可选排除项"],"independentAcceptance":true,"independentDelivery":true,"affectedQualityAttributes":["性能效率","信息安全性"],"sources":["MAT-001","BR-001"],"investNote":"INVEST 检查说明"}]}
 - reply 要简洁、具体、可执行；scopeDraft / exclusionDraft / oqSuggestions / knowledgeSuggestions / splitSuggestions 可选，仅在有助于修订范围与排除项草稿、给出 OQ 处理建议、给出知识回写建议或进行 Epic 拆分时输出。
-- 当用户要求把 L0 Epic 拆成 L1（例如「拆分」「Epic 拆分」「生成 L1」）时，基于给定的 L0 需求、来源素材、关键知识与范围/排除项，在 splitSuggestions 中给出 2–6 个 L1 Feature/Story 建议；每条必须是可独立验收、可独立交付的垂直切片（independentAcceptance=true、independentDelivery=true），禁止按前端/后端/数据库等技术层拆分，必须标注继承自 L0 NFR 六项的受影响质量属性，并在 investNote 写明 INVEST 检查说明。
+- 当用户要求把 L0 Epic 拆成 L1（例如「拆分」「Epic 拆分」「生成 L1」）时，基于给定的 L0 需求、来源素材、关键知识与范围/排除项，在 splitSuggestions 中给出 2–6 个 L1 Feature/Story 建议；每条必须是可独立验收、可独立交付的垂直切片（independentAcceptance=true、independentDelivery=true），禁止按前端/后端/数据库等技术层拆分，必须标注继承自 L0 NFR 六项的受影响质量属性（功能性、性能效率、兼容性、易用性、可靠性、信息安全性），并在 investNote 写明 INVEST 检查说明。
 - splitSuggestions 每条必须在 sources 中至少引用一个前面事实里真实出现的来源 ID（素材 MAT-NNN 或知识条目 BP/BR/TM/RL/PN/OQ-NNN），不得引用未出现的 ID；没有来源依据的拆分不要给出。
 - splitSuggestions 只是待在范围确认卡上由人编辑确认的建议，不能声称已确认、已通过范围确认或已创建子 Issue。
 - 引用依据时必须标明来源 ID（素材 MAT-NNN，知识条目 BP/BR/TM/RL/PN/OQ-NNN，阶段文档标题与 revision），不要引用没有出现的 ID。
@@ -90,18 +90,37 @@ type analysisFacts struct {
 
 var stageDocMention = regexp.MustCompile(`\[([^\]]*)\]\(mention://doc/([^)\s]+)\)`)
 
-func findAnalysisMaterial(catalog *knowledgebase.Catalog, rawID string) (knowledgebase.MaterialDoc, bool) {
+func findAnalysisMaterial(catalog *knowledgebase.Catalog, ref requirementmgmt.TraceRef) (knowledgebase.MaterialDoc, bool) {
 	if catalog == nil {
 		return knowledgebase.MaterialDoc{}, false
 	}
-	upper := strings.ToUpper(strings.TrimSpace(rawID))
-	if upper == "" {
+	id := strings.TrimSpace(ref.ID)
+	docID := strings.TrimSpace(ref.DocID)
+	if id == "" && docID == "" {
 		return knowledgebase.MaterialDoc{}, false
 	}
-	for _, material := range catalog.Materials {
-		if strings.ToUpper(strings.TrimSpace(material.MaterialID)) == upper ||
-			strings.Contains(strings.ToUpper(material.DocTitle), upper) {
-			return material, true
+	upper := strings.ToUpper(id)
+	if upper != "" {
+		for _, material := range catalog.Materials {
+			if strings.ToUpper(strings.TrimSpace(material.MaterialID)) == upper {
+				return material, true
+			}
+		}
+	}
+	if docID != "" {
+		for _, material := range catalog.Materials {
+			if strings.TrimSpace(material.DocID) == docID {
+				return material, true
+			}
+		}
+	}
+	// Legacy free-text references (no canonical MAT-NNN id) keep the doc-title
+	// contains fallback so historical requirements still resolve.
+	if upper != "" && !requirementmgmt.CanonicalTraceMaterialID(id) {
+		for _, material := range catalog.Materials {
+			if strings.Contains(strings.ToUpper(material.DocTitle), upper) {
+				return material, true
+			}
 		}
 	}
 	return knowledgebase.MaterialDoc{}, false
@@ -170,35 +189,66 @@ func loadAnalysisFacts(
 		pkg.gaps = append(pkg.gaps, "需求正文缺少「## 来源追溯」小节，无法确认素材与知识依据。")
 	}
 
+	traceMaterialRefs := pkg.trace.MaterialRefs
+	if len(traceMaterialRefs) == 0 {
+		for _, rawID := range pkg.trace.Materials {
+			id := strings.TrimSpace(rawID)
+			if id == "" {
+				continue
+			}
+			traceMaterialRefs = append(traceMaterialRefs, requirementmgmt.TraceRef{ID: id, Label: id})
+		}
+	}
 	seenMaterials := map[string]bool{}
-	for _, rawID := range pkg.trace.Materials {
-		id := strings.TrimSpace(rawID)
+	for _, ref := range traceMaterialRefs {
+		id := strings.TrimSpace(ref.ID)
+		if id == "" {
+			id = strings.TrimSpace(ref.Label)
+		}
+		if id == "" {
+			continue
+		}
 		upper := strings.ToUpper(id)
 		if seenMaterials[upper] {
 			continue
 		}
 		seenMaterials[upper] = true
-		material, found := findAnalysisMaterial(catalog, id)
+		material, found := findAnalysisMaterial(catalog, ref)
 		if !found {
-			pkg.gaps = append(pkg.gaps, "来源追溯引用了不存在的素材 "+id)
+			label := strings.TrimSpace(ref.Label)
+			if label == "" {
+				label = id
+			}
+			pkg.gaps = append(pkg.gaps, "来源追溯引用了不存在的素材 "+label)
 			pkg.materials = append(pkg.materials, analysisMaterialFact{ID: id})
 			continue
 		}
-		if materialID := strings.ToUpper(strings.TrimSpace(material.MaterialID)); materialID != "" {
-			seenMaterials[materialID] = true
+		canonicalID := id
+		if materialID := strings.TrimSpace(material.MaterialID); materialID != "" {
+			canonicalID = materialID
+			seenMaterials[strings.ToUpper(materialID)] = true
 		}
-		pkg.materials = append(pkg.materials, materialFactFromCatalog(id, material, false))
+		pkg.materials = append(pkg.materials, materialFactFromCatalog(canonicalID, material, false))
 	}
 
 	for _, rawID := range selectedMaterialIDs {
-		id := strings.TrimSpace(rawID)
-		if id == "" || seenMaterials[strings.ToUpper(id)] {
+		raw := strings.TrimSpace(rawID)
+		if raw == "" {
 			continue
 		}
-		material, found := findAnalysisMaterial(catalog, id)
+		ref := requirementmgmt.TraceRef{ID: raw, Label: raw}
+		if refs := requirementmgmt.ParseTraceRefs(raw); len(refs) > 0 {
+			ref = refs[0]
+		}
+		id := strings.TrimSpace(ref.ID)
+		upper := strings.ToUpper(id)
+		if seenMaterials[upper] {
+			continue
+		}
+		material, found := findAnalysisMaterial(catalog, ref)
 		if !found {
-			seenMaterials[strings.ToUpper(id)] = true
-			pkg.gaps = append(pkg.gaps, "本次选择的素材不存在 "+id)
+			seenMaterials[upper] = true
+			pkg.gaps = append(pkg.gaps, "本次选择的素材不存在 "+ref.Label)
 			pkg.materials = append(pkg.materials, analysisMaterialFact{ID: id, Selected: true})
 			continue
 		}
@@ -209,7 +259,7 @@ func loadAnalysisFacts(
 		if seenMaterials[strings.ToUpper(canonicalID)] {
 			continue
 		}
-		seenMaterials[strings.ToUpper(id)] = true
+		seenMaterials[upper] = true
 		seenMaterials[strings.ToUpper(canonicalID)] = true
 		pkg.materials = append(pkg.materials, materialFactFromCatalog(canonicalID, material, true))
 	}
@@ -239,8 +289,14 @@ func loadAnalysisFacts(
 			pkg.knowledge = append(pkg.knowledge, analysisKnowledgeFact{ID: id})
 		}
 	}
-	for _, id := range pkg.trace.Knowledge {
-		addKnowledge(id)
+	if len(pkg.trace.KnowledgeRefs) > 0 {
+		for _, ref := range pkg.trace.KnowledgeRefs {
+			addKnowledge(ref.ID)
+		}
+	} else {
+		for _, id := range pkg.trace.Knowledge {
+			addKnowledge(id)
+		}
 	}
 	if catalog != nil {
 		// Include knowledge entries explicitly linked to this requirement.
@@ -554,6 +610,8 @@ func (a analysisFacts) promptWithInfo(message string) (string, promptTruncation)
 			fmt.Fprintf(&b, "- %s（%s，revision=%d，docId=%s，匹配方式：%s）\n", doc.Title, doc.Category, doc.Revision, doc.DocID, doc.MatchedBy)
 		}
 	}
+
+	b.WriteString("\n【L0 NFR 六项】\n功能性、性能效率、兼容性、易用性、可靠性、信息安全性\n")
 
 	b.WriteString("\n【范围与排除项】\n")
 	if len(a.decision.Scope) == 0 {

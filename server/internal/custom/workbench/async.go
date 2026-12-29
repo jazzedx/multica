@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/requirementmgmt"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
@@ -206,6 +207,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		// Every step was served without an agent call (empty material scope).
 		outcome := e.renderChain(ctx, actor, root, TaskState{})
 		e.recordChatAssistantMessage(ctx, root, outcome)
+		e.recordAnalysisSplitSuggestions(ctx, root, outcome)
 		e.writeOutcome(w, outcome, "")
 		return
 	}
@@ -217,6 +219,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 			outcome := e.renderChain(ctx, actor, tc, state)
 			if !outcome.pending {
 				e.recordChatAssistantMessage(ctx, tc, outcome)
+				e.recordAnalysisSplitSuggestions(ctx, tc, outcome)
 				e.writeOutcome(w, outcome, requestID)
 				return
 			}
@@ -307,6 +310,7 @@ func (e Endpoint) Poll(w http.ResponseWriter, r *http.Request, actor Actor, requ
 		return
 	}
 	e.recordChatAssistantMessage(r.Context(), tc, outcome)
+	e.recordAnalysisSplitSuggestions(r.Context(), tc, outcome)
 	writeJSON(w, http.StatusOK, withRequestID(outcome.body, requestID))
 }
 
@@ -402,15 +406,16 @@ func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, re
 		ChatSessionID: request.ChatSessionID,
 		ChatMessage:   request.chatText,
 		Plans: []stepPlan{{
-			Step:         StepQuestion,
-			Kind:         kind,
-			IssueID:      request.IssueID,
-			StageID:      request.StageID,
-			Analysis:     isAnalysis,
-			MaterialIDs:  request.materialIDs,
-			Question:     request.Message,
-			SystemPrompt: system,
-			UserPrompt:   userPrompt,
+			Step:          StepQuestion,
+			Kind:          kind,
+			IssueID:       request.IssueID,
+			StageID:       request.StageID,
+			Analysis:      isAnalysis,
+			MaterialIDs:   request.materialIDs,
+			Question:      request.Message,
+			RequirementID: request.RequirementID,
+			SystemPrompt:  system,
+			UserPrompt:    userPrompt,
 		}},
 	})
 }
@@ -755,6 +760,96 @@ func (e Endpoint) recordChatAssistantMessage(ctx context.Context, tc TaskContext
 	}
 }
 
+// recordAnalysisSplitSuggestions persists the latest AI split suggestions and
+// validation problems as a /note marker comment on the requirement issue so the
+// split artifact panel can restore them after a refresh or re-entry. It is
+// best-effort: a write failure is logged and never blocks the reply.
+func (e Endpoint) recordAnalysisSplitSuggestions(ctx context.Context, tc TaskContext, outcome chainOutcome) {
+	if !tc.Analysis || tc.ResponseMode != ModeIssue || outcome.pending || outcome.err != nil || outcome.body == nil {
+		return
+	}
+	body, ok := outcome.body.(availableReply)
+	if !ok || !body.Available {
+		return
+	}
+	if len(body.SplitSuggestions) == 0 && len(body.SplitProblems) == 0 {
+		return
+	}
+	requirementID := strings.TrimSpace(tc.RequirementID)
+	if requirementID == "" {
+		return
+	}
+	issueID, err := util.ParseUUID(strings.TrimSpace(tc.IssueID))
+	if err != nil {
+		return
+	}
+	workspaceID, err := util.ParseUUID(strings.TrimSpace(tc.WorkspaceID))
+	if err != nil {
+		return
+	}
+	requesterID, err := util.ParseUUID(strings.TrimSpace(tc.RequesterID))
+	if err != nil {
+		return
+	}
+	taskID := ""
+	for _, entry := range tc.Chain {
+		if entry.TaskID != "" {
+			taskID = entry.TaskID
+			break
+		}
+	}
+	writeCtx, cancel := chatWriteContext(ctx)
+	defer cancel()
+	if existing, err := e.Store.ListCommentsForIssue(writeCtx, db.ListCommentsForIssueParams{
+		IssueID:     issueID,
+		WorkspaceID: workspaceID,
+		Limit:       markerCommentLimit,
+	}); err == nil && taskID != "" {
+		sourceNeedle := "sourceTask=" + taskID
+		for _, comment := range existing {
+			if strings.Contains(comment.Content, "analysis:split-suggestions") &&
+				strings.Contains(comment.Content, sourceNeedle) {
+				return
+			}
+		}
+	}
+	suggestions := body.SplitSuggestions
+	if suggestions == nil {
+		suggestions = []requirementmgmt.SplitChildProposal{}
+	}
+	problems := body.SplitProblems
+	if problems == nil {
+		problems = []string{}
+	}
+	payload, err := json.Marshal(struct {
+		SplitSuggestions []requirementmgmt.SplitChildProposal `json:"splitSuggestions"`
+		SplitProblems    []string                             `json:"splitProblems"`
+	}{SplitSuggestions: suggestions, SplitProblems: problems})
+	if err != nil {
+		return
+	}
+	content := strings.Join([]string{
+		"/note",
+		"<!-- analysis:split-suggestions requirement=" + requirementID + " version=1 sourceTask=" + taskID + " -->",
+		string(payload),
+	}, "\n")
+	params := db.CreateCommentParams{
+		ID:          dbid.NewV7(),
+		IssueID:     issueID,
+		WorkspaceID: workspaceID,
+		AuthorType:  "member",
+		AuthorID:    requesterID,
+		Content:     content,
+		Type:        "comment",
+	}
+	if tid, err := util.ParseUUID(taskID); err == nil {
+		params.SourceTaskID = tid
+	}
+	if _, err := e.Store.CreateComment(writeCtx, params); err != nil {
+		slog.Warn("workbench analysis split suggestions write failed", "issue_id", tc.IssueID, "error", err)
+	}
+}
+
 // assistantReasonCopy maps a machine failure reason that ever reaches a
 // reply's `reason` field onto the reader-facing text. Unknown values pass
 // through unchanged (the workbench reasons are already Chinese copy).
@@ -892,6 +987,7 @@ func RecordTaskChatTurn(ctx context.Context, store Store, load TaskLoader, taskI
 		return
 	}
 	endpoint.recordChatAssistantMessage(ctx, tc, outcome)
+	endpoint.recordAnalysisSplitSuggestions(ctx, tc, outcome)
 }
 
 // ---- polling / rendering -------------------------------------------------

@@ -133,6 +133,31 @@ func (s *fakeStore) ListCommentsForIssue(_ context.Context, _ db.ListCommentsFor
 	return s.comments, nil
 }
 
+func (s *fakeStore) CreateComment(_ context.Context, arg db.CreateCommentParams) (db.CreateCommentRow, error) {
+	s.read("CreateComment")
+	comment := db.Comment{
+		ID:           arg.ID,
+		IssueID:      arg.IssueID,
+		WorkspaceID:  arg.WorkspaceID,
+		AuthorType:   arg.AuthorType,
+		AuthorID:     arg.AuthorID,
+		Content:      arg.Content,
+		Type:         arg.Type,
+		SourceTaskID: arg.SourceTaskID,
+	}
+	s.comments = append(s.comments, comment)
+	return db.CreateCommentRow{
+		ID:           arg.ID,
+		IssueID:      arg.IssueID,
+		WorkspaceID:  arg.WorkspaceID,
+		AuthorType:   arg.AuthorType,
+		AuthorID:     arg.AuthorID,
+		Content:      arg.Content,
+		Type:         arg.Type,
+		SourceTaskID: arg.SourceTaskID,
+	}, nil
+}
+
 func (s *fakeStore) ListAttachmentsByIssue(_ context.Context, _ db.ListAttachmentsByIssueParams) ([]db.Attachment, error) {
 	s.read("ListAttachmentsByIssue")
 	return s.attachments, nil

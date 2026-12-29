@@ -857,6 +857,77 @@ export function parseLatestAnalysisSplitDraft(
   return latest;
 }
 
+export interface SplitSuggestionsSnapshot {
+  splitSuggestions: SplitSuggestion[];
+  splitProblems: string[];
+}
+
+const SPLIT_SUGGESTIONS_MARKER = /<!--\s*analysis:split-suggestions\s+([^>]*?)\s*-->/;
+
+/** Renders the /note marker persisting the latest AI split suggestions and problems. */
+export function splitSuggestionsComment(
+  requirementId: string,
+  sourceTaskId: string,
+  snapshot: SplitSuggestionsSnapshot,
+): string {
+  return [
+    "/note",
+    `<!-- analysis:split-suggestions requirement=${requirementId.trim()} version=1 sourceTask=${sourceTaskId.trim()} -->`,
+    JSON.stringify({
+      splitSuggestions: snapshot.splitSuggestions,
+      splitProblems: snapshot.splitProblems,
+    }),
+  ].join("\n");
+}
+
+/**
+ * Parses the latest valid `analysis:split-suggestions` marker comment for one
+ * requirement, skipping malformed records and older snapshots.
+ */
+export function parseLatestSplitSuggestions(
+  comments: readonly AnalysisComment[],
+  requirementId: string,
+): SplitSuggestionsSnapshot | null {
+  const wanted = requirementId.trim().toUpperCase();
+  let latest: SplitSuggestionsSnapshot | null = null;
+  for (const comment of orderedComments(comments)) {
+    const content = (comment.content ?? "").replace(/\r\n?/g, "\n");
+    const marker = SPLIT_SUGGESTIONS_MARKER.exec(content);
+    if (!marker) continue;
+    const attributes = attributesOf(marker[1] ?? "");
+    if ((attributes.requirement ?? "").toUpperCase() !== wanted) continue;
+    const lines = content.split("\n");
+    const markerIndex = lines.findIndex((line) => SPLIT_SUGGESTIONS_MARKER.test(line));
+    if (markerIndex < 0) continue;
+    let jsonLine = lines[markerIndex]!.replace(SPLIT_SUGGESTIONS_MARKER, "").trim();
+    if (!jsonLine) {
+      for (const next of lines.slice(markerIndex + 1)) {
+        const trimmed = next.trim();
+        if (trimmed) {
+          jsonLine = trimmed;
+          break;
+        }
+      }
+    }
+    if (!jsonLine) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(jsonLine);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+    const record = parsed as Record<string, unknown>;
+    if (record.splitSuggestions !== undefined && !Array.isArray(record.splitSuggestions)) continue;
+    if (record.splitProblems !== undefined && !Array.isArray(record.splitProblems)) continue;
+    latest = {
+      splitSuggestions: parseSplitSuggestions(record.splitSuggestions),
+      splitProblems: stringList(record.splitProblems),
+    };
+  }
+  return latest;
+}
+
 export function analysisDecisionComment(input: {
   requirementId: string;
   scope: readonly string[];
@@ -889,24 +960,37 @@ export function analysisDecisionComment(input: {
   return lines.join("\n");
 }
 
-function resolveMaterial(id: string, catalog: DocsCatalog | null): AnalysisMaterialRef {
-  const wanted = id.trim().toUpperCase();
-  const material = catalog?.materials.find(
-    (entry) =>
-      entry.materialId.trim().toUpperCase() === wanted ||
-      entry.name.trim().toUpperCase() === wanted ||
-      entry.docTitle.trim().toUpperCase().includes(wanted),
-  );
+function resolveMaterial(
+  ref: { id: string; label?: string; docId?: string },
+  catalog: DocsCatalog | null,
+): AnalysisMaterialRef {
+  const rawId = ref.id.trim();
+  const wanted = rawId.toUpperCase();
+  const docId = (ref.docId ?? "").trim();
+  const canonical = /^MAT-\d{3,}$/i.test(rawId);
+  const materials = catalog?.materials ?? [];
+  const material =
+    (wanted
+      ? materials.find((entry) => entry.materialId.trim().toUpperCase() === wanted)
+      : undefined) ??
+    (docId ? materials.find((entry) => (entry.docId ?? "").trim() === docId) : undefined) ??
+    (!canonical && wanted
+      ? materials.find(
+          (entry) =>
+            entry.name.trim().toUpperCase() === wanted ||
+            entry.docTitle.trim().toUpperCase().includes(wanted),
+        )
+      : undefined);
   if (material) {
     return {
-      id: id.trim(),
+      id: material.materialId.trim() || rawId,
       name: material.name || material.docTitle || material.materialId,
       docId: material.docId,
       docTitle: material.docTitle,
       found: true,
     };
   }
-  return { id: id.trim(), name: "", docId: null, docTitle: "", found: false };
+  return { id: rawId, name: "", docId: docId || null, docTitle: "", found: false };
 }
 
 function resolveStageDoc(
@@ -959,17 +1043,20 @@ export function buildAnalysisPackage(input: {
     });
   }
 
-  const materials: AnalysisMaterialRef[] = trace.materials.map((id) => {
-    const ref = resolveMaterial(id, input.catalog);
-    if (!ref.found) {
+  const materialRefs =
+    trace.materialRefs ?? trace.materials.map((id) => ({ id, label: id, docId: "" }));
+  const materials: AnalysisMaterialRef[] = materialRefs.map((ref) => {
+    const resolved = resolveMaterial(ref, input.catalog);
+    if (!resolved.found) {
+      const display = (ref.label || ref.id).trim() || ref.id;
       gaps.push({
         kind: "unknown_material",
-        message: `来源追溯引用了不存在的素材 ${ref.id}`,
-        targetId: ref.id,
-        targetLabel: ref.id,
+        message: `来源追溯引用了不存在的素材 ${display}`,
+        targetId: resolved.id,
+        targetLabel: display,
       });
     }
-    return ref;
+    return resolved;
   });
 
   const knowledge: AnalysisKnowledgeRef[] = [];

@@ -607,7 +607,8 @@ func ReadFlowMarkers(contents []string) ([]string, []RequirementArtifact) {
 		if !strings.Contains(content, "<!--") ||
 			strings.Contains(content, "workbench:chat") ||
 			strings.Contains(content, "analysis:session") ||
-			strings.Contains(content, "analysis:decision") {
+			strings.Contains(content, "analysis:decision") ||
+			strings.Contains(content, "analysis:split-suggestions") {
 			continue
 		}
 		for _, match := range markerGate.FindAllStringSubmatch(content, -1) {
@@ -645,6 +646,8 @@ type SourceTrace struct {
 	Source        string
 	Materials     []string
 	Knowledge     []string
+	MaterialRefs  []TraceRef
+	KnowledgeRefs []TraceRef
 	StageDocs     []string
 	Feedback      string
 	DirectInputBy string
@@ -689,9 +692,11 @@ func ParseSourceTrace(description string) SourceTrace {
 		case "来源":
 			trace.Source = value
 		case "素材":
-			trace.Materials = splitTraceList(value)
+			trace.MaterialRefs = parseTraceRefsFor(value, traceRefKindMaterial)
+			trace.Materials = traceRefIDs(trace.MaterialRefs)
 		case "知识条目":
-			trace.Knowledge = splitTraceList(value)
+			trace.KnowledgeRefs = parseTraceRefsFor(value, traceRefKindKnowledge)
+			trace.Knowledge = traceRefIDs(trace.KnowledgeRefs)
 		case "阶段文档":
 			trace.StageDocs = splitTraceList(value)
 		case "外部反馈":
@@ -781,6 +786,20 @@ func WithSourceTrace(description string, input SourceTraceInput) string {
 		return section
 	}
 	return body + "\n\n" + section
+}
+
+func traceRefIDs(refs []TraceRef) []string {
+	ids := make([]string, 0, len(refs))
+	seen := map[string]bool{}
+	for _, ref := range refs {
+		key := strings.ToUpper(ref.ID)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		ids = append(ids, ref.ID)
+	}
+	return ids
 }
 
 func splitTraceList(value string) []string {

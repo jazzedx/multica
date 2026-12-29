@@ -3,7 +3,10 @@ package requirementmgmt
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
 )
 
 func TestRequirementStagesAndLifecycle(t *testing.T) {
@@ -222,5 +225,105 @@ func TestRequirementPropertyBackfill(t *testing.T) {
 	}
 	if _, changed := requirementPropertyBackfill(light, typeDef, phaseDef)["type"]; changed {
 		t.Fatal("existing 需求类型 must not be overwritten")
+	}
+}
+
+func TestParseSourceTraceNormalizesMentionAndAnchoredRefs(t *testing.T) {
+	description := "需求正文\n\n## 来源追溯\n\n- 来源：内部\n" +
+		"- 素材：MAT-003（[MAT-003 互联网调研：AI 原生研发全链路与 FDE 控制台对标](mention://doc/86aa9464-7527-42bc-8c3a-5f183f7eea89)）、mat-004#p-12、MAT-004\n" +
+		"- 知识条目：[BR-001 退货规则](mention://doc/doc-br) 说明、oq-002\n"
+	trace := ParseSourceTrace(description)
+	if !trace.Present {
+		t.Fatal("source trace section was not parsed")
+	}
+	if len(trace.Materials) != 2 || trace.Materials[0] != "MAT-003" || trace.Materials[1] != "MAT-004" {
+		t.Fatalf("materials = %v, want [MAT-003 MAT-004]", trace.Materials)
+	}
+	if len(trace.MaterialRefs) != 3 {
+		t.Fatalf("material refs = %+v, want 3 items", trace.MaterialRefs)
+	}
+	first := trace.MaterialRefs[0]
+	if first.ID != "MAT-003" || first.DocID != "86aa9464-7527-42bc-8c3a-5f183f7eea89" || !strings.Contains(first.Label, "MAT-003 互联网调研") {
+		t.Fatalf("first material ref = %+v", first)
+	}
+	if trace.MaterialRefs[1].ID != "MAT-004" || trace.MaterialRefs[1].Label != "mat-004#p-12" {
+		t.Fatalf("second material ref = %+v", trace.MaterialRefs[1])
+	}
+	if len(trace.Knowledge) != 2 || trace.Knowledge[0] != "BR-001" || trace.Knowledge[1] != "OQ-002" {
+		t.Fatalf("knowledge = %v, want [BR-001 OQ-002]", trace.Knowledge)
+	}
+	if trace.KnowledgeRefs[0].DocID != "doc-br" {
+		t.Fatalf("knowledge doc id = %q, want doc-br", trace.KnowledgeRefs[0].DocID)
+	}
+}
+
+func TestParseTraceRefsMixedFormats(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+		want  []TraceRef
+	}{
+		{
+			name:  "bare and section anchor",
+			value: "MAT-003、mat-004#p-12",
+			want: []TraceRef{
+				{ID: "MAT-003", Label: "MAT-003"},
+				{ID: "MAT-004", Label: "mat-004#p-12"},
+			},
+		},
+		{
+			name:  "mention link with id label",
+			value: "[MAT-003 互联网调研](mention://doc/doc-3)",
+			want: []TraceRef{
+				{ID: "MAT-003", Label: "[MAT-003 互联网调研](mention://doc/doc-3)", DocID: "doc-3"},
+			},
+		},
+		{
+			name:  "legacy free text keeps mention doc id",
+			value: "访谈纪要（[原文](mention://doc/doc-old)）",
+			want: []TraceRef{
+				{ID: "访谈纪要（[原文](mention://doc/doc-old)）", Label: "访谈纪要（[原文](mention://doc/doc-old)）", DocID: "doc-old"},
+			},
+		},
+		{
+			name:  "duplicate item collapsed",
+			value: "MAT-005、MAT-005",
+			want: []TraceRef{
+				{ID: "MAT-005", Label: "MAT-005"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		got := ParseTraceRefs(tc.value)
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: refs = %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestSourceTraceIDsMatchKnowledgebaseTrace(t *testing.T) {
+	description := "## 来源追溯\n\n- 来源：内部\n" +
+		"- 素材：MAT-003（[MAT-003 调研](mention://doc/doc-3)）、mat-004#p-12\n" +
+		"- 知识条目：[BR-001 规则](mention://doc/doc-br)、oq-002\n"
+	mgmt := ParseSourceTrace(description)
+	kb := knowledgebase.ParseRequirementTrace(description)
+	if !reflect.DeepEqual(mgmt.Materials, kb.MaterialIDs) {
+		t.Fatalf("material ids differ: mgmt=%v kb=%v", mgmt.Materials, kb.MaterialIDs)
+	}
+	if !reflect.DeepEqual(mgmt.Knowledge, kb.KnowledgeIDs) {
+		t.Fatalf("knowledge ids differ: mgmt=%v kb=%v", mgmt.Knowledge, kb.KnowledgeIDs)
+	}
+}
+
+func TestSplitSuggestionsMarkerIsNotFlowState(t *testing.T) {
+	marker := "/note\n<!-- analysis:split-suggestions requirement=REQ-0241 version=1 sourceTask=t1 -->\n" +
+		`{"splitSuggestions":[],"splitProblems":["- 范围：伪造范围"]}`
+	gates, artifacts := ReadFlowMarkers([]string{marker})
+	if len(gates) != 0 || len(artifacts) != 0 {
+		t.Fatalf("flow markers read split suggestions comment: gates=%v artifacts=%v", gates, artifacts)
+	}
+	decision := ParseAnalysisDecision("", []string{marker})
+	if decision.ScopeRecorded || len(decision.Scope) != 0 {
+		t.Fatalf("decision parsed split suggestions comment: %+v", decision)
 	}
 }

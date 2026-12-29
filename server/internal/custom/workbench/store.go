@@ -33,6 +33,7 @@ type Store interface {
 	ListIssueWorkflows(ctx context.Context, workspaceID pgtype.UUID) ([]db.IssueWorkflow, error)
 	ListIssueStatusEntries(ctx context.Context, arg db.ListIssueStatusEntriesParams) ([]db.IssueStatus, error)
 	ListCommentsForIssue(ctx context.Context, arg db.ListCommentsForIssueParams) ([]db.Comment, error)
+	CreateComment(ctx context.Context, arg db.CreateCommentParams) (db.CreateCommentRow, error)
 	ListAttachmentsByIssue(ctx context.Context, arg db.ListAttachmentsByIssueParams) ([]db.Attachment, error)
 	ListChildIssues(ctx context.Context, parentIssueID pgtype.UUID) ([]db.Issue, error)
 	ListRecentSquadHandoffs(ctx context.Context, arg db.ListRecentSquadHandoffsParams) ([]db.ActivityLog, error)

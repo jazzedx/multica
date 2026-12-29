@@ -268,6 +268,7 @@ describe("VTX-339 docs scenarios", () => {
       stageId: "docs.analysis",
       intent: "question",
       issueId: "issue-1",
+      requirementId: "REQ-0241",
     });
     expect(String(bodies.split!.message)).toContain("同一句话");
     expect(String(bodies.split!.message)).toContain("splitSuggestions");
