@@ -202,7 +202,12 @@ def _local(adapter, name):
 def _upstream_status(adapter, username, secret, pat=None):
     try:
         if pat:
-            UPSTREAM[adapter].tools('', '', pat=pat)
+            try:
+                UPSTREAM[adapter].tools('', '', pat=pat)
+            except mcp_client.UpstreamError:
+                if not (username and secret):
+                    raise
+                UPSTREAM[adapter].tools(username, secret)
         else:
             UPSTREAM[adapter].tools(username, secret)
     except mcp_client.UpstreamError as exc:
@@ -247,12 +252,69 @@ def _provision_confluence_pat(pat):
     return {}
 
 
-def _provision_confluence(username, secret):
-    """Check the domain account's Basic login. Calls sign in the same way, so no token is created."""
+def _confluence_token_ok(username, token):
+    """Whether a stored personal access token still belongs to the domain account."""
+    import http.client
+    import ssl
+    from adapters import confluence as _confluence
+    headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_default_certs()
+    connection = http.client.HTTPSConnection(_confluence.HOST, timeout=20, context=context)
+    try:
+        user = _confluence.get_json(connection, headers, '/rest/api/user/current')
+    except (_confluence.QueryError, OSError, http.client.HTTPException, ValueError):
+        return False
+    finally:
+        connection.close()
+    return user.get('type') == 'known' and _confluence._account_matches(username, user)
+
+
+def _confluence_pat_create(username, secret):
+    """Issue a personal access token for the signed-in domain account."""
     import base64
     import http.client
     import ssl
     from adapters import confluence as _confluence
+    auth = base64.b64encode(f'{username}:{secret}'.encode('utf-8')).decode('ascii')
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_default_certs()
+    payloads = ({'name': 'multica-relay'}, {'name': 'multica-relay', 'expirationDuration': 365})
+    for payload in payloads:
+        connection = http.client.HTTPSConnection(_confluence.HOST, timeout=30, context=context)
+        try:
+            connection.request('POST', '/rest/pat/latest/tokens', body=json.dumps(payload),
+                               headers={'Authorization': 'Basic ' + auth, 'Accept': 'application/json',
+                                        'Content-Type': 'application/json', 'X-Atlassian-Token': 'no-check'})
+            with connection.getresponse() as response:
+                status = response.status
+                body = response.read(64 * 1024)
+        except (OSError, http.client.HTTPException, ValueError):
+            raise ValueError('Confluence is unreachable from the relay station.') from None
+        finally:
+            connection.close()
+        if status in (200, 201):
+            try:
+                value = json.loads(body)
+            except ValueError:
+                value = None
+            token = value.get('rawToken') if isinstance(value, dict) else None
+            if _account.valid_token(token):
+                return token
+            break
+        if status != 400:
+            break
+    raise ValueError('Confluence did not issue a personal access token.')
+
+
+def _provision_confluence(username, secret, token=None):
+    """Check the domain login and keep or issue a personal access token for later calls."""
+    import base64
+    import http.client
+    import ssl
+    from adapters import confluence as _confluence
+    if token and _confluence_token_ok(username, token):
+        return {'access_token': token}
     auth = base64.b64encode(f'{username}:{secret}'.encode('utf-8')).decode('ascii')
     headers = {'Authorization': 'Basic ' + auth, 'Accept': 'application/json'}
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -269,7 +331,12 @@ def _provision_confluence(username, secret):
     # Confluence answers an anonymous visitor too when the site allows it.
     if user.get('type') != 'known':
         raise ValueError('Confluence did not recognise the account.')
-    return {}
+    try:
+        issued = _confluence_pat_create(username, secret)
+    except ValueError:
+        # Personal access tokens may be disabled for the site; the password login still works.
+        return {}
+    return {'access_token': issued}
 
 
 def _provision_sonarqube(username, secret, account):
@@ -324,11 +391,11 @@ def _provision_nexus(username, secret):
     return {}
 
 
-def _site_provision(adapter, username, secret, account):
+def _site_provision(adapter, username, secret, account, token=None):
     if adapter == 'ones':
         return _provision_ones(username, secret)
     if adapter == 'confluence':
-        return _provision_confluence(username, secret)
+        return _provision_confluence(username, secret, token)
     if adapter == 'sonarqube':
         return _provision_sonarqube(username, secret, account)
     if adapter == 'devops':
@@ -385,8 +452,11 @@ def _dispatch(envelope, account):
             if not tools:
                 return {**reply, 'error': {'code': -32603, 'message': 'Check your personal ONES authorization and connection.'}}
             return {**reply, 'result': {'tools': tools}}
-        if adapter == 'confluence' and envelope.get('pat'):
-            tools, partial = _advertised(adapter, '', '', pat=envelope['pat'])
+        if adapter == 'confluence' and (envelope.get('pat') or envelope.get('token')):
+            pat = envelope.get('pat') or envelope['token']
+            tools, partial = _advertised(adapter, '', '', pat=pat)
+            if partial and not envelope.get('pat') and envelope.get('username') and envelope.get('secret'):
+                tools, partial = _advertised(adapter, envelope['username'], envelope['secret'])
             basic = basic_tools(adapter)
             names = {tool['name'] for tool in tools}
             merged = [tool for tool in basic if tool['name'] not in names] + tools
@@ -433,19 +503,30 @@ def _dispatch(envelope, account):
             if adapter not in ('ones', 'confluence', 'sonarqube', 'devops', 'rbt', 'nexus'):
                 return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
             try:
-                value = _site_provision(adapter, envelope['username'], envelope['secret'], account)
+                value = _site_provision(adapter, envelope['username'], envelope['secret'], account, envelope.get('token'))
             except Exception as exc:
                 message = str(exc) or 'Sign-in failed'
                 if not isinstance(exc, (ValueError, sonar_tools.SonarError, nexus_tools.NexusError, ones_wiki.WikiError, mcp_client.UpstreamError)):
                     message = 'Sign-in failed'
                 return {**reply, 'result': {'isError': True, 'content': [{'type': 'text', 'text': message[:500]}]}}
             return {**reply, 'result': {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}}
+        stored_token = None
+        if adapter == 'confluence' and not envelope.get('pat') and envelope.get('token'):
+            if _confluence_token_ok(envelope['username'], envelope['token']):
+                stored_token = envelope['token']
+            elif envelope.get('username') and envelope.get('secret'):
+                try:
+                    stored_token = _confluence_pat_create(envelope['username'], envelope['secret'])
+                    account.issue(stored_token)
+                except ValueError:
+                    stored_token = None
         if adapter == 'ones' and envelope.get('pat'):
             return _proxy(adapter, reply, name, arguments, envelope)
         if adapter in STATUS and name == STATUS[adapter]:
-            return {**reply, 'result': _upstream_status(adapter, envelope['username'], envelope['secret'], envelope.get('pat'))}
-        if adapter == 'confluence' and envelope.get('pat') and not _local('confluence', name):
-            return _proxy(adapter, reply, name, arguments, envelope)
+            return {**reply, 'result': _upstream_status(adapter, envelope['username'], envelope['secret'], envelope.get('pat') or stored_token)}
+        if adapter == 'confluence' and (envelope.get('pat') or stored_token) and not _local('confluence', name):
+            proxied = {**envelope, 'pat': envelope.get('pat') or stored_token}
+            return _proxy(adapter, reply, name, arguments, proxied)
         if adapter in UPSTREAM and not _local(adapter, name):
             return _proxy(adapter, reply, name, arguments, envelope)
         if adapter == 'nexus' and name in nexus_tools.NAMES:
@@ -481,6 +562,8 @@ def _dispatch(envelope, account):
             else:
                 if adapter == 'devops':
                     value = query_tools.call_tool(name, arguments, envelope['username'], envelope['secret'], account=account)
+                elif adapter == 'confluence' and stored_token:
+                    value = query_tools.call_tool(name, arguments, '', '', stored_token)
                 else:
                     value = query_tools.call_tool(name, arguments, envelope['username'], envelope['secret'])
             result = {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}

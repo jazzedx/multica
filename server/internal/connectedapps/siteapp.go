@@ -540,7 +540,14 @@ func (s *Service) verifyConfluencePAT(ctx context.Context, conn siteAppConnectio
 	if json.Unmarshal(reply, &envelope) != nil || envelope.ID != 1 || envelope.Error != nil || envelope.Result.IsError {
 		return siteProvisionTokens{}, invalidConfluencePAT()
 	}
-	return siteProvisionTokens{AccessToken: conn.AccessToken}, nil
+	tokens := siteProvisionTokens{AccessToken: conn.AccessToken}
+	if text := siteAppResultText(envelope.Result.Content); text != "" {
+		var returned siteProvisionTokens
+		if json.Unmarshal([]byte(text), &returned) == nil && returned.AccessToken != "" {
+			tokens.AccessToken = returned.AccessToken
+		}
+	}
+	return tokens, nil
 }
 
 // provisionSiteApp signs in and creates the app's service tokens. A newer
@@ -673,6 +680,8 @@ func siteAdapterAuth(conn siteAppConnection, adapter string) relay.Auth {
 		return relay.Auth{Mode: "personal", PAT: conn.McpToken}
 	case adapter == "ones-wiki" && conn.ApiKey != "":
 		return relay.Auth{Mode: "personal", PAT: conn.ApiKey}
+	case adapter == "confluence" && conn.AccessToken != "" && conn.Password != "":
+		return relay.Auth{Mode: "personal", Username: conn.Username, Secret: conn.Password, Token: conn.AccessToken}
 	case adapter == "confluence" && conn.AccessToken != "":
 		return relay.Auth{Mode: "personal", PAT: conn.AccessToken}
 	case adapter == "devops" && conn.AccessToken != "":
@@ -1039,7 +1048,7 @@ func (s *Service) CallSiteAppTool(ctx context.Context, acct account, slug, toolS
 	if err != nil {
 		return nil, err
 	}
-	if issued != "" && issued != conn.AccessToken && (entry.Adapter == "sonarqube" || entry.Adapter == "devops") {
+	if issued != "" && issued != conn.AccessToken && (entry.Adapter == "sonarqube" || entry.Adapter == "devops" || entry.Adapter == "confluence") {
 		if sealed, serr := s.sealSiteSecret(issued); serr == nil {
 			if uerr := s.q.UpdateSiteAppConnectionTokens(ctx, db.UpdateSiteAppConnectionTokensParams{
 				ID: row.ID, McpToken: row.McpToken, ApiKey: row.ApiKey, AccessToken: sealed, AuthVersion: row.AuthVersion,
