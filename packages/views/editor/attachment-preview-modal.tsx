@@ -1692,7 +1692,7 @@ function PreviewPanel({
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <motion.div
-            className={cn("min-h-0 flex-1", !inline && "px-4")}
+            className={cn("@container min-h-0 flex-1", !inline && "px-4")}
             onClick={closeOnBackdrop}
             initial={{ transform: reduceMotion || inline ? "scale(1)" : "scale(0.97)" }}
             animate={{

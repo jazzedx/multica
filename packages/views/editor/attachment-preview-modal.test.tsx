@@ -412,6 +412,20 @@ describe("AttachmentPreviewModal — dispatch", () => {
     expect(outline.textContent).toContain("Verify");
   });
 
+  it("lets the Markdown outline respond to the preview stage width", async () => {
+    getAttachmentTextContentMock.mockResolvedValueOnce({
+      text: "# Overview\n\n## Setup\n\n### Verify\n\nbody\n",
+      originalContentType: "text/markdown",
+    });
+    const att = makeAttachment({ filename: "guide.md", content_type: "text/markdown" });
+    render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
+
+    const outline = await screen.findByRole("navigation");
+    const aside = outline.closest("aside")!;
+    expect(aside.className).toContain("@5xl:block");
+    expect(aside.closest(".\\@container")).not.toBeNull();
+  });
+
   it("scrolls the Markdown sheet to the heading picked in the outline", async () => {
     getAttachmentTextContentMock.mockResolvedValueOnce({
       text: "# Overview\n\n## Setup\n\n### Verify\n\nbody\n",
