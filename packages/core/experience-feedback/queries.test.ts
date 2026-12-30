@@ -219,6 +219,51 @@ describe("parseExperienceFeedbackComments", () => {
     ).toHaveLength(1);
     expect(parseExperienceFeedbackComments({})).toEqual([]);
   });
+
+  it("parses comment images and defaults plain comments to none", () => {
+    const [withImage] = parseExperienceFeedbackComments({
+      items: [
+        {
+          id: "c-1",
+          author_type: "member",
+          author_id: "u-1",
+          content: "see",
+          created_at: "2026-12-16T10:02:00Z",
+          attachments: [
+            {
+              id: "att-1",
+              filename: "shot.png",
+              content_type: "image/png",
+              url: "/api/attachments/att-1/download",
+              download_url: "/api/attachments/att-1/download",
+              markdown_url: "/api/attachments/att-1/download",
+              size_bytes: 10,
+            },
+          ],
+        },
+      ],
+    });
+    expect(withImage?.attachments).toHaveLength(1);
+    expect(withImage?.attachments[0]).toMatchObject({
+      id: "att-1",
+      filename: "shot.png",
+      content_type: "image/png",
+      workspace_id: "",
+    });
+
+    const [plain] = parseExperienceFeedbackComments({
+      items: [
+        {
+          id: "c-2",
+          author_type: "member",
+          author_id: "u-1",
+          content: "text only",
+          created_at: "2026-12-16T10:02:00Z",
+        },
+      ],
+    });
+    expect(plain?.attachments).toEqual([]);
+  });
 });
 
 it("accepts both single links and live status lists from newer servers", () => {

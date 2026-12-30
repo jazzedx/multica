@@ -473,8 +473,34 @@ ORDER BY created_at ASC;
 
 -- name: ListFeedbackAttachments :many
 SELECT * FROM attachment
-WHERE feedback_id = $1
+WHERE feedback_id = $1 AND feedback_comment_id IS NULL
 ORDER BY created_at ASC;
+
+-- name: ListFeedbackCommentAttachments :many
+SELECT * FROM attachment
+WHERE feedback_comment_id = ANY(sqlc.arg(comment_ids)::uuid[])
+ORDER BY created_at ASC;
+
+-- name: BindAttachmentsToFeedbackComment :many
+-- Images posted with a feedback comment (VTX-549). The file must be an
+-- unbound upload of the comment's author in the workspace that accepted it.
+-- Binding also records the feedback so hub read access and feedback deletion
+-- cleanup cover it without any new authorization path.
+UPDATE attachment
+SET feedback_id = sqlc.arg(feedback_id),
+    feedback_comment_id = sqlc.arg(feedback_comment_id)
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND id = ANY(sqlc.arg(attachment_ids)::uuid[])
+  AND uploader_type = sqlc.arg(uploader_type)
+  AND uploader_id = sqlc.arg(uploader_id)
+  AND feedback_id IS NULL
+  AND feedback_comment_id IS NULL
+  AND issue_id IS NULL AND comment_id IS NULL
+  AND chat_session_id IS NULL AND chat_message_id IS NULL
+  AND task_id IS NULL AND source_context_id IS NULL
+  AND content_type LIKE 'image/%'
+  AND size_bytes <= sqlc.arg(max_bytes)
+RETURNING *;
 
 -- name: BindAttachmentToFeedback :one
 UPDATE attachment

@@ -2761,7 +2761,13 @@
     "attachment_limit": "最多可添加 {{max}} 个附件，超出的文件未上传。",
     "decline_reason": "不接纳的原因",
     "decline_reason_placeholder": "选填，会作为评论展示给提交人",
-    "restricted_attachment": "仅提交所在工作区的成员可打开"
+    "restricted_attachment": "仅提交所在工作区的成员可打开",
+    "comment_image_add": "添加图片",
+    "comment_image_hint": "支持 PNG、JPG、GIF 等图片，最多 9 张，单张不超过 10 MB；可粘贴或拖入",
+    "comment_image_limit": "评论最多可添加 {{max}} 张图片，超出的图片未上传。",
+    "comment_image_invalid_type": "仅支持 PNG、JPG、GIF、WebP、BMP、AVIF 图片。",
+    "comment_image_too_large": "单张图片不能超过 10 MB。",
+    "comment_image_uploading": "图片上传中..."
   },
   "feedback_counts": {
     "label": "反馈统计",

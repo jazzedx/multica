@@ -376,20 +376,6 @@ func (q *Queries) LockWorkspaceRelayForRecordDelete(ctx context.Context, arg Loc
 	return revoked, err
 }
 
-const releaseWorkspaceRelaySession = `-- name: ReleaseWorkspaceRelaySession :exec
-UPDATE workspace_relay SET session_id = NULL WHERE id = $1 AND session_id = $2::uuid
-`
-
-type ReleaseWorkspaceRelaySessionParams struct {
-	ID        pgtype.UUID `json:"id"`
-	SessionID pgtype.UUID `json:"session_id"`
-}
-
-func (q *Queries) ReleaseWorkspaceRelaySession(ctx context.Context, arg ReleaseWorkspaceRelaySessionParams) error {
-	_, err := q.db.Exec(ctx, releaseWorkspaceRelaySession, arg.ID, arg.SessionID)
-	return err
-}
-
 const reissueWorkspaceRelayEnrollment = `-- name: ReissueWorkspaceRelayEnrollment :one
 UPDATE workspace_relay
 SET enrollment_hash = $1::text, enrollment_expires_at = now() + interval '10 minutes'
@@ -407,14 +393,24 @@ type ReissueWorkspaceRelayEnrollmentParams struct {
 
 // Issue a fresh one-time code for a station that has not enrolled yet.
 func (q *Queries) ReissueWorkspaceRelayEnrollment(ctx context.Context, arg ReissueWorkspaceRelayEnrollmentParams) (pgtype.Timestamptz, error) {
-	row := q.db.QueryRow(ctx, reissueWorkspaceRelayEnrollment,
-		arg.EnrollmentHash,
-		arg.ID,
-		arg.WorkspaceID,
-	)
+	row := q.db.QueryRow(ctx, reissueWorkspaceRelayEnrollment, arg.EnrollmentHash, arg.ID, arg.WorkspaceID)
 	var enrollment_expires_at pgtype.Timestamptz
 	err := row.Scan(&enrollment_expires_at)
 	return enrollment_expires_at, err
+}
+
+const releaseWorkspaceRelaySession = `-- name: ReleaseWorkspaceRelaySession :exec
+UPDATE workspace_relay SET session_id = NULL WHERE id = $1 AND session_id = $2::uuid
+`
+
+type ReleaseWorkspaceRelaySessionParams struct {
+	ID        pgtype.UUID `json:"id"`
+	SessionID pgtype.UUID `json:"session_id"`
+}
+
+func (q *Queries) ReleaseWorkspaceRelaySession(ctx context.Context, arg ReleaseWorkspaceRelaySessionParams) error {
+	_, err := q.db.Exec(ctx, releaseWorkspaceRelaySession, arg.ID, arg.SessionID)
+	return err
 }
 
 const revokeWorkspaceRelay = `-- name: RevokeWorkspaceRelay :execrows

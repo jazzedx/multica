@@ -2,8 +2,17 @@
 
 import { useT } from "../i18n";
 import type { ExperienceFeedbackComment } from "@multica/core/experience-feedback/types";
+import {
+  orderStandaloneAttachments,
+  selectStandaloneAttachments,
+} from "@multica/core/attachments/image-sequence";
 import { cn } from "@multica/ui/lib/utils";
 import { RelativeTime } from "../common/relative-time";
+import {
+  Attachment,
+  AttachmentDownloadProvider,
+  ImageThumbnailsProvider,
+} from "../editor";
 import { FeedbackCommentContent } from "./feedback-comment-content";
 
 export function FeedbackCommentThread({
@@ -22,6 +31,12 @@ export function FeedbackCommentThread({
     <div className="flex flex-col gap-2 pb-1">
       {comments.map((c) => {
         const isReporter = c.author_type === "member" && c.author_id === reporterUserId;
+        const attachments = c.attachments ?? [];
+        // Images already embedded in the markdown render inline; only the
+        // ones outside the body (e.g. an image-only comment) need thumbnails.
+        const standalone = orderStandaloneAttachments(
+          selectStandaloneAttachments(c.content, attachments),
+        );
         return (
           <article
             key={c.id}
@@ -38,9 +53,33 @@ export function FeedbackCommentThread({
               </span>
               <RelativeTime value={c.created_at} className="text-micro text-muted-foreground" />
             </div>
-            <div className="text-foreground">
-              <FeedbackCommentContent content={c.content} />
-            </div>
+            {c.content.trim() ? (
+              <div className="text-foreground">
+                <FeedbackCommentContent content={c.content} attachments={attachments} />
+              </div>
+            ) : null}
+            {standalone.length > 0 ? (
+              <AttachmentDownloadProvider attachments={attachments}>
+                <ImageThumbnailsProvider enabled>
+                  <div
+                    data-feedback-comment-images
+                    className={cn(
+                      "flex max-w-full flex-wrap items-start gap-2",
+                      c.content.trim() && "mt-2",
+                    )}
+                  >
+                    {standalone.map((a) => (
+                      <Attachment
+                        key={a.id}
+                        attachment={{ kind: "record", attachment: a }}
+                        layout="card"
+                        className="max-w-full [&_.image-content]:!max-h-48"
+                      />
+                    ))}
+                  </div>
+                </ImageThumbnailsProvider>
+              </AttachmentDownloadProvider>
+            ) : null}
           </article>
         );
       })}

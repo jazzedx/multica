@@ -16,3 +16,34 @@ export function feedbackWriteErrorMessage(
 
 /** Mirrors the server's cap on attachment_ids when creating a feedback. */
 export const FEEDBACK_MAX_CREATE_ATTACHMENTS = 50;
+
+/** Mirrors the server's cap on images attached to one feedback comment. */
+export const FEEDBACK_COMMENT_MAX_IMAGES = 9;
+/** Mirrors the server's per-image size cap for a feedback comment. */
+export const FEEDBACK_COMMENT_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+const FEEDBACK_COMMENT_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/bmp",
+  "image/avif",
+]);
+const FEEDBACK_COMMENT_IMAGE_EXTENSIONS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "bmp",
+  "avif",
+]);
+
+/** Whether a picked, pasted or dropped file is an image a comment accepts. */
+export function isFeedbackCommentImage(file: { type: string; name: string }): boolean {
+  const type = file.type.toLowerCase().split(";", 1)[0]?.trim() ?? "";
+  if (type) return FEEDBACK_COMMENT_IMAGE_TYPES.has(type);
+  const ext = file.name.toLowerCase().split(".").pop() ?? "";
+  return FEEDBACK_COMMENT_IMAGE_EXTENSIONS.has(ext);
+}

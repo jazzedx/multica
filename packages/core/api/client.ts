@@ -7167,10 +7167,21 @@ export class ApiClient {
     return parseExperienceFeedbackComments(raw);
   }
 
-  async createExperienceFeedbackComment(workspaceId: string, ref: string, content: string) {
+  async createExperienceFeedbackComment(
+    workspaceId: string,
+    ref: string,
+    content: string,
+    attachmentIds?: string[],
+  ) {
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/comments`,
-      { method: "POST", body: JSON.stringify({ content }) },
+      {
+        method: "POST",
+        body: JSON.stringify({
+          content,
+          ...(attachmentIds && attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
+        }),
+      },
     );
     return parseWithFallback(raw, ExperienceFeedbackCommentSchema, null, {
       endpoint: "POST /api/workspaces/:id/experience-feedback/:ref/comments",

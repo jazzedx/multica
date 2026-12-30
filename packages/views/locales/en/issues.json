@@ -2875,7 +2875,13 @@
     "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded.",
     "decline_reason": "Reason for declining",
     "decline_reason_placeholder": "Optional. Shown to the reporter as a comment.",
-    "restricted_attachment": "Only members of the workspace it was submitted from can open it"
+    "restricted_attachment": "Only members of the workspace it was submitted from can open it",
+    "comment_image_add": "Add image",
+    "comment_image_hint": "PNG, JPG, GIF and other images, up to 9, 10 MB each; paste or drop them too",
+    "comment_image_limit": "You can add up to {{max}} images to a comment. Extra images were not uploaded.",
+    "comment_image_invalid_type": "Only PNG, JPG, GIF, WebP, BMP or AVIF images are supported.",
+    "comment_image_too_large": "Each image must be 10 MB or smaller.",
+    "comment_image_uploading": "Uploading image..."
   },
   "feedback_counts": {
     "label": "Feedback counts",

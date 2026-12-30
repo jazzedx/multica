@@ -2761,7 +2761,13 @@
     "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded.",
     "decline_reason": "Reason for declining",
     "decline_reason_placeholder": "Optional. Shown to the reporter as a comment.",
-    "restricted_attachment": "Only members of the workspace it was submitted from can open it"
+    "restricted_attachment": "Only members of the workspace it was submitted from can open it",
+    "comment_image_add": "新增圖片",
+    "comment_image_hint": "支援 PNG、JPG、GIF 等圖片，最多 9 張，單張不超過 10 MB；可貼上或拖入",
+    "comment_image_limit": "留言最多可新增 {{max}} 張圖片，超出的圖片未上傳。",
+    "comment_image_invalid_type": "僅支援 PNG、JPG、GIF、WebP、BMP、AVIF 圖片。",
+    "comment_image_too_large": "單張圖片不能超過 10 MB。",
+    "comment_image_uploading": "圖片上傳中..."
   },
   "feedback_counts": {
     "label": "回饋統計",

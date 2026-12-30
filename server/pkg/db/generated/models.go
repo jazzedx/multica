@@ -339,24 +339,25 @@ type AppToolClassOverride struct {
 }
 
 type Attachment struct {
-	ID              pgtype.UUID        `json:"id"`
-	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
-	IssueID         pgtype.UUID        `json:"issue_id"`
-	CommentID       pgtype.UUID        `json:"comment_id"`
-	UploaderType    string             `json:"uploader_type"`
-	UploaderID      pgtype.UUID        `json:"uploader_id"`
-	Filename        string             `json:"filename"`
-	Url             string             `json:"url"`
-	ContentType     string             `json:"content_type"`
-	SizeBytes       int64              `json:"size_bytes"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	ChatSessionID   pgtype.UUID        `json:"chat_session_id"`
-	ChatMessageID   pgtype.UUID        `json:"chat_message_id"`
-	TaskID          pgtype.UUID        `json:"task_id"`
-	SourceContextID pgtype.UUID        `json:"source_context_id"`
-	Width           pgtype.Int4        `json:"width"`
-	Height          pgtype.Int4        `json:"height"`
-	FeedbackID      pgtype.UUID        `json:"feedback_id"`
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	IssueID           pgtype.UUID        `json:"issue_id"`
+	CommentID         pgtype.UUID        `json:"comment_id"`
+	UploaderType      string             `json:"uploader_type"`
+	UploaderID        pgtype.UUID        `json:"uploader_id"`
+	Filename          string             `json:"filename"`
+	Url               string             `json:"url"`
+	ContentType       string             `json:"content_type"`
+	SizeBytes         int64              `json:"size_bytes"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ChatSessionID     pgtype.UUID        `json:"chat_session_id"`
+	ChatMessageID     pgtype.UUID        `json:"chat_message_id"`
+	TaskID            pgtype.UUID        `json:"task_id"`
+	SourceContextID   pgtype.UUID        `json:"source_context_id"`
+	Width             pgtype.Int4        `json:"width"`
+	Height            pgtype.Int4        `json:"height"`
+	FeedbackID        pgtype.UUID        `json:"feedback_id"`
+	FeedbackCommentID pgtype.UUID        `json:"feedback_comment_id"`
 }
 
 type AuthLoginChallenge struct {
@@ -3260,16 +3261,39 @@ type WelinkInstallation struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
+type WelinkNotifyGroup struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	GroupID     pgtype.UUID        `json:"group_id"`
+	Name        string             `json:"name"`
+	MemberIds   []byte             `json:"member_ids"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type WelinkNotifyPolicy struct {
-	ID           pgtype.UUID        `json:"id"`
-	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
-	Event        string             `json:"event"`
-	MinLevel     pgtype.Text        `json:"min_level"`
-	RecipientIds []byte             `json:"recipient_ids"`
-	Channel      string             `json:"channel"`
-	UpdatedBy    pgtype.UUID        `json:"updated_by"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	Event             string             `json:"event"`
+	MinLevel          pgtype.Text        `json:"min_level"`
+	RecipientIds      []byte             `json:"recipient_ids"`
+	Channel           string             `json:"channel"`
+	UpdatedBy         pgtype.UUID        `json:"updated_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	Frequency         string             `json:"frequency"`
+	Enabled           bool               `json:"enabled"`
+	GroupIds          []byte             `json:"group_ids"`
+	Condition         []byte             `json:"condition"`
+	RecipientGroupIds []byte             `json:"recipient_group_ids"`
+	SortOrder         int32              `json:"sort_order"`
+}
+
+type WelinkNotifyTemplate struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Event       string             `json:"event"`
+	Title       string             `json:"title"`
+	Body        []byte             `json:"body"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 type WelinkPushQueue struct {
