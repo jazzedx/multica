@@ -13,6 +13,7 @@ export const FOREST_AXIS = 60;
 const ROW_PAD = 16;
 const SECTION_GAP = 28;
 const STANDALONE_HEADER = 44;
+const MIN_SCENE_WIDTH = 2800;
 
 export interface ForestPoint {
   issue: Issue;
@@ -77,6 +78,7 @@ function placeTree(
   tree: MissionTree,
   rowTop: number,
   rootCenterX: number,
+  colStep: number,
   rowWidth: number,
   index: number,
   colorOf: (issue: Issue) => string,
@@ -111,7 +113,7 @@ function placeTree(
     const size = isRoot ? FOREST_ROOT : FOREST_CHILD;
     points.set(node.issue.id, {
       issue: node.issue,
-      x: rootCenterX + node.depth * FOREST_COL,
+      x: rootCenterX + node.depth * colStep,
       y: rowTop + ROW_PAD + (yLocal.get(node.issue.id) ?? FOREST_ROW / 2),
       width: size.width,
       height: size.height,
@@ -161,15 +163,18 @@ export function forestLayout(forest: MissionForest, colorOf: (issue: Issue) => s
   const trees: ForestLayout["trees"] = [];
   const maxDepth = forest.trees.reduce((peak, tree) => Math.max(peak, tree.depth), 0);
   const rootCenterX = FOREST_PAD + FOREST_ROOT.width / 2;
-  const rightEdge =
-    rootCenterX +
+  // Spread the level columns across the full canvas width: the axis labels
+  // tile the whole width and every tree stretches to line up with them.
+  const minSpan =
+    FOREST_ROOT.width / 2 +
     maxDepth * FOREST_COL +
-    Math.max(FOREST_ROOT.width, FOREST_CHILD.width) / 2 +
-    FOREST_PAD;
-  const rowWidth = Math.max(rightEdge, 720);
+    Math.max(FOREST_ROOT.width, FOREST_CHILD.width) / 2;
+  const rowWidth = Math.max(MIN_SCENE_WIDTH, FOREST_PAD * 2 + minSpan);
+  const lastCenterX = rowWidth - FOREST_PAD - Math.max(FOREST_ROOT.width, FOREST_CHILD.width) / 2;
+  const colStep = maxDepth > 0 ? (lastCenterX - rootCenterX) / maxDepth : 0;
   const axis = Array.from({ length: maxDepth + 1 }, (_, depth) => ({
     level: depth + 1,
-    x: rootCenterX + depth * FOREST_COL,
+    x: rootCenterX + depth * colStep,
   }));
 
   let cursorY = FOREST_AXIS;
@@ -180,6 +185,7 @@ export function forestLayout(forest: MissionForest, colorOf: (issue: Issue) => s
       tree,
       rowTop,
       rootCenterX,
+      colStep,
       rowWidth,
       index,
       colorOf,

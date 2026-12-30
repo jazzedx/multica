@@ -48,8 +48,7 @@ interface MissionForestProps {
 }
 
 const FOCUS_FLOOR = 0.02;
-const DEFAULT_SCALE = 0.38;
-const DETAIL_SCALE = 0.55;
+const DETAIL_SCALE = 0.62;
 
 function ownerKindLabel(issue: Issue, t: ReturnType<typeof useT<"overview">>["t"]) {
   if (!issue.assignee_id) return t(($) => $.unassigned);
@@ -582,7 +581,7 @@ export function MissionForest({
           scene={layout.scene}
           target={target}
           frame={frameFocus}
-          initialScale={DEFAULT_SCALE}
+          initialWidthFit
           markers={markers}
           title={t(($) => $.mission_forest_title)}
           minScale={FOCUS_FLOOR}
@@ -606,8 +605,8 @@ export function MissionForest({
           {(bounds, scale) => {
             const { points, links, groups } = inFrame(layout, bounds);
             const detailed = scale >= DETAIL_SCALE;
-            const dotRadius = Math.min(48, Math.max(4, 5 / scale));
-            const hitRadius = Math.min(60, Math.max(8, 8 / scale));
+            const dotRadius = Math.min(36, Math.max(4, 5 / scale));
+            const hitRadius = Math.min(48, Math.max(8, 8 / scale));
             const linkWidth = detailed
               ? 1.5
               : Math.max(1.1, 1.3 / scale);
