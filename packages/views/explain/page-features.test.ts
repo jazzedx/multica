@@ -24,9 +24,9 @@ describe("page intro features", () => {
     expect(
       Object.fromEntries(OVERVIEW_BOARD_KEYS.map((board) => [board, overviewBoardFeature(board)])),
     ).toEqual({
-      agents: "boards_agents",
-      squads: "boards_squads",
-      tasks: "boards_tasks",
+      agents: "boards_silicon",
+      squads: "boards_silicon",
+      tasks: "boards_silicon",
       usage: "boards_usage",
       missions: "boards_missions",
     });

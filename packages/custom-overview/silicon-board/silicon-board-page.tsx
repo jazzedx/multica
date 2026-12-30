@@ -28,6 +28,8 @@ export function SiliconBoardPage() {
   const paths = useWorkspacePaths();
   const access = usePlatformBoardAccess();
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [workspace, setWorkspace] = useState("all");
+  const [days, setDays] = useState(1);
 
   useEffect(() => {
     if (access.ready && !access.allowed) {
@@ -36,7 +38,7 @@ export function SiliconBoardPage() {
   }, [access.ready, access.allowed, navigation, paths]);
 
   const query = useQuery({
-    ...siliconBoardOptions(wsId, timezone),
+    ...siliconBoardOptions(wsId, timezone, workspace, days),
     enabled: access.allowed && !!wsId,
   });
   const refresh = useCallback(() => {
@@ -58,7 +60,9 @@ export function SiliconBoardPage() {
         </span>
         {view ? (
           <span className="hidden truncate text-caption text-muted-foreground sm:inline">
-            {t(($) => $.scope_line, { n: view.workspaceTotal })}
+            {view.workspace === "all"
+              ? t(($) => $.scope_line, { n: view.workspaceTotal })
+              : view.workspaceName}
           </span>
         ) : null}
         <span className="hidden text-caption text-muted-foreground md:inline">{t(($) => $.permission_hint)}</span>
@@ -130,7 +134,16 @@ export function SiliconBoardPage() {
   } else if (view.agents.length === 0) {
     body = <CollectionPageState icon={Bot} title={t(($) => $.empty_title)} description={t(($) => $.empty_description)} />;
   } else {
-    body = <SiliconBoardView view={view} />;
+    body = (
+      <SiliconBoardView
+        view={view}
+        workspace={workspace}
+        days={days}
+        workspaces={view.workspaces}
+        onWorkspaceChange={setWorkspace}
+        onDaysChange={setDays}
+      />
+    );
   }
 
   return (

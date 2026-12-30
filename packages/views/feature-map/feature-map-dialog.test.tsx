@@ -119,7 +119,6 @@ describe("FeatureMapDialog", () => {
     expect(within(boards).getAllByRole("heading", { level: 4 }).map((node) => node.textContent)).toEqual([
       "Platform",
       "Delivery",
-      "Collaboration",
       "Engineering & ops",
     ]);
     // A single-section space shows no second heading.

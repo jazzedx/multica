@@ -24,7 +24,6 @@ import {
   FileText,
   FolderGit2,
   FolderKanban,
-  GitBranch,
   GitMerge,
   History,
   Inbox,
@@ -38,7 +37,6 @@ import {
   MessagesSquare,
   Mic,
   Monitor,
-  Network,
   Package,
   Palette,
   Plug,
@@ -135,7 +133,6 @@ export type FeatureSectionId =
   | "work"
   | "boards_platform"
   | "boards_delivery"
-  | "boards_collaboration"
   | "boards_engineering"
   | "docs"
   | "team_agents"
@@ -162,11 +159,6 @@ export const FEATURE_SECTIONS: readonly FeatureSection[] = [
   { id: "work", space: "work", label: label("layout", ($) => $.spaces.work) },
   { id: "boards_platform", space: "boards", label: label("feature-map", ($) => $.sections.boards_platform) },
   { id: "boards_delivery", space: "boards", label: label("feature-map", ($) => $.sections.boards_delivery) },
-  {
-    id: "boards_collaboration",
-    space: "boards",
-    label: label("feature-map", ($) => $.sections.boards_collaboration),
-  },
   {
     id: "boards_engineering",
     space: "boards",
@@ -252,9 +244,6 @@ export type FeatureId =
   | "boards_delivery"
   | "boards_efficiency"
   | "boards_missions"
-  | "boards_agents"
-  | "boards_squads"
-  | "boards_tasks"
   | "boards_pipeline"
   | "boards_ops"
   | "boards_usage"
@@ -403,9 +392,6 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
   entry("boards_delivery", "boards_delivery", boardView("delivery"), Package, label("boards", ($) => $.nav.delivery), BOARDS),
   entry("boards_efficiency", "boards_delivery", boardView("task"), ChartGantt, label("boards", ($) => $.nav.task), BOARDS),
   entry("boards_missions", "boards_delivery", overview("missions"), Workflow, label("overview", ($) => $.view_missions), BOARDS),
-  entry("boards_agents", "boards_collaboration", overview("agents"), Network, label("overview", ($) => $.board_tab_agents), BOARDS),
-  entry("boards_squads", "boards_collaboration", overview("squads"), Users, label("overview", ($) => $.board_tab_squads), BOARDS),
-  entry("boards_tasks", "boards_collaboration", overview("tasks"), GitBranch, label("overview", ($) => $.board_tab_tasks), BOARDS),
   entry(
     "boards_pipeline",
     "boards_engineering",

@@ -1,5 +1,5 @@
 {
-  "title": "Silicon board",
+  "title": "Silicon collaboration board",
   "live": "Live",
   "scope_line": "All workspaces · {{n}}",
   "permission_hint": "Platform admins only",
@@ -25,7 +25,7 @@
   "kpi": {
     "working": "Working",
     "review": "Awaiting review",
-    "runs": "Runs today",
+    "runs": "Runs",
     "tokens": "tokens",
     "cost": "Discounted",
     "failed": "{{n}} failed",
@@ -82,5 +82,14 @@
     "task_status_cancelled": "Cancelled",
     "review_badge": "Awaiting review",
     "loading_detail": "Loading task details…"
-  }
+  },
+  "period": {
+    "today": "Today",
+    "d7": "Last 7 days",
+    "d30": "Last 30 days",
+    "d90": "Last 90 days"
+  },
+  "workspace_all": "All workspaces",
+  "workspace_label": "Workspace",
+  "period_label": "Period"
 }

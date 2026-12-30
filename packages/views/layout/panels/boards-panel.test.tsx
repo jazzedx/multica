@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../../test/i18n";
 import { BoardsPanel } from "./boards-panel";
@@ -47,13 +47,10 @@ vi.mock("../../navigation", () => ({
 const N = {
   platformAdmin: "Platform admin",
   aiDelivery: "AI delivery board",
-  silicon: "Silicon board",
+  silicon: "Silicon collaboration board",
   delivery: "Project delivery",
   efficiency: "Delivery efficiency",
   missions: "Task breakdown",
-  agents: "Agent collaboration",
-  squads: "Squad activity",
-  tasks: "Task timeline",
   pipeline: "Code pipeline",
   ops: "Ops board",
   usage: "Usage & cost",
@@ -104,14 +101,6 @@ describe("BoardsPanel", () => {
         ],
       ],
       [
-        "Collaboration",
-        [
-          [N.agents, "/acme/overview?board=agents"],
-          [N.squads, "/acme/overview?board=squads"],
-          [N.tasks, "/acme/overview?board=tasks"],
-        ],
-      ],
-      [
         "Engineering & ops",
         [
           [N.pipeline, "/acme/boards?view=pipeline"],
@@ -123,7 +112,6 @@ describe("BoardsPanel", () => {
   });
 
   it.each([
-    ["/acme/overview", "board=agents", N.agents],
     ["/acme/overview", "board=missions", N.missions],
     ["/acme/boards", "", N.delivery],
     ["/acme/boards", "view=task", N.efficiency],
@@ -140,14 +128,17 @@ describe("BoardsPanel", () => {
     expect(current()).toEqual([name]);
   });
 
-  it("lights no row on the retired bare overview route", () => {
+  it("lights no row on the retired overview dashboard or collaboration boards", () => {
     renderPanel("/acme/overview", "");
+    expect(current()).toEqual([]);
+    cleanup();
+    renderPanel("/acme/overview", "board=agents");
     expect(current()).toEqual([]);
   });
 
   it("keeps the global scope when switching overview boards", () => {
-    renderPanel("/acme/overview", "board=agents&scope=global");
-    expect(row(N.squads)).toHaveAttribute("href", "/acme/overview?board=squads&scope=global");
+    renderPanel("/acme/overview", "board=missions&scope=global");
+    expect(row(N.missions)).toHaveAttribute("href", "/acme/overview?board=missions&scope=global");
     expect(row(N.pipeline)).toHaveAttribute("href", "/acme/boards?view=pipeline");
   });
 

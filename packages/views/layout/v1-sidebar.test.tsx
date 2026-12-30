@@ -1340,7 +1340,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     navState.searchParams = new URLSearchParams("view=pipeline");
     const { container } = renderV1Sidebar();
     expect(container.querySelector('a[href="/acme/boards?view=pipeline"]')).toHaveAttribute("aria-current", "page");
-    expect(container.querySelector('a[href="/acme/overview?board=agents"]')).toBeInTheDocument();
+    expect(container.querySelector('a[href="/acme/boards?view=silicon"]')).toBeInTheDocument();
     expect(container.querySelector('a[href^="/acme/feedback"]')).toBeNull();
   });
 

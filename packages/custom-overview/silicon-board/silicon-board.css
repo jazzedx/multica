@@ -322,3 +322,11 @@ button.silicon-stat:hover {
   pointer-events: none;
 }
 .silicon-hover[hidden] { display: none !important; }
+
+.silicon-controls {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

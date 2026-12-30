@@ -558,7 +558,7 @@ describe("registry-named surfaces", () => {
     ["/acme/boards?view=task", "Delivery efficiency"],
     ["/acme/boards?view=ops", "Ops board"],
     ["/acme/overview", "Overview"],
-    ["/acme/overview?board=agents", "Agent collaboration"],
+    ["/acme/overview?board=agents", "Overview"],
     ["/acme/overview?board=usage&scope=global", "Usage & cost"],
   ])("titles %s after its board", (url, title) => {
     expect(presentationOf(url).title).toBe(title);

@@ -1,5 +1,5 @@
 {
-  "title": "硅基人看板",
+  "title": "硅基人协作看板",
   "live": "实时",
   "scope_line": "全部工作区 · {{n}} 个",
   "permission_hint": "仅平台管理员可见",
@@ -25,7 +25,7 @@
   "kpi": {
     "working": "在干活",
     "review": "排队等复核",
-    "runs": "今日运行",
+    "runs": "运行",
     "tokens": "token",
     "cost": "折后价",
     "failed": "失败 {{n}} 次",
@@ -82,5 +82,14 @@
     "task_status_cancelled": "已取消",
     "review_badge": "等复核",
     "loading_detail": "正在读取任务详情…"
-  }
+  },
+  "period": {
+    "today": "今日",
+    "d7": "近 7 天",
+    "d30": "近 30 天",
+    "d90": "近 90 天"
+  },
+  "workspace_all": "全部工作区",
+  "workspace_label": "工作区",
+  "period_label": "时间段"
 }

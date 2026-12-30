@@ -69,6 +69,10 @@ const agentSchema = z
 const snapshotSchema = z
   .object({
     generatedAt: text,
+    workspace: text,
+    workspaceName: text,
+    days: count,
+    workspaces: z.array(z.object({ id: text, name: text }).loose()).catch([]),
     workspaceTotal: count,
     workingAgents: count,
     totalAgents: count,
@@ -97,10 +101,14 @@ const snapshotSchema = z
 
 export interface SiliconBoardQuery {
   tz: string;
+  workspace?: string;
+  days?: number;
 }
 
 export async function getSiliconBoard(query: SiliconBoardQuery): Promise<SiliconBoardSnapshot> {
   const search = new URLSearchParams({ tz: query.tz });
+  if (query.workspace && query.workspace !== "all") search.set("workspace", query.workspace);
+  if (query.days) search.set("days", String(query.days));
   const raw = await api.request(`/api/company/silicon-board?${search}`);
   const data = parseWithFallback<SiliconBoardSnapshot | null>(raw, snapshotSchema, null, {
     endpoint: "GET /api/company/silicon-board",
@@ -111,6 +119,7 @@ export async function getSiliconBoard(query: SiliconBoardQuery): Promise<Silicon
 
 export async function getSiliconAgent(agentId: string, query: SiliconBoardQuery): Promise<SiliconAgent> {
   const search = new URLSearchParams({ tz: query.tz });
+  if (query.days) search.set("days", String(query.days));
   const raw = await api.request(`/api/company/silicon-board/agent/${encodeURIComponent(agentId)}?${search}`);
   const data = parseWithFallback<SiliconAgent | null>(raw, agentSchema, null, {
     endpoint: "GET /api/company/silicon-board/agent",
@@ -119,20 +128,20 @@ export async function getSiliconAgent(agentId: string, query: SiliconBoardQuery)
   return { ...data, task: data.task ? { ...data.task, trajectory: data.task.trajectory ?? [] } : null };
 }
 
-export function siliconAgentDetailOptions(wsId: string, agentId: string, tz: string) {
+export function siliconAgentDetailOptions(wsId: string, agentId: string, tz: string, days = 1) {
   return queryOptions({
-    queryKey: ["silicon-board", "agent", wsId, agentId, tz] as const,
-    queryFn: () => getSiliconAgent(agentId, { tz }),
+    queryKey: ["silicon-board", "agent", wsId, agentId, tz, days] as const,
+    queryFn: () => getSiliconAgent(agentId, { tz, days }),
     enabled: !!wsId && !!agentId,
     staleTime: 15_000,
     retry: false,
   });
 }
 
-export function siliconBoardOptions(wsId: string, tz: string) {
+export function siliconBoardOptions(wsId: string, tz: string, workspace = "all", days = 1) {
   return queryOptions({
-    queryKey: ["silicon-board", wsId, tz] as const,
-    queryFn: () => getSiliconBoard({ tz }),
+    queryKey: ["silicon-board", wsId, tz, workspace, days] as const,
+    queryFn: () => getSiliconBoard({ tz, workspace, days }),
     enabled: !!wsId,
     staleTime: SILICON_BOARD_AUTO_REFRESH_MS,
     retry: false,
