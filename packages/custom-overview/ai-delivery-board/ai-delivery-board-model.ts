@@ -187,16 +187,15 @@ export interface AiDeliveryEvent {
   tone: "blue" | "green" | "amber" | "red";
 }
 
-export interface AiDeliveryWorkflowOption {
+export interface AiDeliveryWorkspaceOption {
+  id: string;
   name: string;
-  count: number;
-  isDefault?: boolean;
 }
 
 export interface AiDeliverySnapshot {
   generatedAt: string;
-  workflow?: string;
-  workflows?: AiDeliveryWorkflowOption[];
+  workspace?: string;
+  workspaces?: AiDeliveryWorkspaceOption[];
   summary?: string;
   workspaceTotal: number;
   kpis: AiDeliveryKpi[];

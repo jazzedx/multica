@@ -55,9 +55,18 @@ vi.mock("./queries", () => ({
 }));
 
 vi.mock("./workload-plot", () => ({
-  WorkloadPlot: ({ projects, loading }: { projects?: React.ReactNode; loading?: boolean }) => (
+  WorkloadPlot: ({
+    projects,
+    loading,
+    codeRefreshed,
+  }: {
+    projects?: React.ReactNode;
+    loading?: boolean;
+    codeRefreshed?: string;
+  }) => (
     <div data-testid="plot" data-loading={loading ? "true" : undefined}>
       Workload plot
+      {codeRefreshed ? <span data-testid="plot-code-refreshed">{codeRefreshed}</span> : null}
       {projects}
     </div>
   ),
@@ -266,6 +275,22 @@ describe("WorkloadBoard roster scrolling", () => {
   });
 });
 
+describe("WorkloadBoard header and code refresh", () => {
+  it("drops the range hint and moves the code refresh time into the overview", async () => {
+    workloadData.current = {
+      from: "2026-12-12T00:00:00Z", to: "2026-12-18T16:00:00Z", days: 7,
+      people: [person()],
+      code_status: "ok",
+      code_refreshed_at: "2026-12-18T00:00:00Z",
+    };
+    renderBoard();
+    await plotLoaded();
+    expect(screen.queryByText(/按任务驱动人归属/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("plot-code-refreshed")).toHaveTextContent("代码数据刷新于");
+    expect(screen.queryByText(/代码数据刷新于/, { selector: "p" })).not.toBeInTheDocument();
+  });
+});
+
 describe("WorkloadBoard section order", () => {
   const follows = (first: HTMLElement, second: HTMLElement) =>
     Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -326,6 +351,6 @@ describe("WorkloadBoard column definitions", () => {
       expect(trigger).toHaveAccessibleDescription(/.{10,}/);
     }
     expect(screen.getByRole("button", { name: "智能体运行次数" })).toHaveAccessibleDescription(/一个任务可以运行多次/);
-    expect(screen.getByRole("button", { name: "新建任务完成率" })).toHaveAccessibleDescription(/已取消的任务仍算在分母里/);
+    expect(screen.getByRole("button", { name: "任务完成率" })).toHaveAccessibleDescription(/已取消的任务仍算在分母里/);
   });
 });

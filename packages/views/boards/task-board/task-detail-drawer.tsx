@@ -36,6 +36,8 @@ import { workflowForIssue } from "./task-board-scope";
 import type { TaskBoardEntry } from "./task-board-data";
 import { formatWaitSpan, waitMsSince } from "./task-board-format";
 import { TaskDurationSplitBar, TaskDurationSplitLegend } from "./task-duration-split-bar";
+import { TaskStageDurationList } from "./task-stage-duration-list";
+import { stageEntriesForRow } from "./task-stage-data";
 import { formatTaskRelay, taskStandingTone } from "./task-relay-text";
 import { segmentsForRow } from "./task-stats-data";
 import {
@@ -98,6 +100,8 @@ export function TaskDetailDrawer({
   workflows,
   projects,
   issues,
+  stageOrder,
+  stageTones,
 }: {
   entry: TaskBoardEntry | null;
   index: CollaborationIndex | null;
@@ -107,6 +111,9 @@ export function TaskDetailDrawer({
   workflows: readonly IssueWorkflow[] | undefined;
   projects: readonly Project[] | undefined;
   issues: readonly Issue[] | undefined;
+  /** The task board's stage order and tones, so the drawer matches its chart. */
+  stageOrder?: readonly string[];
+  stageTones?: ReadonlyMap<string, string>;
 }) {
   const { t } = useBoardsT();
   const clock = useBoardClock();
@@ -143,6 +150,20 @@ export function TaskDetailDrawer({
   }, [enrichedIssue, projects, workflows]);
 
   const row = entry?.row ?? null;
+  const stageEntries = row && index ? stageEntriesForRow(row, index, nowIso) : [];
+  const stageKeys = useMemo(() => {
+    if (stageOrder) return stageOrder;
+    const keys: string[] = [];
+    const seen = new Set<string>();
+    const push = (key: string) => {
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      keys.push(key);
+    };
+    for (const step of workflow?.steps ?? []) push(step.status_key);
+    for (const stage of stageEntries) push(stage.statusKey);
+    return keys;
+  }, [stageEntries, stageOrder, workflow]);
   const statusKey = enrichedIssue?.status ?? entry?.status;
   const statusCategory = enrichedIssue?.status_category ?? (statusKey ? statusCategoryOfKey(statusKey) : undefined);
   const standing:TaskStanding = statusCategory==="done" || statusKey==="done" ? "done" :
@@ -312,6 +333,17 @@ export function TaskDetailDrawer({
                   stepLabel={(step) => statusLabel(step.status_key)}
                   handlerLabel={stepHandlerLabel}
                   failureDetail={failureDetail}
+                />
+              </DrawerSection>
+            ) : null}
+
+            {row && index ? (
+              <DrawerSection title={t(($) => $.task.drawer.stage_duration_title)}>
+                <TaskStageDurationList
+                  entries={stageEntries}
+                  order={stageKeys}
+                  stageTones={stageTones}
+                  stageLabel={(key) => statusLabel(key) || key}
                 />
               </DrawerSection>
             ) : null}

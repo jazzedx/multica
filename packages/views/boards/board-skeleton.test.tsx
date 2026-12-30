@@ -50,9 +50,9 @@ describe("board skeletons", () => {
     expect(skeletonCount(container)).toBeGreaterThan(20);
   });
 
-  it("announces loading and draws the filter bar, figures and panels of the task board", () => {
+  it("announces loading and draws the filter bar and chart card of the task board", () => {
     const { container } = render(<TaskBoardSkeleton />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading board…");
-    expect(container.querySelectorAll(".rounded-xl.border").length).toBe(3);
+    expect(container.querySelectorAll(".rounded-xl.border").length).toBe(1);
   });
 });

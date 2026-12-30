@@ -88,12 +88,12 @@
       "keywords": "project delivery, delivery, workload, progress"
     },
     "boards_efficiency": {
-      "purpose": "Where tasks pile up, how long they wait, and which need a person to review.",
+      "purpose": "看每個任務在各階段的耗時與總時長，找出卡點和最慢的階段。",
       "keywords": "delivery efficiency, task board, collaboration boards"
     },
     "boards_missions": {
-      "purpose": "See how each parent task breaks into sub-tasks, in what order they run, and which agents work on them.",
-      "keywords": "task breakdown, parent tasks, missions, sub-tasks"
+      "purpose": "一覽工作區所有任務的拆解結構、層級深度和負責人分布，需要時再點進某個任務或分支查看詳情。",
+      "keywords": "任務拆解, 主任務, 子任務, 負責人分布, 拆解深度, 層級"
     },
     "boards_agents": {
       "purpose": "Which agents hand work to each other, and how often.",

@@ -175,14 +175,12 @@ export function OpsBoardSkeleton() {
   );
 }
 
-/** Matches TaskBoardView: filter bar, KPI strip, trend chart, then the statistics panel. */
+/** Matches TaskBoardView: filter bar, then the single delivery duration chart. */
 export function TaskBoardSkeleton() {
   return (
     <BoardSkeletonFrame>
       <BoardSkeletonToolbar />
-      <BoardSkeletonStatStrip cells={4} />
-      <BoardSkeletonCard className="h-64" rows={2} />
-      <BoardSkeletonCard className="h-80" rows={4} />
+      <BoardSkeletonCard className="h-80" rows={5} />
     </BoardSkeletonFrame>
   );
 }

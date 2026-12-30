@@ -18,6 +18,7 @@ import {
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { MissionPlot } from "./visual/mission-plot";
+import { MissionForest } from "./mission-forest";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { cn } from "@multica/ui/lib/utils";
@@ -223,18 +224,29 @@ function MissionTaskCard({
   );
 }
 
-export function MissionControl({ issues, agents, squads, memberships, onlineAgentIds }: MissionControlProps) {
+function MissionSingleView({
+  issues,
+  agents,
+  squads,
+  memberships,
+  onlineAgentIds,
+  selectedId,
+  onSelect,
+}: MissionControlProps & {
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+}) {
   const { t } = useT("overview");
   const { t: tBoards } = useBoardsT();
   const paths = useWorkspacePaths();
   const [cards, setCards] = useState(false);
-  // The selected mission is in the URL so reload and links keep it.
-  const search = useSearchState();
-  const selectedId = search.params.get(MISSION_SEARCH);
-  const setSelectedId = (id: string | null) => search.update({ [MISSION_SEARCH]: id }, "replace");
+  const setSelectedId = onSelect;
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
   const model = useMemo(() => buildMissionOverview(issues), [issues]);
-  const active = model.missionById.get(selectedId ?? "") ?? model.missions[0];
+  const active =
+    model.missionById.get(selectedId ?? "") ??
+    model.missions.find((mission) => mission.nodeById.has(selectedId ?? "")) ??
+    model.missions[0];
   const issuesById = useMemo(() => new Map(issues.map((issue) => [issue.id, issue])), [issues]);
   const agentsById = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
 
@@ -271,7 +283,7 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
 
   const index = model.missions.indexOf(active);
   return (
-    <div className="@container/mission space-y-4">
+    <div className="space-y-4">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 grow items-center gap-1">
           <Button
@@ -520,6 +532,74 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
           </Card>
         </div>
       </div>
+    </div>
+  );
+}
+
+type MissionMode = "forest" | "single";
+
+export function MissionControl(props: MissionControlProps) {
+  const { t } = useT("overview");
+  // The selected task is in the URL so reload and links keep it.
+  const search = useSearchState();
+  const selectedId = search.params.get(MISSION_SEARCH);
+  const setSelectedId = (id: string | null) => search.update({ [MISSION_SEARCH]: id }, "replace");
+  const [mode, setMode] = useState<MissionMode>("forest");
+  const model = useMemo(() => buildMissionOverview(props.issues), [props.issues]);
+  const changeMode = (next: MissionMode) => {
+    if (next === "single" && selectedId) {
+      const mission =
+        model.missionById.get(selectedId) ??
+        model.missions.find((item) => item.nodeById.has(selectedId));
+      if (mission && mission.root.id !== selectedId) setSelectedId(mission.root.id);
+    }
+    setMode(next);
+  };
+  return (
+    <div className="@container/mission space-y-4">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <SegmentedToggle
+            size="board"
+            aria-label={t(($) => $.mission_mode_label)}
+            value={mode}
+            options={[
+              [
+                "forest",
+                <>
+                  <ListTree className="size-3.5" />
+                  {t(($) => $.mission_mode_forest)}
+                </>,
+              ],
+              [
+                "single",
+                <>
+                  <Workflow className="size-3.5" />
+                  {t(($) => $.mission_mode_single)}
+                </>,
+              ],
+            ]}
+            onChange={(next) => changeMode(next === "single" ? "single" : "forest")}
+          />
+          <span className="text-caption text-muted-foreground">
+            {t(($) => $.mission_count, { count: model.missions.length })}
+          </span>
+        </div>
+      </div>
+      {mode === "forest" ? (
+        <MissionForest
+          issues={props.issues}
+          agents={props.agents}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onOpenSingle={(rootId) => {
+            setSelectedId(rootId);
+            setMode("single");
+          }}
+        />
+      ) : (
+        <MissionSingleView {...props} selectedId={selectedId} onSelect={setSelectedId} />
+      )}
     </div>
   );
 }

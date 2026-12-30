@@ -47,13 +47,13 @@ it("renders the system image avatar with an online status dot", () => {
   );
   const img = screen.getByRole("img", { name: "需求解析智能体" });
   expect(img.getAttribute("src")).toBe("/api/agent-avatars/v1/332.png");
-  const dot = screen.getByRole("img", { name: "在岗" });
+  const dot = screen.getByRole("img", { name: "在线" });
   expect(dot.className).toContain("is-online");
 });
 
 it("renders an idle gray dot for standby agents", () => {
   render(<AgentAvatar name="架构设计智能体" avatarUrl="/api/agent-avatars/v1/59.png" status="idle" />);
-  const dot = screen.getByRole("img", { name: "待命" });
+  const dot = screen.getByRole("img", { name: "空闲" });
   expect(dot.className).toContain("is-idle");
 });
 

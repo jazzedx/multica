@@ -54,13 +54,13 @@ export function TestCard({ stage }: { stage: AiDeliveryTestStage }) {
             <div key={item.label} className="coverage-item">
               <div className="donut" style={{ "--pct": item.value } as CSSProperties}>
                 <svg viewBox="0 0 44 44" aria-hidden="true">
-                  <circle cx="22" cy="22" r="16" fill="none" stroke="var(--line)" strokeWidth="4.5" />
+                  <circle cx="22" cy="22" r="16" fill="none" stroke="var(--border)" strokeWidth="4.5" />
                   <circle
                     cx="22"
                     cy="22"
                     r="16"
                     fill="none"
-                    stroke="var(--cyan)"
+                    stroke="var(--brand)"
                     strokeWidth="4.5"
                     strokeLinecap="round"
                     strokeDasharray={`${(item.value / 100) * 100.5} 100.5`}

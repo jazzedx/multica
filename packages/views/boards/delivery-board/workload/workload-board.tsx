@@ -167,6 +167,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
             codeStatus={codeStatus}
             codeCoverage={codeCoverage}
             codeProjectScoped={projectId !== null}
+            codeRefreshed={codeRefreshed}
             selected={selected}
             onSelect={setSelectedId}
             onDetails={focusRow}
@@ -257,11 +258,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
           {compareMode ? (
             <p>{t(($) => $.wl_compare_hint)}</p>
           ) : (
-            <>
-              <p>{t(($) => $.wl_hint, { days })}</p>
-              <p>{cutoff}</p>
-              {codeRefreshed ? <p>{codeRefreshed}</p> : null}
-            </>
+            <p>{cutoff}</p>
           )}
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2" data-export-ignore>
@@ -333,6 +330,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
         key="plot"
         rows={rows} summary={summary} codeStatus={codeStatus} codeCoverage={codeCoverage} selected={selected}
         codeProjectScoped={projectId !== null}
+        codeRefreshed={codeRefreshed}
         onSelect={setSelectedId} onDetails={focusRow}
         projects={projectsSection}
       />

@@ -282,8 +282,9 @@ export function median(values: readonly number[]): number | null {
  *
  * Stages are identities, not magnitudes, so they take the categorical
  * `--chart-cat-*` tokens rather than the sequential `--chart-1..5` ramp. The
- * palette is never looped: a workflow with more than 8 stages falls back to
- * neutral ink so two stages never share a colour by cycling. */
+ * eight hues come first, then four neutral ink steps so a workflow of up to
+ * twelve stages still gives every stage its own tone; beyond that the neutral
+ * steps repeat. */
 const STAGE_TONES = [
   "bg-chart-cat-1",
   "bg-chart-cat-2",
@@ -295,7 +296,12 @@ const STAGE_TONES = [
   "bg-chart-cat-8",
 ] as const;
 
-const STAGE_OVERFLOW_TONES = ["bg-muted-foreground", "bg-faint-foreground"] as const;
+const STAGE_OVERFLOW_TONES = [
+  "bg-muted-foreground",
+  "bg-muted-foreground/65",
+  "bg-muted-foreground/40",
+  "bg-muted-foreground/20",
+] as const;
 
 export function stageTone(index: number): string {
   if (index < STAGE_TONES.length) return STAGE_TONES[index]!;

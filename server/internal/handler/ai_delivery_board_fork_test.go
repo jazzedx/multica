@@ -46,12 +46,13 @@ func TestGetAiDeliveryBoardAccess(t *testing.T) {
 		t.Fatalf("platform admin status = %d, body = %s", resp.Code, resp.Body.String())
 	}
 	var body struct {
-		KPIs      []json.RawMessage `json:"kpis"`
-		Pipeline  json.RawMessage   `json:"pipeline"`
-		Workflow  string            `json:"workflow"`
-		Workflows []struct {
+		KPIs       []json.RawMessage `json:"kpis"`
+		Pipeline   json.RawMessage   `json:"pipeline"`
+		Workspace  string            `json:"workspace"`
+		Workspaces []struct {
+			ID   string `json:"id"`
 			Name string `json:"name"`
-		} `json:"workflows"`
+		} `json:"workspaces"`
 	}
 	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode response: %v", err)
@@ -62,29 +63,29 @@ func TestGetAiDeliveryBoardAccess(t *testing.T) {
 	if len(body.Pipeline) == 0 {
 		t.Fatal("pipeline is missing")
 	}
-	if body.Workflow != "all" {
-		t.Fatalf("workflow = %q, want all", body.Workflow)
+	if body.Workspace != "all" {
+		t.Fatalf("workspace = %q, want all", body.Workspace)
 	}
-	if len(body.Workflows) > 0 {
-		name := body.Workflows[0].Name
-		filtered := f.request(t, testHandler.GetAiDeliveryBoard, f.owner, f.adminID, "ai-delivery-board?workflow="+name)
+	if len(body.Workspaces) > 0 {
+		id := body.Workspaces[0].ID
+		filtered := f.request(t, testHandler.GetAiDeliveryBoard, f.owner, f.adminID, "ai-delivery-board?workspace="+id)
 		if filtered.Code != http.StatusOK {
-			t.Fatalf("workflow %q status = %d, body = %s", name, filtered.Code, filtered.Body.String())
+			t.Fatalf("workspace %q status = %d, body = %s", id, filtered.Code, filtered.Body.String())
 		}
 		var filteredBody struct {
-			Workflow string `json:"workflow"`
+			Workspace string `json:"workspace"`
 		}
 		if err := json.Unmarshal(filtered.Body.Bytes(), &filteredBody); err != nil {
 			t.Fatalf("decode filtered response: %v", err)
 		}
-		if filteredBody.Workflow != name {
-			t.Fatalf("filtered workflow = %q, want %q", filteredBody.Workflow, name)
+		if filteredBody.Workspace != id {
+			t.Fatalf("filtered workspace = %q, want %q", filteredBody.Workspace, id)
 		}
 	}
 
-	unknown := f.request(t, testHandler.GetAiDeliveryBoard, f.owner, f.adminID, "ai-delivery-board?workflow=no-such-workflow")
+	unknown := f.request(t, testHandler.GetAiDeliveryBoard, f.owner, f.adminID, "ai-delivery-board?workspace=no-such-workspace")
 	if unknown.Code != http.StatusBadRequest {
-		t.Fatalf("unknown workflow status = %d, want 400; body = %s", unknown.Code, unknown.Body.String())
+		t.Fatalf("unknown workspace status = %d, want 400; body = %s", unknown.Code, unknown.Body.String())
 	}
 
 	resp = f.request(t, testHandler.GetAiDeliveryBoard, f.member, f.adminID, "ai-delivery-board")
