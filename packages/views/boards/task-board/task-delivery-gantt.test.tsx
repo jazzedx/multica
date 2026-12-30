@@ -158,12 +158,13 @@ describe("TaskDeliveryGantt", () => {
     const toggle = screen.getByRole("button", { name: "Bottleneck analysis" });
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
-    expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toHaveClass("opacity-20");
-    expect(container.querySelector('[data-gantt-segment="a:dev:0"]')).toHaveClass("opacity-20");
-    expect(container.querySelector('[data-gantt-segment="b:dev:0"]')).not.toHaveClass("opacity-20");
-    expect(container.querySelector('[data-gantt-segment="b:review:0"]')).toHaveClass("opacity-20");
-    expect(container.querySelector('[data-stage="review"]')).toHaveClass("opacity-20");
-    expect(container.querySelector('[data-stage="dev"]')).not.toHaveClass("opacity-20");
+    expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toHaveClass("opacity-15");
+    expect(container.querySelector('[data-gantt-segment="a:review:0"]')).toHaveClass("ring-2");
+    expect(container.querySelector('[data-gantt-segment="a:dev:0"]')).toHaveClass("opacity-15", "grayscale");
+    expect(container.querySelector('[data-gantt-segment="b:dev:0"]')).not.toHaveClass("opacity-15");
+    expect(container.querySelector('[data-gantt-segment="b:review:0"]')).toHaveClass("opacity-15");
+    expect(container.querySelector('[data-stage="review"]')).toHaveClass("opacity-15");
+    expect(container.querySelector('[data-stage="dev"]')).not.toHaveClass("opacity-15");
   });
 
   it("opens the detail drawer for the task a row names", async () => {
@@ -179,8 +180,8 @@ describe("TaskDeliveryGantt", () => {
     expect(review).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText(/Focused on Review/)).toBeInTheDocument();
     expect(rowButtons().map((button) => button.getAttribute("aria-label")?.split(" ")[0])).toEqual(["A", "B", "C"]);
-    expect(container.querySelector('[data-gantt-segment="b:dev:0"]')).toHaveClass("opacity-20");
-    expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toHaveClass("opacity-20");
+    expect(container.querySelector('[data-gantt-segment="b:dev:0"]')).toHaveClass("opacity-15", "grayscale");
+    expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toHaveClass("opacity-15");
   });
 
   it("changes the timeline scale with the zoom toggle", async () => {
