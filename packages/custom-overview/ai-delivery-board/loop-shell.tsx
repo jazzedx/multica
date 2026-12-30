@@ -46,7 +46,7 @@ function HubColumn({ hub }: { hub: AiDeliveryHub }) {
   return (
     <aside className="hub-col">
       <div className="hub-card" data-flow="hub" data-bus="hub">
-        <BotGlyph size={72} tone="blue" />
+        <BotGlyph size={48} tone="blue" />
         <div className="hub-title">{hub.title}</div>
         <div className="hub-sub">{hub.subtitle}</div>
       </div>
@@ -121,7 +121,7 @@ function GateCard({ gate }: { gate: AiDeliveryGate }) {
   const { t } = useAiDeliveryBoardT();
   return (
     <aside className="ci-card" data-flow="ci" data-bus="ci">
-      <BotGlyph size={64} tone="purple" />
+      <BotGlyph size={40} tone="purple" />
       <div className="ci-head">
         <div>
           <div className="ci-title">{gate.title}</div>

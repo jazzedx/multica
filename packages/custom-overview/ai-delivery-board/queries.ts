@@ -11,7 +11,7 @@ import {
 
 export interface AiDeliveryBoardQuery {
   tz: string;
-  workflow?: string;
+  workspace?: string;
 }
 
 const text = z.string().catch("");
@@ -230,13 +230,9 @@ const eventSchema = z
 const snapshotSchema = z
   .object({
     generatedAt: text,
-    workflow: text,
-    workflows: z
-      .array(
-        z
-          .object({ name: text, count, isDefault: z.boolean().optional() })
-          .loose(),
-      )
+    workspace: text,
+    workspaces: z
+      .array(z.object({ id: text, name: text }).loose())
       .catch([]),
     summary: z.string().optional(),
     workspaceTotal: count,
@@ -287,7 +283,7 @@ function enrichAiDeliveryBoard(snapshot: AiDeliverySnapshot): AiDeliverySnapshot
 
 export async function getAiDeliveryBoard(query: AiDeliveryBoardQuery): Promise<AiDeliverySnapshot> {
   const search = new URLSearchParams({ tz: query.tz });
-  if (query.workflow && query.workflow !== "all") search.set("workflow", query.workflow);
+  if (query.workspace && query.workspace !== "all") search.set("workspace", query.workspace);
   const raw = await api.request(`/api/company/ai-delivery-board?${search}`);
   const data = parseWithFallback<AiDeliverySnapshot | null>(
     raw,
@@ -299,10 +295,10 @@ export async function getAiDeliveryBoard(query: AiDeliveryBoardQuery): Promise<A
   return enrichAiDeliveryBoard(data);
 }
 
-export function aiDeliveryBoardOptions(wsId: string, tz: string, workflow = "all") {
+export function aiDeliveryBoardOptions(wsId: string, tz: string, workspace = "all") {
   return queryOptions({
-    queryKey: ["ai-delivery-board", wsId, tz, workflow] as const,
-    queryFn: () => getAiDeliveryBoard({ tz, workflow }),
+    queryKey: ["ai-delivery-board", wsId, tz, workspace] as const,
+    queryFn: () => getAiDeliveryBoard({ tz, workspace }),
     enabled: !!wsId,
     staleTime: AI_DELIVERY_AUTO_REFRESH_MS,
     retry: false,

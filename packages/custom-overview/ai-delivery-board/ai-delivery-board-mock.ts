@@ -10,34 +10,31 @@ export const AI_DELIVERY_MOCK = {
   kpis: [
     {
       key: "agents",
-      label: "协同智能体",
-      hint: "覆盖 6 大环节",
+      label: "智能体",
       value: "15",
       unit: "个",
       icon: "agents",
       tone: "blue",
       side: [
         { label: "并行", value: "5/5", tone: "green" },
-        { label: "在岗协作", value: "", tone: "green" },
+        { label: "运行中", value: "", tone: "green" },
       ],
     },
     {
       key: "today-output",
-      label: "今日产出",
-      hint: "代码行数",
+      label: "今日代码",
       value: "3,860",
       unit: "行",
       icon: "code",
       tone: "green",
       side: [
-        { label: "任务卡", value: "9 张" },
+        { label: "任务", value: "9 张" },
         { label: "测试用例", value: "126 条" },
       ],
     },
     {
       key: "total-output",
-      label: "累计产出",
-      hint: "全部工单",
+      label: "累计代码",
       value: "4.26",
       unit: "万行",
       icon: "layers",
@@ -50,7 +47,6 @@ export const AI_DELIVERY_MOCK = {
     {
       key: "today-merge",
       label: "今日合入",
-      hint: "已过集成测试",
       value: "12",
       unit: "个",
       icon: "merge",
@@ -60,7 +56,6 @@ export const AI_DELIVERY_MOCK = {
     {
       key: "cost",
       label: "成本费用",
-      hint: "累计",
       value: "¥8,640",
       unit: "元",
       icon: "cost",
@@ -73,39 +68,35 @@ export const AI_DELIVERY_MOCK = {
     {
       key: "progress",
       label: "交付进度",
-      hint: "本期目标",
       value: "68",
       unit: "%",
       icon: "target",
       tone: "purple",
       ring: 68,
-      side: [
-        { label: "30 / 44 项", value: "" },
-        { label: "已交付", value: "" },
-      ],
+      side: [{ label: "已交付", value: "30 / 44 项" }],
     },
   ],
 
   stageNav: {
-    title: "多智能体协同流水线",
-    online: "15 个智能体在岗",
+    title: "AI 协同交付看板",
+    online: "智能体在线 15",
     stages: [
-      { key: "01", name: "需求分析", meta: "智能体 ×3", tone: "green" },
-      { key: "02", name: "方案设计", meta: "智能体 ×3", tone: "amber" },
-      { key: "03-04", name: "开发实现 · 问题修复", meta: "开发 ×3 · 修复 ×2", tone: "blue-red" },
-      { key: "05", name: "测试验证", meta: "智能体 ×2", tone: "cyan" },
-      { key: "06", name: "成果交付", meta: "已合入", tone: "green" },
+      { key: "01", name: "需求分析", meta: "待办 9", tone: "green" },
+      { key: "02", name: "方案设计", meta: "方案 3", tone: "amber" },
+      { key: "03-04", name: "开发实现 · 问题修复", meta: "开发 9 · 阻塞 2", tone: "blue-red" },
+      { key: "05", name: "测试验证", meta: "审核 4", tone: "cyan" },
+      { key: "06", name: "成果交付", meta: "已交付 30", tone: "green" },
     ],
     links: [
-      { from: 0, to: 1, label: "需求文档·人工确认", tone: "green" },
-      { from: 1, to: 2, label: "设计规格·任务卡", tone: "amber" },
+      { from: 0, to: 1, label: "需求文档", tone: "green" },
+      { from: 1, to: 2, label: "设计规格", tone: "amber" },
       { from: 3, to: 4, label: "合入交付", tone: "cyan" },
     ],
   },
 
   flowLabels: [
     { id: "req-doc", text: "↓ 需求文档" },
-    { id: "design-spec", text: "→ 设计规格·任务卡" },
+    { id: "design-spec", text: "→ 设计规格" },
     { id: "mr-test", text: "→ MR 送测" },
     { id: "bug-return", text: "← 缺陷回流" },
     { id: "merge-delivery", text: "↓ 合入交付" },
@@ -113,16 +104,16 @@ export const AI_DELIVERY_MOCK = {
 
   pipeline: {
     loopShell: {
-      title: "执行闭环",
-      subtitle: "任务卡 / 缺陷单 自动拉取 → 编码 → 代码评审 → 单元测试 → 门禁 → 测试 → 合入",
+      title: "开发与修复",
+      subtitle: "任务与缺陷 → 开发 → 评审 → 测试 → 合入",
     },
     requirement: {
       key: "01",
       title: "需求分析",
       subtitle: "需求 + 竞品 → 需求文档",
       tone: "green",
-      agentCount: "智能体 ×3",
-      status: "在岗",
+      agentCount: "智能体 3",
+      status: "在线",
       inputsTitle: "输入资料",
       inputs: [
         { name: "需求单", count: "46 条", tone: "green" },
@@ -146,8 +137,8 @@ export const AI_DELIVERY_MOCK = {
       title: "方案设计",
       subtitle: "需求文档 + 代码 → 设计规格",
       tone: "amber",
-      agentCount: "智能体 ×3",
-      status: "在岗",
+      agentCount: "智能体 3",
+      status: "在线",
       inputsTitle: "输入资料",
       inputs: [
         { name: "代码仓", count: "214 文件", tone: "amber" },
@@ -166,17 +157,17 @@ export const AI_DELIVERY_MOCK = {
       },
     },
     hub: {
-      title: "总调度中心",
-      subtitle: "拆卡 · 派卡 · 一卡一工作树",
+      title: "调度中心",
+      subtitle: "任务拆分 · 分派 · 隔离执行",
       avatarUrl: "/api/agent-avatars/v1/120.png",
       status: "online",
-      autoPull: "自动拉取 · 每 30 秒",
+      autoPull: "自动拉取 · 30 秒",
       stats: [
-        { value: "5", label: "任务" },
-        { value: "4", label: "缺陷" },
+        { value: "5", label: "进行中" },
+        { value: "4", label: "阻塞" },
       ],
       meta: "发现 4 · 关闭 0 · 回归 0%",
-      queueTitle: "待办队列",
+      queueTitle: "待处理任务",
       queue: [
         { id: "#240", name: "副本删除联动失效" },
         { id: "#241", name: "镜像预览闪烁" },
@@ -186,12 +177,12 @@ export const AI_DELIVERY_MOCK = {
     dev: {
       key: "03",
       title: "开发实现",
-      subtitle: "编码 → 代码评审 → 单元测试 · 不通过返回修改",
+      subtitle: "编码 · 评审 · 单测",
       tone: "blue",
-      status: "在岗",
+      status: "在线",
       items: [
         {
-          label: "开发 1 号",
+          label: "开发 1",
           id: "#231",
           name: "力元 · 镜像复制",
           meta: "镜像复制分支",
@@ -208,7 +199,7 @@ export const AI_DELIVERY_MOCK = {
           log: "正在评审：镜像复制逻辑 · 3 条建议",
         },
         {
-          label: "开发 2 号",
+          label: "开发 2",
           id: "#228",
           name: "运动副 · 镜像复制",
           meta: "运动副镜像分支",
@@ -225,7 +216,7 @@ export const AI_DELIVERY_MOCK = {
           log: "评审意见：重复代码待抽取 · 返回修改 ×1",
         },
         {
-          label: "开发 3 号",
+          label: "开发 3",
           id: "#232",
           name: "硬点 · 镜像复制",
           meta: "硬点镜像分支",
@@ -246,12 +237,12 @@ export const AI_DELIVERY_MOCK = {
     fix: {
       key: "04",
       title: "问题修复",
-      subtitle: "定位 → 修复 → 代码评审 → 回归 · 根因共享给编码",
+      subtitle: "定位 · 修复 · 回归",
       tone: "red",
-      status: "在岗",
+      status: "在线",
       items: [
         {
-          label: "修复 1 号",
+          label: "修复 1",
           id: "#87",
           name: "镜像副本坐标偏差",
           meta: "缺陷 87 分支",
@@ -268,7 +259,7 @@ export const AI_DELIVERY_MOCK = {
           log: "修复中 · 代码评审待触发",
         },
         {
-          label: "修复 2 号",
+          label: "修复 2",
           id: "#237",
           name: "镜像面拾取越界",
           meta: "缺陷 237 分支",
@@ -288,7 +279,7 @@ export const AI_DELIVERY_MOCK = {
     },
     ci: {
       title: "门禁检查",
-      subtitle: "提交即触发",
+      subtitle: "提交触发",
       checks: [
         { name: "静态检查", desc: "规则扫描" },
         { name: "增量编译", desc: "只编译变更模块" },
@@ -299,10 +290,10 @@ export const AI_DELIVERY_MOCK = {
     test: {
       key: "05",
       title: "测试验证",
-      subtitle: "功能测试 · 集成测试",
+      subtitle: "功能 · 集成测试",
       tone: "cyan",
-      agentCount: "智能体 ×2",
-      status: "在岗",
+      agentCount: "智能体 2",
+      status: "在线",
       agents: [
         { name: "功能测试智能体", queue: "队列 2", desc: "等待 MR · 用例 126 条", avatarUrl: "/api/agent-avatars/v1/574.png", status: "online" },
         { name: "系统集成测试智能体", queue: "队列 0", desc: "等待功能测试通过", avatarUrl: "/api/agent-avatars/v1/637.png", status: "idle" },
@@ -317,23 +308,23 @@ export const AI_DELIVERY_MOCK = {
       title: "成果交付",
       subtitle: "已合入",
       tone: "green",
-      status: "在岗",
+      status: "在线",
       counts: [
         { value: "12", label: "今日合入" },
         { value: "132", label: "累计合入" },
       ],
-      summaryTitle: "128 合并请求已合入 · 已通过集成测试",
+      summaryTitle: "累计合入 132 · 今日 12",
       summaryChecks: ["已通过集成测试", "覆盖 6 大环节", "人工确认 3 项"],
     },
     closureRule: {
-      no: { badge: "NO", text: "功能测试 / 接口测试 发现问题 → 回流至 04 问题修复" },
-      yes: { badge: "YES", text: "修复通过关闭缺陷 · 测试通过合入交付" },
+      no: { badge: "NO", text: "测试发现问题 → 返回问题修复" },
+      yes: { badge: "YES", text: "修复通过关闭缺陷 · 测试通过合入" },
     },
   },
 
   events: [
-    { time: "09:41:07", actor: "修复 1 号", text: "共享根因「镜像矩阵归一化」→ 开发 2 号 协同", tag: "协同", tone: "blue" },
-    { time: "09:38:52", actor: "总调度", text: "派发开发 1 号 · 力元镜像", tag: "已派发", tone: "green" },
+    { time: "09:41:07", actor: "修复 1", text: "根因：镜像矩阵归一化；已同步至开发 2", tag: "协同", tone: "blue" },
+    { time: "09:38:52", actor: "调度中心", text: "派发开发 1 · 力元镜像", tag: "已派发", tone: "green" },
     { time: "09:35:10", actor: "评审", text: "方案评审 · 3 条意见已记录", tag: "通过", tone: "green" },
     { time: "09:31:44", actor: "测试", text: "命令与数据层覆盖 69.8%", tag: "关注", tone: "amber" },
     { time: "09:28:03", actor: "需求", text: "需求单 #418 已同步", tag: "完成", tone: "green" },

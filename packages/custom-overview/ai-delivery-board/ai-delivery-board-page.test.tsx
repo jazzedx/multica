@@ -102,7 +102,7 @@ it("redirects away when the platform admin gate refuses access", async () => {
 it("renders the board for an allowed viewer and toggles auto refresh", async () => {
   render(page(<AiDeliveryBoardPage />));
   await waitFor(() => expect(screen.getByTestId("board-content")).toBeTruthy());
-  expect(screen.getByText("协同智能体")).toBeTruthy();
+  expect(screen.getAllByText("智能体").length).toBeGreaterThan(0);
   expect(screen.getByTestId("live-sync")).toBeTruthy();
   const toggle = screen.getByTestId("ai-auto-refresh");
   expect(toggle.getAttribute("aria-pressed")).toBe("true");

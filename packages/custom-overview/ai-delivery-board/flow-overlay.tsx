@@ -154,7 +154,7 @@ export function FlowOverlay({
             d={roundedPath(points, 4)}
             fill="none"
             stroke="var(--ai-flow-weak)"
-            strokeWidth={1.6}
+            strokeWidth={1}
             strokeLinecap="round"
             strokeLinejoin="round"
             strokeDasharray="2 5"
@@ -168,7 +168,7 @@ export function FlowOverlay({
                 d={roundedPath(route.points, 10)}
                 fill="none"
                 stroke={isReturn ? "var(--ai-flow-return)" : "var(--ai-flow-line)"}
-                strokeWidth={isReturn ? 3 : 5.5}
+                strokeWidth={isReturn ? 2 : 2.5}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 strokeDasharray={isReturn ? "6 5" : undefined}
@@ -180,7 +180,7 @@ export function FlowOverlay({
                   d={roundedPath(route.points, 10)}
                   fill="none"
                   stroke="var(--ai-flow-highlight)"
-                  strokeWidth={2}
+                  strokeWidth={1.5}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   strokeDasharray="3 19"
@@ -190,7 +190,7 @@ export function FlowOverlay({
                 d={arrowPath(route.points, isReturn ? 8 : 9)}
                 fill="none"
                 stroke={isReturn ? "var(--ai-flow-return)" : "var(--ai-flow)"}
-                strokeWidth={isReturn ? 2.5 : 2.5}
+                strokeWidth={1.5}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
