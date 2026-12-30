@@ -1,29 +1,27 @@
 ---
 title: 看板
-description: 看板面板把所有看板以及 Code activity、伺服器分成五組；看板頁面在同一批任務上提供五個檢視。
+description: 看板面板把所有看板以及 Code activity、伺服器分成四組；看板頁面在同一批任務上提供四個檢視。
 ---
 
-點側邊欄的**看板**，開啟的面板分為五組（分組與看板名稱目前在繁體中文下以英文顯示）：
+點側邊欄的**看板**，開啟的面板分為四組（分組與看板名稱目前在繁體中文下以英文顯示）：
 
 | 分組 | 包含 |
 | --- | --- |
-| Overview | Overview、My workbench |
+| Platform | Platform admin、AI delivery board、Silicon board |
 | Delivery | Project delivery、Delivery efficiency、Task breakdown |
 | Collaboration | Agent collaboration、Squad activity、Task timeline（見[小隊](/squads#協作看板)） |
-| Engineering & ops | Code pipeline、Code activity、Ops board、伺服器 |
-| Usage | Usage & cost |
+| Engineering & ops | Code pipeline、Code activity、Ops board、伺服器、Usage & cost |
 
-**Code activity**（`/repositories`）和**伺服器**（`/servers`）不再單獨佔一個側邊欄入口，改放在 **Engineering & ops** 分組裡，網址不變。
+**Code activity**（`/repositories`）和**伺服器**（`/servers`）不再單獨佔一個側邊欄入口，改放在 **Engineering & ops** 分組裡，網址不變。**Usage & cost** 已移到 **Engineering & ops** 分組；**Workspace overview** 和 **My workbench** 已移除，進入**看板**預設開啟 **Project delivery**（`/boards`）。
 
-**看板**頁面有五個檢視，看的是同一份工作區資料：
+**看板**頁面有四個檢視，看的是同一份工作區資料：
 
-- **My workbench**——你自己的待辦：等你處理的任務，以及你的 AI 代理正在做的事。
 - **Project delivery**——一行一個專案，用來評審整批交付，而不是單一任務；看板融合了原本的「工作量」，包含每日維度、優先級加權貢獻度、分屏對比分析，以及置頂的風險與阻塞點板塊。
 - **Delivery efficiency**（原「任務看板」）——工作區的任務依狀態分欄，另有佇列、清單與執行統計。統計區展示交付概況指標、每日執行趨勢，以及所選工作流程與統計週期（近 7 天、近 30 天或全部）內各工序的耗時分布（彙總視角與單一任務視角）和工序 × 原因拆分。
 - **Code pipeline**（原「流水線看板」）——已連結程式碼倉庫上的活動：提交、合併、變更等待審查的時長，以及未完成的合併請求。
 - **Ops board**——已接入伺服器的健康狀況：可達性、CPU／記憶體／磁碟峰值，以及需要處理的告警（伺服器在**設定 → Server connections**中接入）。
 
-每個檢視都有自己的網址，送出的連結開啟的就是同一個檢視：`/boards?view=delivery`。切換檢視只改 `view`，查詢字串其餘部分保留；`/boards` 不帶 `view` 時開啟 **Delivery efficiency**。各看板自行重新整理——交付看板約每分鐘拉取一次——點頁首的同步資訊可立即重新整理。
+每個檢視都有自己的網址，送出的連結開啟的就是同一個檢視：`/boards?view=delivery`。切換檢視只改 `view`，查詢字串其餘部分保留；`/boards` 不帶 `view` 時開啟 **Project delivery**。各看板自行重新整理——交付看板約每分鐘拉取一次——點頁首的同步資訊可立即重新整理。
 
 ## 專案交付
 

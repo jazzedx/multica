@@ -47,11 +47,9 @@
     }
   },
   "sections": {
-    "boards_overview": "Overview",
     "boards_delivery": "Delivery",
     "boards_collaboration": "Collaboration",
     "boards_engineering": "Engineering & ops",
-    "boards_usage": "Usage",
     "boards_platform": "Platform"
   },
   "entries": {
@@ -74,14 +72,6 @@
     "work_projects": {
       "purpose": "Group issues into projects and follow how each project is going.",
       "keywords": "projects"
-    },
-    "boards_overview": {
-      "purpose": "A one-page summary of what agents and people are working on right now.",
-      "keywords": "overview, dashboard, summary, Workspace overview"
-    },
-    "boards_workbench": {
-      "purpose": "Your own queue: issues waiting on you and what your agents are doing.",
-      "keywords": "my workbench, workbench, personal, to do"
     },
     "boards_delivery": {
       "purpose": "How close each project is to delivery, and what puts it at risk.",

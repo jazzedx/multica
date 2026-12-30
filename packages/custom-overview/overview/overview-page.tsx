@@ -25,7 +25,6 @@ import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { CollectionPageState } from "@multica/views/layout/collection-page";
 import { PAGE_GUTTER, PageHeader } from "@multica/views/layout/page-header";
 import { useT } from "@multica/views/i18n";
-import { PageIntro, overviewBoardFeature } from "@multica/views/explain";
 import { scopeSearch } from "./board-search";
 import { boardSearchToDrop } from "./search-state";
 import { buildWorkspaceOverview } from "./model";
@@ -55,7 +54,7 @@ export function OverviewPage() {
   // The workload board was merged into the project delivery board; an old
   // bookmark still lands there instead of an empty overview.
   useEffect(() => {
-    if (legacyWorkload && navigation) navigation.replace(`${paths.boards()}?view=delivery`);
+    if (legacyWorkload && navigation) navigation.replace(paths.boards());
   }, [legacyWorkload, navigation, paths]);
   const [view, setView] = useState<OverviewView>(urlBoardView ?? "overview");
   useEffect(() => {
@@ -164,7 +163,6 @@ export function OverviewPage() {
           </div>
         </div>
       </PageHeader>
-      <PageIntro feature={overviewBoardFeature(view === "overview" ? null : view)} />
 
       <div className={cn("min-h-0 flex-1 bg-page-canvas", fullHeight ? "overflow-hidden" : "overflow-y-auto")}>
           {collabBoard ? (

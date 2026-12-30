@@ -18,8 +18,7 @@ export function boardViewFeature(view: BoardView): FeatureId {
   return entry.id;
 }
 
-/** `null` is the overview itself (no `?board=`). */
-export function overviewBoardFeature(board: OverviewBoardKey | null): FeatureId {
+export function overviewBoardFeature(board: OverviewBoardKey): FeatureId {
   const entry = FEATURE_ENTRIES.find(
     (item) => item.target.kind === "overview" && item.target.board === board,
   );

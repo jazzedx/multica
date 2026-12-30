@@ -47,11 +47,9 @@
     }
   },
   "sections": {
-    "boards_overview": "概览",
     "boards_delivery": "交付",
     "boards_collaboration": "协作",
     "boards_engineering": "研发与运维",
-    "boards_usage": "用量",
     "boards_platform": "平台"
   },
   "entries": {
@@ -74,14 +72,6 @@
     "work_projects": {
       "purpose": "把任务归到项目里，跟踪每个项目的进展。",
       "keywords": "项目"
-    },
-    "boards_overview": {
-      "purpose": "一页看清智能体和成员现在在做什么。",
-      "keywords": "总览, 概况, 仪表盘, 工作区总览"
-    },
-    "boards_workbench": {
-      "purpose": "你自己的待办：等你处理的任务，以及你的智能体正在做的事。",
-      "keywords": "个人工作台, 工作台, 我的待办"
     },
     "boards_delivery": {
       "purpose": "看每个项目离交付还有多远，有哪些风险和阻塞。",

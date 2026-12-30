@@ -48,8 +48,6 @@ const N = {
   platformAdmin: "Platform admin",
   aiDelivery: "AI delivery board",
   silicon: "Silicon board",
-  overview: "Workspace overview",
-  workbench: "My workbench",
   delivery: "Project delivery",
   efficiency: "Delivery efficiency",
   missions: "Task breakdown",
@@ -97,12 +95,11 @@ describe("BoardsPanel", () => {
           [N.silicon, "/acme/boards?view=silicon"],
         ],
       ],
-      ["Overview", [[N.overview, "/acme/overview"], [N.workbench, "/acme/boards?view=workbench"]]],
       [
         "Delivery",
         [
-          [N.delivery, "/acme/boards?view=delivery"],
-          [N.efficiency, "/acme/boards"],
+          [N.delivery, "/acme/boards"],
+          [N.efficiency, "/acme/boards?view=task"],
           [N.missions, "/acme/overview?board=missions"],
         ],
       ],
@@ -119,21 +116,20 @@ describe("BoardsPanel", () => {
         [
           [N.pipeline, "/acme/boards?view=pipeline"],
           [N.ops, "/acme/boards?view=ops"],
+          [N.usage, "/acme/overview?board=usage"],
         ],
       ],
-      ["Usage", [[N.usage, "/acme/overview?board=usage"]]],
     ]);
   });
 
   it.each([
-    ["/acme/overview", "", N.overview],
-    ["/acme/overview", "board=unknown", N.overview],
     ["/acme/overview", "board=agents", N.agents],
     ["/acme/overview", "board=missions", N.missions],
-    ["/acme/boards", "", N.efficiency],
+    ["/acme/boards", "", N.delivery],
+    ["/acme/boards", "view=task", N.efficiency],
     ["/acme/boards", "view=squads", N.efficiency],
     ["/acme/boards", "view=pipeline", N.pipeline],
-    ["/acme/boards", "view=workbench", N.workbench],
+    ["/acme/boards", "view=workbench", N.delivery],
     ["/acme/boards", "view=ai-delivery", N.aiDelivery],
     ["/acme/repositories", "", N.pipeline],
     ["/acme/repositories/r-1/activity/a-1", "", N.pipeline],
@@ -144,24 +140,28 @@ describe("BoardsPanel", () => {
     expect(current()).toEqual([name]);
   });
 
+  it("lights no row on the retired bare overview route", () => {
+    renderPanel("/acme/overview", "");
+    expect(current()).toEqual([]);
+  });
+
   it("keeps the global scope when switching overview boards", () => {
     renderPanel("/acme/overview", "board=agents&scope=global");
     expect(row(N.squads)).toHaveAttribute("href", "/acme/overview?board=squads&scope=global");
-    expect(row(N.overview)).toHaveAttribute("href", "/acme/overview?scope=global");
     expect(row(N.pipeline)).toHaveAttribute("href", "/acme/boards?view=pipeline");
   });
 
-  it("drops ?view= in a new history entry when opening the task board from another board", () => {
+  it("keeps the task board's filters when opening it from another board", () => {
     renderPanel("/acme/boards", "view=pipeline&filter=failed");
     fireEvent.click(row(N.efficiency));
-    expect(state.push).toHaveBeenCalledWith("/acme/boards?filter=failed");
+    expect(state.push).toHaveBeenCalledWith("/acme/boards?view=task&filter=failed");
     expect(state.replace).not.toHaveBeenCalled();
   });
 
-  it("starts the task board clean from the workbench", () => {
+  it("starts the task board clean from a legacy workbench link", () => {
     renderPanel("/acme/boards", "view=workbench&scope=mine");
     fireEvent.click(row(N.efficiency));
-    expect(state.push).toHaveBeenCalledWith("/acme/boards");
+    expect(state.push).toHaveBeenCalledWith("/acme/boards?view=task");
     expect(state.replace).not.toHaveBeenCalled();
   });
 

@@ -151,8 +151,6 @@ describe("feature registry", () => {
       boards_tasks: ["任务视角", "Task view"],
       boards_pipeline: ["流水线看板", "Pipeline board", "代码仓", "Repositories", "Repos", "代码活动", "Code activity"],
       boards_usage: ["Token 消耗", "Token usage"],
-      boards_overview: ["总览"],
-      boards_workbench: ["个人工作台"],
       boards_delivery: ["项目交付"],
       boards_ops: ["运维看板", "服务器", "Servers"],
       chat_history: ["全部聊天记录", "All chat history"],
@@ -196,10 +194,8 @@ describe("feature registry", () => {
       boards_platform_admin: "/acme/boards?view=platform",
       boards_ai_delivery: "/acme/boards?view=ai-delivery",
       boards_silicon: "/acme/boards?view=silicon",
-      boards_overview: "/acme/overview",
-      boards_workbench: "/acme/boards?view=workbench",
-      boards_delivery: "/acme/boards?view=delivery",
-      boards_efficiency: "/acme/boards",
+      boards_delivery: "/acme/boards",
+      boards_efficiency: "/acme/boards?view=task",
       boards_missions: "/acme/overview?board=missions",
       boards_agents: "/acme/overview?board=agents",
       boards_squads: "/acme/overview?board=squads",
@@ -220,8 +216,6 @@ describe("feature registry", () => {
       ["boards_platform_admin", "Platform admin", "平台管理"],
       ["boards_ai_delivery", "AI delivery board", "AI 协同交付看板"],
       ["boards_silicon", "Silicon board", "硅基人看板"],
-      ["boards_overview", "Workspace overview", "工作区总览"],
-      ["boards_workbench", "My workbench", "个人工作台"],
       ["boards_delivery", "Project delivery", "项目交付"],
       ["boards_efficiency", "Delivery efficiency", "交付效率"],
       ["boards_missions", "Task breakdown", "任务拆解"],
@@ -238,11 +232,9 @@ describe("feature registry", () => {
     ]);
     expect(sections).toEqual([
       ["Platform", "平台"],
-      ["Overview", "概览"],
       ["Delivery", "交付"],
       ["Collaboration", "协作"],
       ["Engineering & ops", "研发与运维"],
-      ["Usage", "用量"],
     ]);
   });
 
@@ -253,11 +245,9 @@ describe("feature registry", () => {
     ]);
     expect(boards).toEqual([
       ["boards_platform", ["boards_platform_admin", "boards_ai_delivery", "boards_silicon"]],
-      ["boards_overview", ["boards_overview", "boards_workbench"]],
       ["boards_delivery", ["boards_delivery", "boards_efficiency", "boards_missions"]],
       ["boards_collaboration", ["boards_agents", "boards_squads", "boards_tasks"]],
-      ["boards_engineering", ["boards_pipeline", "boards_ops"]],
-      ["boards_usage", ["boards_usage"]],
+      ["boards_engineering", ["boards_pipeline", "boards_ops", "boards_usage"]],
     ]);
   });
 
@@ -269,10 +259,10 @@ describe("feature registry", () => {
     expect(at(ws.repositoryDetail("r1"))).toBe("boards_pipeline");
     expect(at(ws.repositoryActivity("r1", "a1"))).toBe("boards_pipeline");
     expect(at(ws.serverDetail("s1"))).toBe("boards_ops");
-    expect(at(`${ws.overview()}?board=unknown`)).toBe("boards_overview");
+    expect(at(`${ws.overview()}?board=unknown`)).toBeNull();
     expect(at(`${ws.overview()}?board=agents&scope=global`)).toBe("boards_agents");
     expect(at(`${ws.boards()}?view=agents`)).toBe("boards_efficiency");
-    expect(at(`${ws.boards()}?tab=list`)).toBe("boards_efficiency");
+    expect(at(`${ws.boards()}?tab=list`)).toBe("boards_delivery");
     expect(at(`${ws.settings()}/servers`)).toBe("settings_servers");
     expect(at(`${ws.settings()}?tab=tokens`)).toBe("settings_access");
     expect(at(`${ws.settings()}?tab=multica-mcp`)).toBe("settings_access");
@@ -363,7 +353,7 @@ describe("visibleFeatures", () => {
 
   it("hides entries whose platform capability is missing", () => {
     const visible = ids(visibleFeatures(viewer("admin", { capabilities: new Set() })));
-    expect(visible).not.toContain("boards_overview");
+    expect(visible).not.toContain("boards_delivery");
     expect(visible).not.toContain("boards_pipeline");
     expect(visible).not.toContain("settings_voice_input");
     expect(visible).not.toContain("settings_change_password");
@@ -376,7 +366,7 @@ describe("visibleFeatures", () => {
     expect(ids(visible)).toContain("work_my_issues");
     expect(ids(visible)).not.toContain("work_views");
     expect(ids(visible)).toContain("settings_profile");
-    expect(ids(visible)).not.toContain("boards_overview");
+    expect(ids(visible)).not.toContain("boards_delivery");
     expect(ids(visible)).not.toContain("settings_members");
   });
 

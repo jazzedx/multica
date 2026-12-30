@@ -118,11 +118,9 @@ describe("FeatureMapDialog", () => {
     expect(within(boards).getByRole("heading", { level: 3 })).toHaveTextContent("Boards");
     expect(within(boards).getAllByRole("heading", { level: 4 }).map((node) => node.textContent)).toEqual([
       "Platform",
-      "Overview",
       "Delivery",
       "Collaboration",
       "Engineering & ops",
-      "Usage",
     ]);
     // A single-section space shows no second heading.
     const docs = dialog.querySelector<HTMLElement>('section[data-space="docs"]')!;
