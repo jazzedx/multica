@@ -386,11 +386,11 @@
     "output_modes": {
       "create_issue": {
         "label": "タスクを作成",
-        "description": "実行のたびに追跡可能なタスクを作成します"
+        "description": "実行ごとにタスクを作成します。実行履歴からそのタスクを開けます。"
       },
       "run_only": {
         "label": "実行のみ",
-        "description": "タスクを作成せず、静かに実行します"
+        "description": "タスクを作成せずに実行します。エージェントが別途作成したタスクは実行に自動で紐づきません。"
       }
     },
     "event_filter_condition_all": "かつ本文がすべての条件を満たす"

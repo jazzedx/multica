@@ -387,11 +387,11 @@
     "output_modes": {
       "create_issue": {
         "label": "Criar tarefa",
-        "description": "Cada execução cria uma tarefa rastreada"
+        "description": "Cada execução cria uma tarefa que você pode abrir pelo histórico de execuções."
       },
       "run_only": {
         "label": "Apenas executar",
-        "description": "Execução silenciosa, sem criar tarefa"
+        "description": "Executa sem criar uma tarefa. Tarefas criadas separadamente pelo agente não são vinculadas à execução."
       }
     },
     "event_filter_condition_all": "E o payload atende a todas as condições"

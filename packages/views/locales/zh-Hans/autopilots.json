@@ -386,11 +386,11 @@
     "output_modes": {
       "create_issue": {
         "label": "创建任务",
-        "description": "每次运行都创建一个可追踪的任务"
+        "description": "每次运行都会创建一个任务，可从运行历史直接打开。"
       },
       "run_only": {
         "label": "仅运行",
-        "description": "静默运行，不创建任务"
+        "description": "直接运行，不自动创建任务。智能体另建的任务不会自动关联到本次运行。"
       }
     },
     "event_filter_condition_all": "且正文满足全部条件"

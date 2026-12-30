@@ -370,11 +370,11 @@
     "output_modes": {
       "create_issue": {
         "label": "建立任務",
-        "description": "每次執行都建立一個可追蹤的任務"
+        "description": "每次執行都會建立一個任務，可從執行歷史直接開啟。"
       },
       "run_only": {
         "label": "僅執行",
-        "description": "靜默執行，不建立任務"
+        "description": "直接執行，不自動建立任務。AI 代理另外建立的任務不會自動關聯到本次執行。"
       }
     },
     "event_filter_condition_remove_label": "移除條件",
