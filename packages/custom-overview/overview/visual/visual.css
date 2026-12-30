@@ -167,10 +167,9 @@
   .viz-kpi>b { font-size:clamp(var(--text-title-lg),2.4cqw,var(--text-display)); letter-spacing:-.03em; display:flex; align-items:center; height:1.6em; font-weight: 500; }
   .viz-kpi small { color:var(--viz-muted); font-size:var(--text-caption); }
   .viz-kpis-workload { grid-template-columns:repeat(6,minmax(0,1fr)); }
-  .viz-kpi-code>b { gap:0 .42em; flex-wrap:wrap; height:auto; min-height:1.6em; line-height:1.2; font-size:clamp(var(--text-title),1.7cqw,var(--text-title-lg)); }
+  .viz-kpi-code>b { gap:0 .42em; flex-wrap:wrap; height:auto; min-height:1.6em; line-height:1.2; }
   .viz-kpi-code>b span { display:inline-flex; align-items:center; font-variant-numeric:tabular-nums; }
-  .viz-kpi-code>b span:last-child { color:var(--viz-ink); font-size:.8em; font-weight:500; }
-  .viz-kpi-code small b { color:var(--viz-ink); font-weight: 500; }
+  .viz-kpi-code>b span:last-child { color:var(--viz-ink); }
   .viz-work-body { display:grid; grid-template-columns: clamp(275px,32%,435px) minmax(0,1fr); flex:1; }
   .viz-work-rings { padding:16px var(--viz-gap); display:flex; flex-direction:column; justify-content:center; gap:6px; border-right:1px solid var(--viz-line); min-width:0; }
   .viz-work-gauge { display:flex; align-items:center; justify-content:center; flex-direction:column; }
@@ -245,7 +244,7 @@
     .viz-kpi:first-child { grid-column:1/-1; flex-direction:row; align-items:center; border-bottom:1px solid var(--viz-line); gap:8px; }
     .viz-kpi:first-child b { font-size:var(--text-label); }
     .viz-kpi>b { height:1.3em; }
-    .viz-kpi-code>b { height:auto; min-height:1.3em; font-size:var(--text-label); }
+    .viz-kpi-code>b { height:auto; min-height:1.3em; }
     .viz-lane { gap:7px; grid-template-columns:minmax(0,27%) minmax(0,1fr) 2.9rem; padding-inline:3px; }
     .viz-lane-name { gap:5px; }
     .viz-lane .viz-initial { display:none; }
@@ -644,43 +643,77 @@
 }
 
 /* The task breakdown forest: every parent task as a left-to-right tree on
-   one canvas, with standalone tasks in their own grid and a side panel that
-   switches between the workspace breakdown overview and one task's detail. */
+   one shared level axis, stacked top to bottom with the tasks that were never
+   broken down below them. The canvas defaults to dots and reveals cards when
+   zoomed in; hovering highlights the whole chain around a task. */
 @layer components {
   .viz-mission-stage { --stage-height: clamp(540px, min(60cqw, 100dvh - 280px), 780px); grid-template-columns: minmax(0, 1fr) clamp(260px, 25%, 330px); }
   .viz-forest-search { width: 200px; flex: 0 1 200px; }
-  .viz-forest-group {
+  .viz-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+  .viz-forest-sticky-axis {
     position: absolute;
-    pointer-events: none;
-    border: 1px solid var(--viz-line);
-    border-radius: var(--radius-xl);
-    background: color-mix(in srgb, var(--viz-surface) 16%, transparent);
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 32px;
+    overflow: hidden;
+    border-bottom: 1px solid var(--viz-line);
+    background: color-mix(in srgb, var(--viz-bg) 92%, transparent);
   }
-  .viz-forest-group[data-standalone] { border-style: dashed; background: transparent; }
-  .viz-forest-levels { position: absolute; top: 0; right: 0; left: 0; height: 34px; border-bottom: 1px solid var(--viz-line); }
-  .viz-forest-levels > span {
+  .viz-forest-sticky-axis > span {
     position: absolute;
-    top: 9px;
+    top: 8px;
     transform: translateX(-50%);
     color: var(--viz-muted);
     font-size: var(--text-caption);
     white-space: nowrap;
   }
+  .viz-forest-guide {
+    position: absolute;
+    width: 1px;
+    pointer-events: none;
+    background: var(--viz-line);
+    opacity: 0.75;
+  }
+  .viz-forest-row {
+    position: absolute;
+    pointer-events: none;
+    border-bottom: 1px solid var(--viz-line);
+  }
+  .viz-forest-row[data-alt] { background: color-mix(in srgb, var(--viz-muted) 2.5%, transparent); }
+  .viz-forest-row[data-standalone] { border-bottom-color: color-mix(in srgb, var(--viz-line) 55%, transparent); }
+  .viz-forest-row[data-header] { border-bottom: 0; background: transparent; }
   .viz-forest-meta {
     position: absolute;
-    top: 9px;
-    right: 12px;
+    top: 10px;
+    right: 14px;
     color: var(--viz-muted);
     font-size: var(--text-caption);
     white-space: nowrap;
   }
   .viz-forest-standalone-title {
     position: absolute;
-    top: 10px;
-    left: 14px;
+    top: 12px;
+    left: 24px;
     color: var(--viz-ink);
     font-size: var(--text-label);
     font-weight: 500;
+  }
+  .viz-forest-dot {
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: transparent;
+  }
+  .viz-forest-dot[data-hover],
+  .viz-forest-dot[aria-pressed="true"] { z-index: 4; }
+  .viz-forest-dot-mark {
+    display: block;
+    border-radius: 50%;
+    background: currentColor;
+    transition: box-shadow 150ms var(--viz-curve);
   }
   .viz-forest-node {
     position: absolute;
@@ -695,6 +728,7 @@
     box-shadow: 0 2px 10px color-mix(in srgb, var(--viz-bg) 62%, transparent);
     transition: opacity 150ms var(--viz-curve), border-color 150ms var(--viz-curve), box-shadow 150ms var(--viz-curve);
   }
+  .viz-forest-node[data-standalone] { gap: 2px; padding: 6px 10px; }
   .viz-forest-node:before {
     content: "";
     position: absolute;
@@ -719,6 +753,7 @@
   }
   .viz-forest-node[data-trace] { border-color: currentColor; }
   .viz-forest-node:hover,
+  .viz-forest-node[data-hover],
   .viz-forest-node[data-current] {
     z-index: 2;
     border-color: currentColor;
@@ -744,6 +779,14 @@
     font-size: var(--text-caption);
   }
   .viz-forest-status .viz-swatch { border-radius: 50%; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent); }
+  .viz-forest-owner-inline {
+    margin-left: auto;
+    max-width: 8em;
+    overflow: hidden;
+    color: var(--viz-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .viz-forest-owner {
     display: flex;
     align-items: center;
@@ -874,11 +917,10 @@
   }
 }
 
-/* The project table sits inside the overview panel: flat, scrollable, and
-   capped so a long project list does not stretch the whole plot. These live in
-   the utilities layer so they beat the table's own border/overflow classes. */
+/* The project table sits inside the overview panel: flat and laid out in
+   full so every project fills the right canvas instead of scrolling inside a
+   capped box. These live in the utilities layer so they beat the table's own
+   border/overflow classes. */
 @layer utilities {
-  .viz-work-projects [data-delivery-table] { max-height: 600px; overflow-y: auto; border: 0; border-radius: 0; background: transparent; }
-  .viz-work-projects [data-delivery-table] > :first-child { position: sticky; top: 0; z-index: 2; background: var(--viz-bg); }
-  .viz-frame[data-expanded] .viz-work-projects [data-delivery-table] { max-height: none; }
+  .viz-work-projects [data-delivery-table] { border: 0; border-radius: 0; background: transparent; overflow: visible; }
 }

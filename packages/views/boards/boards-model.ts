@@ -102,6 +102,13 @@ export interface CollaborationIndex {
   issueStagesById: Map<string, IssueStageEntry[]>;
 }
 
+export type IssueStageSpan = {
+  startedAt: string;
+  endedAt: string;
+  durationMs: number;
+  inProgress: boolean;
+};
+
 export type IssueStageEntry = {
   statusKey: string;
   enteredAt: string;
@@ -113,6 +120,8 @@ export type IssueStageEntry = {
   queueMs: number;
   visits: number;
   inProgress: boolean;
+  /** Each visit's calendar interval; empty on an older server. */
+  spans: IssueStageSpan[];
 };
 
 export type IssueDurationSegments = {
@@ -207,6 +216,12 @@ export function indexCollaboration(snapshot: Collaboration): CollaborationIndex 
         queueMs: stage.queue_ms,
         visits: stage.visits,
         inProgress: stage.in_progress,
+        spans: (stage.spans ?? []).map((span) => ({
+          startedAt: span.started_at,
+          endedAt: span.ended_at,
+          durationMs: span.duration_ms,
+          inProgress: span.in_progress,
+        })),
       })),
     );
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -34,6 +34,7 @@ import {
   forestLayout,
   inFrame,
   traceForest,
+  FOREST_AXIS,
   type ForestLayout,
   type ForestPoint,
 } from "./visual/forest-layout";
@@ -44,15 +45,12 @@ interface MissionForestProps {
   agents: Agent[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onOpenSingle?: (rootId: string) => void;
 }
 
-const FOCUS_FLOOR = 0.1;
+const FOCUS_FLOOR = 0.02;
+const DETAIL_SCALE = 0.62;
 
-function ownerKindLabel(
-  issue: Issue,
-  t: ReturnType<typeof useT<"overview">>["t"],
-) {
+function ownerKindLabel(issue: Issue, t: ReturnType<typeof useT<"overview">>["t"]) {
   if (!issue.assignee_id) return t(($) => $.unassigned);
   if (issue.assignee_type === "member") return t(($) => $.member);
   if (issue.assignee_type === "squad") return t(($) => $.viz_squad);
@@ -109,10 +107,7 @@ function ForestAside({
   setOwnerFilter,
   onSelect,
   onFocus,
-  onOpenSingle,
   agentsById,
-  includeStandalone,
-  onToggleStandalone,
 }: {
   forest: MissionForest;
   layout: ForestLayout;
@@ -122,10 +117,7 @@ function ForestAside({
   setOwnerFilter: (next: string | null) => void;
   onSelect: (id: string | null) => void;
   onFocus: (point: ForestPoint) => void;
-  onOpenSingle?: (rootId: string) => void;
   agentsById: ReadonlyMap<string, Agent>;
-  includeStandalone: boolean;
-  onToggleStandalone: () => void;
 }) {
   const { t } = useT("overview");
   const wsId = useWorkspaceId();
@@ -156,7 +148,6 @@ function ForestAside({
       .map((id) => layout.points.get(id))
       .filter((point): point is ForestPoint => !!point);
     const status = statusLabel(issue.status);
-    const root = chain[0];
     return (
       <aside className="viz-aside viz-forest-detail" aria-label={t(($) => $.mission_detail)}>
         <button type="button" className="viz-forest-back" onClick={() => onSelect(null)}>
@@ -188,9 +179,7 @@ function ForestAside({
             <ListTree aria-hidden="true" />
             {selected.isStandalone
               ? t(($) => $.mission_standalone_tag)
-              : selected.isRoot
-                ? t(($) => $.root_task)
-                : t(($) => $.hierarchy_level, { count: selected.depth })}
+              : t(($) => $.hierarchy_level, { count: selected.depth + 1 })}
           </span>
           {issue.stage !== null && issue.stage !== undefined && (
             <span className="viz-forest-chip">{t(($) => $.stage, { count: issue.stage })}</span>
@@ -268,16 +257,6 @@ function ForestAside({
             {children.length > 0 ? <Layers aria-hidden="true" /> : <LocateFixed aria-hidden="true" />}
             {children.length > 0 ? t(($) => $.mission_focus_branch) : t(($) => $.mission_locate_task)}
           </button>
-          {root && children.length > 0 && onOpenSingle && (
-            <button
-              type="button"
-              className="viz-forest-action"
-              onClick={() => onOpenSingle(root.issue.id)}
-            >
-              <Workflow aria-hidden="true" />
-              {t(($) => $.mission_open_flow)}
-            </button>
-          )}
           <AppLink href={paths.issueDetail(issueRouteRef(issue))} className="viz-forest-action">
             {t(($) => $.open_root)}
             <ArrowUpRight aria-hidden="true" />
@@ -303,7 +282,7 @@ function ForestAside({
           <h3>{t(($) => $.mission_depth_distribution)}</h3>
           {depthRows.map((row) => (
             <div className="viz-forest-dist" key={row.depth}>
-              <span>{t(($) => $.mission_depth_layers, { depth: row.depth })}</span>
+              <span>{t(($) => $.mission_depth_layers, { depth: row.depth + 1 })}</span>
               <span className="viz-forest-bar">
                 <span style={{ transform: `scaleX(${row.count / depthPeak})` }} />
               </span>
@@ -316,11 +295,7 @@ function ForestAside({
         <div className="viz-row justify-between gap-2">
           <h3>{t(($) => $.mission_owner_distribution)}</h3>
           {ownerFilter && (
-            <button
-              type="button"
-              className="viz-forest-clear"
-              onClick={() => setOwnerFilter(null)}
-            >
+            <button type="button" className="viz-forest-clear" onClick={() => setOwnerFilter(null)}>
               {t(($) => $.mission_clear_filters)}
             </button>
           )}
@@ -343,11 +318,6 @@ function ForestAside({
             </button>
           ))}
         </div>
-        {!includeStandalone && forest.totals.standalone > 0 && (
-          <button type="button" className="viz-forest-clear self-start" onClick={onToggleStandalone}>
-            {t(($) => $.mission_show_standalone, { count: forest.totals.standalone })}
-          </button>
-        )}
       </section>
     </aside>
   );
@@ -358,7 +328,6 @@ export function MissionForest({
   agents,
   selectedId,
   onSelect,
-  onOpenSingle,
 }: MissionForestProps) {
   const { t } = useT("overview");
   const wsId = useWorkspaceId();
@@ -367,14 +336,11 @@ export function MissionForest({
   const [query, setQuery] = useState("");
   const [hit, setHit] = useState(0);
   const [ownerFilter, setOwnerFilter] = useState<string | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
   const [focusSeq, setFocusSeq] = useState(0);
   const [frameFocus, setFrameFocus] = useState<{ key: string; bounds: ViewBounds } | null>(null);
+  const initialized = useRef(false);
   const forest = useMemo(() => buildMissionForest(issues), [issues]);
-  const [includeStandalone, setIncludeStandalone] = useState(forest.trees.length === 0);
-  const displayed = useMemo(
-    () => (includeStandalone ? forest : { ...forest, standalone: [] }),
-    [forest, includeStandalone],
-  );
   const labels = useMemo<OwnerLabels>(
     () => ({
       unassigned: t(($) => $.unassigned),
@@ -397,7 +363,7 @@ export function MissionForest({
     (issue: Issue) => owners.colorOf(owners.bucketOf(issue)),
     [owners],
   );
-  const layout = useMemo(() => forestLayout(displayed, colorOf), [displayed, colorOf]);
+  const layout = useMemo(() => forestLayout(forest, colorOf), [forest, colorOf]);
   const markers = useMemo(
     () => layout.pointList.map((point) => ({ x: point.x, y: point.y, color: point.color })),
     [layout],
@@ -407,6 +373,11 @@ export function MissionForest({
   const traced = useMemo(
     () => (selected ? traceForest(layout, selected.issue.id) : null),
     [layout, selected],
+  );
+  const hovered = hoverId ? layout.points.get(hoverId) : undefined;
+  const hoverTrace = useMemo(
+    () => (hovered ? traceForest(layout, hovered.issue.id) : null),
+    [layout, hovered],
   );
   const term = query.trim().toLowerCase();
   const matches = useMemo(
@@ -446,6 +417,15 @@ export function MissionForest({
         : null,
     [ownerFilter, layout, owners],
   );
+  const focusIds = hoverTrace ?? traced ?? matchIds ?? ownerMatches;
+
+  useEffect(() => {
+    if (initialized.current) return;
+    initialized.current = true;
+    if (!selected) return;
+    const bounds = branchBounds(layout, selected.issue.id);
+    if (bounds) setFrameFocus({ key: `initial:${selected.issue.id}`, bounds });
+  }, [selected, layout]);
 
   const clear = () => {
     if (selected) {
@@ -471,36 +451,17 @@ export function MissionForest({
     setFocusSeq((value) => value + 1);
     setFrameFocus({ key: `${point.issue.id}:${focusSeq + 1}`, bounds });
   };
-  const toggleStandalone = () => {
-    if (includeStandalone && selected?.isStandalone) onSelect(null);
-    setIncludeStandalone(!includeStandalone);
-    setFrameFocus(null);
-  };
   const chooseOwner = (next: string | null) => {
     setOwnerFilter(next);
     setQuery("");
     setHit(0);
     setFrameFocus(null);
     if (selectedId) onSelect(null);
-    if (
-      next &&
-      !includeStandalone &&
-      forest.standalone.length > 0 &&
-      !layout.pointList.some((point) => owners.bucketOf(point.issue) === next)
-    ) {
-      setIncludeStandalone(true);
-    }
   };
   const changeQuery = (next: string) => {
     setQuery(next);
     setHit(0);
     setFrameFocus(null);
-  };
-  const visible = (point: ForestPoint) => {
-    if (traced) return traced.has(point.issue.id);
-    if (matchIds) return matchIds.has(point.issue.id);
-    if (ownerMatches) return ownerMatches.has(point.issue.id);
-    return true;
   };
 
   if (forest.totals.tasks === 0) {
@@ -513,6 +474,7 @@ export function MissionForest({
     );
   }
 
+  const maxLevel = forest.totals.maxDepth + 1;
   return (
     <PlotFrame
       id="missions"
@@ -523,7 +485,7 @@ export function MissionForest({
           {t(($) => $.mission_forest_caption, {
             missions: forest.totals.trees,
             tasks: forest.totals.tasks,
-            depth: forest.totals.maxDepth,
+            depth: maxLevel,
           })}
         </span>
       }
@@ -542,14 +504,6 @@ export function MissionForest({
               </option>
             ))}
           </select>
-          <PlotButton
-            title={t(($) => $.mission_show_standalone, { count: forest.totals.standalone })}
-            active={includeStandalone}
-            onClick={toggleStandalone}
-          >
-            <Layers />
-            {t(($) => $.mission_show_standalone, { count: forest.totals.standalone })}
-          </PlotButton>
           <PlotSearch
             query={query}
             onChange={changeQuery}
@@ -603,7 +557,7 @@ export function MissionForest({
           },
           {
             label: t(($) => $.mission_kpi_depth),
-            value: forest.totals.maxDepth,
+            value: maxLevel,
             hint: t(($) => $.mission_kpi_depth_hint),
           },
           {
@@ -627,6 +581,7 @@ export function MissionForest({
           scene={layout.scene}
           target={target}
           frame={frameFocus}
+          initialWidthFit
           markers={markers}
           title={t(($) => $.mission_forest_title)}
           minScale={FOCUS_FLOOR}
@@ -634,16 +589,51 @@ export function MissionForest({
           minZoom={FOCUS_FLOOR}
           maxZoom={1.8}
           onClear={clear}
+          overlay={(camera) => (
+            <div className="viz-forest-sticky-axis" aria-hidden="true">
+              {layout.axis.map((item) => {
+                const left = camera.x + item.x * camera.scale;
+                return (
+                  <span key={item.level} style={{ left }}>
+                    {t(($) => $.hierarchy_level, { count: item.level })}
+                  </span>
+                );
+              })}
+            </div>
+          )}
         >
-          {(bounds) => {
+          {(bounds, scale) => {
             const { points, links, groups } = inFrame(layout, bounds);
+            const detailed = scale >= DETAIL_SCALE;
+            const dotRadius = Math.min(36, Math.max(4, 5 / scale));
+            const hitRadius = Math.min(48, Math.max(8, 8 / scale));
+            const linkWidth = detailed
+              ? 1.5
+              : Math.max(1.1, 1.3 / scale);
+            const guideTop = Math.max(FOREST_AXIS, bounds.top - 80);
+            const guideBottom = Math.min(layout.scene.height, bounds.bottom + 80);
             return (
               <>
+                {guideBottom > guideTop &&
+                  layout.axis.map((item) => (
+                    <span
+                      key={item.level}
+                      className="viz-forest-guide"
+                      aria-hidden="true"
+                      style={{
+                        left: item.x,
+                        top: guideTop,
+                        height: guideBottom - guideTop,
+                      }}
+                    />
+                  ))}
                 {groups.map((group) => (
                   <div
                     key={group.key}
-                    className="viz-forest-group"
+                    className="viz-forest-row"
+                    data-alt={group.index % 2 === 1 || undefined}
                     data-standalone={group.standalone || undefined}
+                    data-header={group.header || undefined}
                     style={{
                       left: group.x,
                       top: group.y,
@@ -651,50 +641,35 @@ export function MissionForest({
                       height: group.height,
                     }}
                   >
-                    {group.standalone ? (
+                    {group.header ? (
                       <span className="viz-forest-standalone-title">
                         {t(($) => $.mission_standalone_title, { count: group.count })}
                       </span>
-                    ) : (
-                      <>
-                        <div className="viz-forest-levels">
-                          {group.levels.map((level) => (
-                            <span key={level.depth} style={{ left: level.x - group.x }}>
-                              {level.depth === 0
-                                ? t(($) => $.root_task)
-                                : t(($) => $.hierarchy_level, { count: level.depth })}
-                            </span>
-                          ))}
-                        </div>
-                        <span className="viz-forest-meta">
-                          {t(($) => $.mission_tree_meta, {
-                            depth: group.depth,
-                            count: group.count,
-                          })}
-                        </span>
-                      </>
-                    )}
+                    ) : !group.standalone ? (
+                      <span className="viz-forest-meta">
+                        {t(($) => $.mission_tree_meta, {
+                          depth: group.levels,
+                          count: group.count,
+                        })}
+                      </span>
+                    ) : null}
                   </div>
                 ))}
                 <svg className="viz-wires" width="1" height="1" aria-hidden="true">
                   {links.map(({ a, b, color }) => {
-                    const active = traced
-                      ? traced.has(a.issue.id) && traced.has(b.issue.id)
-                      : matchIds
-                        ? matchIds.has(b.issue.id) || matchIds.has(a.issue.id)
-                        : ownerMatches
-                          ? ownerMatches.has(b.issue.id) || ownerMatches.has(a.issue.id)
-                          : false;
-                    const dimmed = !!traced || !!matchIds || !!ownerMatches;
+                    const active = focusIds
+                      ? focusIds.has(a.issue.id) && focusIds.has(b.issue.id)
+                      : false;
+                    const dimmed = !!focusIds;
                     return (
                       <path
                         key={a.issue.id + "-" + b.issue.id}
                         className="viz-wire"
                         d={forestConnector(a, b)}
                         stroke={color}
-                        strokeWidth={active ? 2.2 : 1.5}
+                        strokeWidth={active ? linkWidth * 1.6 : linkWidth}
                         fill="none"
-                        style={{ opacity: active ? 0.9 : dimmed ? 0.07 : 0.42 }}
+                        style={{ opacity: active ? 0.95 : dimmed ? 0.06 : 0.42 }}
                       />
                     );
                   })}
@@ -707,10 +682,68 @@ export function MissionForest({
                     issue.assignee_type === "agent" && issue.assignee_id
                       ? agentsById.get(issue.assignee_id)
                       : undefined;
-                  const shown = visible(point);
+                  const shown = !focusIds || focusIds.has(issue.id);
+                  const hover = hoverId === issue.id;
                   const current =
                     currentMatch?.issue.id === issue.id ||
                     (ownerFilter !== null && !!ownerMatches?.has(issue.id));
+                  const label = `${issue.identifier} · ${issue.title} · ${owner.label} · ${status}`;
+                  const trace = !!focusIds?.has(issue.id) && !hover;
+                  const hoverProps = {
+                    onPointerEnter: (event: ReactPointerEvent) => {
+                      if (event.pointerType !== "touch" && !event.buttons) setHoverId(issue.id);
+                    },
+                    onPointerLeave: () => setHoverId((value) => (value === issue.id ? null : value)),
+                    onFocus: () => setHoverId(issue.id),
+                    onBlur: () => setHoverId((value) => (value === issue.id ? null : value)),
+                  };
+                  if (!detailed) {
+                    const mark = point.isRoot ? dotRadius * 2.5 : point.isStandalone ? dotRadius * 1.7 : dotRadius * 2;
+                    const ring = Math.max(1.5, 2.2 / scale);
+                    const markShadow =
+                      hover || selected?.issue.id === issue.id
+                        ? `0 0 0 ${ring * 2}px var(--viz-bg), 0 0 0 ${ring * 4}px currentColor, 0 0 ${ring * 10}px color-mix(in srgb, currentColor 55%, transparent)`
+                        : point.isRoot
+                          ? `0 0 0 ${ring}px color-mix(in srgb, currentColor 24%, transparent), 0 0 0 ${ring * 2.2}px color-mix(in srgb, currentColor 42%, transparent)`
+                          : trace
+                            ? `0 0 0 ${ring}px color-mix(in srgb, currentColor 35%, transparent)`
+                            : undefined;
+                    return (
+                      <button
+                        type="button"
+                        key={issue.id}
+                        className="viz-forest-dot"
+                        data-root={point.isRoot || undefined}
+                        data-standalone={point.isStandalone || undefined}
+                        data-trace={trace || undefined}
+                        data-hover={hover || undefined}
+                        data-current={current || undefined}
+                        aria-pressed={selected?.issue.id === issue.id}
+                        aria-label={label}
+                        title={label}
+                        style={{
+                          left: point.x - hitRadius,
+                          top: point.y - hitRadius,
+                          width: hitRadius * 2,
+                          height: hitRadius * 2,
+                          opacity: shown ? 1 : 0.18,
+                        }}
+                        {...hoverProps}
+                        onClick={() => onSelect(issue.id)}
+                        onDoubleClick={() => focusPoint(point)}
+                      >
+                        <span
+                          className="viz-forest-dot-mark"
+                          style={{
+                            width: mark,
+                            height: mark,
+                            color: point.color,
+                            boxShadow: markShadow,
+                          }}
+                        />
+                      </button>
+                    );
+                  }
                   return (
                     <button
                       type="button"
@@ -718,21 +751,21 @@ export function MissionForest({
                       className="viz-forest-node"
                       data-root={point.isRoot || undefined}
                       data-standalone={point.isStandalone || undefined}
-                      data-trace={
-                        (traced?.has(issue.id) && selected?.issue.id !== issue.id) || undefined
-                      }
+                      data-trace={trace || undefined}
+                      data-hover={hover || undefined}
                       data-current={current || undefined}
                       aria-pressed={selected?.issue.id === issue.id}
-                      aria-label={`${issue.identifier} · ${issue.title} · ${owner.label} · ${status}`}
-                      title={`${issue.identifier} · ${issue.title} · ${owner.label} · ${status}`}
+                      aria-label={label}
+                      title={label}
                       style={{
                         left: point.x - point.width / 2,
                         top: point.y - point.height / 2,
                         width: point.width,
                         height: point.height,
                         color: point.color,
-                        opacity: shown ? 1 : 0.2,
+                        opacity: shown ? 1 : 0.16,
                       }}
+                      {...hoverProps}
                       onClick={() => onSelect(issue.id)}
                       onDoubleClick={() => focusPoint(point)}
                     >
@@ -742,27 +775,33 @@ export function MissionForest({
                           style={{ color: ink(statusTone[issueGroup(issue)]) }}
                         />
                         <span>{issue.identifier}</span>
-                        <span className="ml-auto truncate">{status}</span>
+                        {point.isStandalone ? (
+                          <span className="viz-forest-owner-inline">{owner.label}</span>
+                        ) : (
+                          <span className="ml-auto truncate">{status}</span>
+                        )}
                       </span>
                       <b className={point.isRoot ? "line-clamp-2" : "truncate"}>{issue.title}</b>
-                      <span className="viz-forest-owner">
-                        {agent ? (
-                          <ActorAvatar
-                            name={agent.name}
-                            initials={agent.name.slice(0, 2).toUpperCase()}
-                            avatarUrl={agent.avatar_url}
-                            isAgent
-                            size="xs"
-                            className="size-4 shrink-0"
-                          />
-                        ) : (
-                          <Users aria-hidden="true" />
-                        )}
-                        <span>{owner.label}</span>
-                        {point.externalBlockers.length > 0 && (
-                          <span className="ml-auto shrink-0">{point.externalBlockers.length}</span>
-                        )}
-                      </span>
+                      {!point.isStandalone && (
+                        <span className="viz-forest-owner">
+                          {agent ? (
+                            <ActorAvatar
+                              name={agent.name}
+                              initials={agent.name.slice(0, 2).toUpperCase()}
+                              avatarUrl={agent.avatar_url}
+                              isAgent
+                              size="xs"
+                              className="size-4 shrink-0"
+                            />
+                          ) : (
+                            <Users aria-hidden="true" />
+                          )}
+                          <span>{owner.label}</span>
+                          {point.externalBlockers.length > 0 && (
+                            <span className="ml-auto shrink-0">{point.externalBlockers.length}</span>
+                          )}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -779,10 +818,7 @@ export function MissionForest({
           setOwnerFilter={chooseOwner}
           onSelect={onSelect}
           onFocus={focusPoint}
-          onOpenSingle={onOpenSingle}
           agentsById={agentsById}
-          includeStandalone={includeStandalone}
-          onToggleStandalone={toggleStandalone}
         />
       </div>
     </PlotFrame>

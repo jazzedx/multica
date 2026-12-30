@@ -286,8 +286,8 @@ describe("WorkloadBoard header and code refresh", () => {
     renderBoard();
     await plotLoaded();
     expect(screen.queryByText(/按任务驱动人归属/)).not.toBeInTheDocument();
-    expect(screen.getByTestId("plot-code-refreshed")).toHaveTextContent("代码数据刷新于");
-    expect(screen.queryByText(/代码数据刷新于/, { selector: "p" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("plot-code-refreshed")).toHaveTextContent("更新时间");
+    expect(screen.queryByText(/更新时间/, { selector: "p" })).not.toBeInTheDocument();
   });
 });
 

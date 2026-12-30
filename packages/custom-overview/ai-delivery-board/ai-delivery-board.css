@@ -35,11 +35,14 @@
 }
 
 .ai-delivery-board .ai-board-canvas {
+  min-height: 100%;
   container-type: inline-size;
   container-name: ai-board;
 }
 
 .ai-delivery-board .ai-delivery-board-view {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -47,6 +50,8 @@
 
 /* ---------- stage rail / board shell ---------- */
 .ai-delivery-board .board-shell {
+  flex: 1;
+  min-height: 0;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -207,6 +212,8 @@
 
 .ai-delivery-board .board {
   position: relative;
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(440px, 1.2fr) minmax(0, 1.8fr) minmax(300px, 380px);
   column-gap: 40px;
@@ -1173,24 +1180,51 @@
   text-align: center;
 }
 
-.ai-delivery-board .donut {
+.ai-delivery-board .progress-ring {
   position: relative;
-  width: 64px;
-  height: 64px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
 }
 
-.ai-delivery-board .donut svg {
+.ai-delivery-board .progress-ring svg {
   width: 100%;
   height: 100%;
+  display: block;
 }
 
-.ai-delivery-board .donut span {
+.ai-delivery-board .progress-ring-track {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 8;
+}
+
+.ai-delivery-board .progress-ring-fill {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dasharray 200ms ease-out;
+}
+
+.ai-delivery-board .progress-ring-value {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  font: 500 var(--text-body) var(--font-mono);
+  font: 500 var(--text-caption) var(--font-mono);
+  line-height: 1;
   color: var(--foreground);
+  white-space: nowrap;
+}
+
+.ai-delivery-board .progress-ring.is-sm .progress-ring-value {
+  font-size: var(--text-caption);
+}
+
+.ai-delivery-board .coverage-item .progress-ring-value {
+  font-size: var(--text-body);
 }
 
 .ai-delivery-board .coverage-label {
@@ -1558,9 +1592,9 @@
     --bot-size: 40px;
   }
 
-  .ai-delivery-board .donut {
-    width: 56px;
-    height: 56px;
+  .ai-delivery-board .coverage-item .progress-ring {
+    width: 60px !important;
+    height: 60px !important;
   }
 }
 

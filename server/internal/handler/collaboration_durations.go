@@ -19,6 +19,16 @@ type CollaborationIssueDuration struct {
 	QueueMs   int64 `json:"queue_ms"`
 }
 
+// CollaborationIssueStageSpan is one continuous stay in a status, with its
+// calendar start and end. A status an issue returned to has several spans;
+// their durations add up to the stage's duration_ms.
+type CollaborationIssueStageSpan struct {
+	StartedAt  string `json:"started_at"`
+	EndedAt    string `json:"ended_at"`
+	DurationMs int64  `json:"duration_ms"`
+	InProgress bool   `json:"in_progress"`
+}
+
 // CollaborationIssueStage is the time one visible issue spent in one status
 // it visited. A status the issue is still in has no left_at and counts up to
 // the snapshot; the four reason bands split that time by what was happening.
@@ -35,6 +45,8 @@ type CollaborationIssueStage struct {
 	QueueMs    int64   `json:"queue_ms"`
 	Visits     int     `json:"visits"`
 	InProgress bool    `json:"in_progress"`
+	// Spans keeps each visit's calendar interval, for the Gantt timeline.
+	Spans []CollaborationIssueStageSpan `json:"spans,omitempty"`
 }
 
 var collaborationQueuedStatuses = map[string]bool{
@@ -325,11 +337,19 @@ func collaborationIssueStages(
 	}
 	reasons := collaborationIssueReasonSpans(runs, now)
 	acc := map[string]*collaborationStageAcc{}
+	spansByKey := map[string][]CollaborationIssueStageSpan{}
 	order := make([]string, 0)
+	active := !collaborationTerminalStatus(ctx, queries, resolver, currentStatus)
 	for _, span := range spans {
 		if collaborationTerminalStatus(ctx, queries, resolver, span.statusKey) {
 			continue
 		}
+		spansByKey[span.statusKey] = append(spansByKey[span.statusKey], CollaborationIssueStageSpan{
+			StartedAt:  span.start.UTC().Format(time.RFC3339),
+			EndedAt:    span.end.UTC().Format(time.RFC3339),
+			DurationMs: span.end.Sub(span.start).Milliseconds(),
+			InProgress: active && span.statusKey == currentStatus && span.end.Equal(now),
+		})
 		entry, ok := acc[span.statusKey]
 		if !ok {
 			entry = &collaborationStageAcc{enteredAt: span.start, leftAt: span.end}
@@ -350,7 +370,6 @@ func collaborationIssueStages(
 		entry.queue += queue
 		entry.visits++
 	}
-	active := !collaborationTerminalStatus(ctx, queries, resolver, currentStatus)
 	out := make([]CollaborationIssueStage, 0, len(order))
 	for _, key := range order {
 		entry := acc[key]
@@ -364,6 +383,7 @@ func collaborationIssueStages(
 			QueueMs:    entry.queue,
 			Visits:     entry.visits,
 			InProgress: active && key == currentStatus,
+			Spans:      spansByKey[key],
 		}
 		if !stage.InProgress {
 			left := entry.leftAt.UTC().Format(time.RFC3339)

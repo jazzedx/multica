@@ -38,13 +38,18 @@ type ViewProps = {
   frame?: Frame | null;
   origin?: Point;
   markers?: Marker[];
-  children: ReactNode | ((visible: ViewBounds) => ReactNode);
+  children: ReactNode | ((visible: ViewBounds, scale: number) => ReactNode);
   className?: string;
   onClear?: () => void;
   minScale?: number;
   maxScale?: number;
   minZoom?: number;
   maxZoom?: number;
+  initialFrame?: ViewBounds | null;
+  initialMaxScale?: number;
+  initialScale?: number;
+  initialWidthFit?: boolean;
+  overlay?: (camera: Camera) => ReactNode;
 };
 
 export function MapViewport({
@@ -61,6 +66,11 @@ export function MapViewport({
   maxScale,
   minZoom,
   maxZoom,
+  initialFrame,
+  initialMaxScale,
+  initialScale,
+  initialWidthFit,
+  overlay,
 }: ViewProps) {
   const { t } = useT("overview");
   const { ref, width, height } = usePlotSize();
@@ -74,16 +84,66 @@ export function MapViewport({
   const last = useRef<string | null>(null);
   const lastFrame = useRef<string | null>(null);
   const initial = useMemo(() => {
+    if (initialWidthFit && box.width > 0) {
+      const next = limit(box.width / scene.width, floor, ceil);
+      return constrain({ x: 0, y: 0, scale: next }, scene, box, floor, ceil);
+    }
+    if (initialScale != null) {
+      const next = limit(initialScale, floor, ceil);
+      const worldWidth = scene.width * next;
+      const x = worldWidth < box.width ? (box.width - worldWidth) / 2 : 0;
+      return constrain({ x, y: 0, scale: next }, scene, box, floor, ceil);
+    }
+    if (initialFrame) {
+      const spanX = Math.max(1, initialFrame.right - initialFrame.left);
+      const spanY = Math.max(1, initialFrame.bottom - initialFrame.top);
+      const cap = Math.max(floor, Math.min(ceil, initialMaxScale ?? 1.1));
+      const next = limit(Math.min(box.width / spanX, box.height / spanY), floor, cap);
+      const center = {
+        x: (initialFrame.left + initialFrame.right) / 2,
+        y: (initialFrame.top + initialFrame.bottom) / 2,
+      };
+      return constrain(
+        { x: box.width / 2 - center.x * next, y: box.height / 2 - center.y * next, scale: next },
+        scene,
+        box,
+        floor,
+        ceil,
+      );
+    }
     const fit = fitCamera(scene, box, minScale, maxScale, floor, ceil);
     return origin ? visit(fit, origin, scene, box, 0, floor, ceil) : fit;
-  }, [scene, box, origin, minScale, maxScale, floor, ceil]);
+  }, [scene, box, origin, minScale, maxScale, floor, ceil, initialFrame, initialMaxScale, initialScale, initialWidthFit]);
   const camera = manual ? constrain(manual, scene, box, floor, ceil) : initial;
   const { x, y, scale } = camera;
   const visible = cameraBounds(camera, box);
   const fit = fitCamera(scene, box, minScale ?? floor, 1.3, floor, ceil);
+  // Zoom buttons keep the visible content centered instead of a possibly
+  // empty viewport center (wide level columns can leave gaps in the middle).
+  const zoomAnchor = (): Point => {
+    const center = { x: width / 2, y: height / 2 };
+    if (!markers?.length) return center;
+    let sx = 0;
+    let sy = 0;
+    let count = 0;
+    for (const marker of markers) {
+      if (
+        marker.x >= visible.left &&
+        marker.x <= visible.right &&
+        marker.y >= visible.top &&
+        marker.y <= visible.bottom
+      ) {
+        sx += marker.x;
+        sy += marker.y;
+        count += 1;
+      }
+    }
+    if (!count) return center;
+    return { x: (sx / count) * scale + x, y: (sy / count) * scale + y };
+  };
   const cropped = scene.width * scale > width + 1 || scene.height * scale > height + 1;
-  const zoom = (value: number, at = { x: width / 2, y: height / 2 }) =>
-    setManual(zoomCamera(camera, value, at, scene, box, floor, ceil));
+  const zoom = (value: number, at?: Point) =>
+    setManual(zoomCamera(camera, value, at ?? zoomAnchor(), scene, box, floor, ceil));
   const showControls = width > 0 && height > 0;
   const miniPoints = useMemo(
     () => markers?.filter((_, index) => index % Math.ceil(markers.length / 240) === 0),
@@ -271,9 +331,10 @@ export function MapViewport({
               transform: `translate3d(${x}px,${y}px,0) scale(${scale})`,
             }}
           >
-            {typeof children === "function" ? children(visible) : children}
+            {typeof children === "function" ? children(visible, scale) : children}
           </div>
         )}
+        {showControls && overlay ? <div className="viz-overlay">{overlay(camera)}</div> : null}
       </div>
       {cropped && showControls && miniPoints?.length ? (
         <button

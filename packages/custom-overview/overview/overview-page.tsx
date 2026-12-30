@@ -222,9 +222,6 @@ export function OverviewPage() {
                 <MissionControl
                   issues={issuesQuery.data?.issues ?? []}
                   agents={agentsQuery.data ?? []}
-                  squads={squads}
-                  memberships={memberships}
-                  onlineAgentIds={onlineAgentIds}
                 />
               ) : view === "usage" ? (
                 <UsageBoard

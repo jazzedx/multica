@@ -89,11 +89,11 @@
     },
     "boards_efficiency": {
       "purpose": "See how long every task spends in each stage and in total, and spot the bottleneck stage.",
-      "keywords": "delivery efficiency, task board, collaboration boards, duration, bottleneck"
+      "keywords": "delivery efficiency, task board, collaboration boards, duration, bottleneck, gantt"
     },
     "boards_missions": {
-      "purpose": "See how every task in the workspace breaks down: branching depth, owner distribution, and which branches are worth opening.",
-      "keywords": "task breakdown, parent tasks, missions, sub-tasks, owner distribution, breakdown depth"
+      "purpose": "See every task in the workspace top to bottom on a shared level axis: branches run left to right by level, dots show the structure at a glance, zoom in for task details, and hover to highlight a chain.",
+      "keywords": "task breakdown, parent tasks, missions, sub-tasks, owner distribution, breakdown depth, level axis, chain highlight"
     },
     "boards_agents": {
       "purpose": "Which agents hand work to each other, and how often.",
