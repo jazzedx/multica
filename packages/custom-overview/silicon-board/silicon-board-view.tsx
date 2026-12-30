@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Activity, Brain, CheckCircle2, Clock, Coins, GitBranch, Layers, MessageSquare, Wrench, X } from "@multica/ui/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@multica/ui/components/ui/avatar";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card } from "@multica/ui/components/ui/card";
 import { issueRouteRef, paths } from "@multica/core/paths";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { useViewingTimezone } from "@multica/views/common/use-viewing-timezone";
 import { useNavigation } from "@multica/views/navigation";
 import { useSiliconBoardT } from "./i18n";
 import {
@@ -20,6 +23,7 @@ import {
   type SiliconTrajectoryItem,
 } from "./silicon-board-model";
 import { createSiliconScene } from "./silicon-board-scene";
+import { siliconAgentDetailOptions } from "./queries";
 import "./silicon-board.css";
 
 const KPI_ICONS: Record<SiliconKpi["id"], typeof Activity> = {
@@ -83,9 +87,16 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
   const labelsRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ReturnType<typeof createSiliconScene> | null>(null);
 
+  const wsId = useWorkspaceId() ?? "";
+  const tz = useViewingTimezone();
   const [selectedAgent, setSelectedAgent] = useState<SiliconAgent | null>(null);
   const [selectedStage, setSelectedStage] = useState<SiliconStageKey | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const detailQuery = useQuery({
+    ...siliconAgentDetailOptions(wsId, selectedAgent?.id ?? "", tz),
+    enabled: !!selectedAgent && !!wsId,
+  });
+  const selectedDetail = detailQuery.data ?? selectedAgent;
 
   const closePanel = useCallback(() => {
     setSelectedAgent(null);
@@ -179,10 +190,16 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
     [view.agents]
   );
 
-  const stageAgents = useMemo(
-    () => (selectedStage ? view.agents.filter((agent) => agent.stage === selectedStage) : []),
-    [selectedStage, view.agents]
-  );
+  const stageAgentsAll = useMemo(() => {
+    if (!selectedStage) return [];
+    return view.agents
+      .filter((agent) => agent.stage === selectedStage)
+      .sort((a, b) => {
+        if (a.status !== b.status) return a.status === "working" ? -1 : 1;
+        return b.runsToday - a.runsToday;
+      });
+  }, [selectedStage, view.agents]);
+  const stageAgents = stageAgentsAll.slice(0, 80);
 
   const panelOpen = !!(selectedAgent || selectedStage || reviewOpen);
 
@@ -369,32 +386,32 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
       </div>
 
       <aside className="silicon-panel" hidden={!panelOpen} aria-label={t(($) => $.title)}>
-        {selectedAgent ? (
+        {selectedDetail ? (
           <>
             <div className="silicon-panel-head">
               <Avatar size="lg">
-                {selectedAgent.avatarUrl ? <AvatarImage src={selectedAgent.avatarUrl} alt="" /> : null}
-                <AvatarFallback>{initials(selectedAgent.name)}</AvatarFallback>
+                {selectedDetail.avatarUrl ? <AvatarImage src={selectedDetail.avatarUrl} alt="" /> : null}
+                <AvatarFallback>{initials(selectedDetail.name)}</AvatarFallback>
               </Avatar>
               <div className="silicon-panel-identity">
-                <h2>{selectedAgent.name}</h2>
+                <h2>{selectedDetail.name}</h2>
                 <div className="silicon-panel-badges">
                   <Badge
                     variant={
-                      selectedAgent.status === "working"
+                      selectedDetail.status === "working"
                         ? "success"
-                        : selectedAgent.status === "idle"
+                        : selectedDetail.status === "idle"
                           ? "warning"
                           : "neutral"
                     }
                     size="sm"
                     dot
-                    live={selectedAgent.status === "working"}
+                    live={selectedDetail.status === "working"}
                   >
-                    {t(($) => $.status[selectedAgent.status])}
+                    {t(($) => $.status[selectedDetail.status])}
                   </Badge>
                   <Badge variant="outline" size="sm">
-                    {stageName(selectedAgent.stage)}
+                    {stageName(selectedDetail.stage)}
                   </Badge>
                 </div>
               </div>
@@ -403,48 +420,54 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
               </Button>
             </div>
 
-            {selectedAgent.role ? <p className="silicon-agent-role">{selectedAgent.role}</p> : null}
+            {selectedDetail.role ? <p className="silicon-agent-role">{selectedDetail.role}</p> : null}
 
             <dl className="silicon-meta">
-              {selectedAgent.squadName ? (
+              {selectedDetail.squadName ? (
                 <div>
                   <dt>{t(($) => $.panel.squad)}</dt>
-                  <dd>{selectedAgent.squadName}</dd>
+                  <dd>{selectedDetail.squadName}</dd>
                 </div>
               ) : null}
               <div>
                 <dt>{t(($) => $.panel.workspace)}</dt>
-                <dd>{selectedAgent.workspaceName}</dd>
+                <dd>{selectedDetail.workspaceName}</dd>
               </div>
-              {selectedAgent.model ? (
+              {selectedDetail.model ? (
                 <div>
                   <dt>{t(($) => $.panel.model)}</dt>
-                  <dd>{selectedAgent.model}</dd>
+                  <dd>{selectedDetail.model}</dd>
                 </div>
               ) : null}
               <div>
                 <dt>{t(($) => $.panel.runs_today)}</dt>
                 <dd>
                   {t(($) => $.panel.runs_value, {
-                    total: selectedAgent.runsToday,
-                    ok: selectedAgent.runsSucceededToday,
-                    fail: selectedAgent.runsFailedToday,
+                    total: selectedDetail.runsToday,
+                    ok: selectedDetail.runsSucceededToday,
+                    fail: selectedDetail.runsFailedToday,
                   })}
                 </dd>
               </div>
             </dl>
 
-            {selectedAgent.task ? (
+            {selectedDetail.task ? (
               <>
-                {renderTask(selectedAgent.task)}
-                {selectedAgent.task.issueId ? (
-                  <Button variant="outline" size="sm" className="silicon-open-issue" onClick={() => openIssue(selectedAgent)}>
+                {renderTask(selectedDetail.task)}
+                {selectedDetail.task.issueId ? (
+                  <Button variant="outline" size="sm" className="silicon-open-issue" onClick={() => openIssue(selectedDetail)}>
                     {t(($) => $.panel.open_issue)}
-                    {selectedAgent.task.issueIdentifier ? ` ${selectedAgent.task.issueIdentifier}` : ""}
+                    {selectedDetail.task.issueIdentifier ? ` ${selectedDetail.task.issueIdentifier}` : ""}
                   </Button>
                 ) : null}
-                {renderTrajectory(selectedAgent.task.trajectory)}
+                {detailQuery.isPending && selectedDetail.task.trajectory.length === 0 ? (
+                  <p className="silicon-empty-note">{t(($) => $.panel.loading_detail)}</p>
+                ) : (
+                  renderTrajectory(selectedDetail.task.trajectory)
+                )}
               </>
+            ) : detailQuery.isPending ? (
+              <p className="silicon-empty-note">{t(($) => $.panel.loading_detail)}</p>
             ) : (
               <p className="silicon-empty-note">{t(($) => $.panel.no_task)}</p>
             )}
@@ -458,12 +481,12 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
                 <h2>
                   {t(($) => $.panel.stage_title, {
                     name: stageName(selectedStage),
-                    count: stageAgents.length,
+                    count: stageAgentsAll.length,
                   })}
                 </h2>
                 <span className="silicon-panel-sub">
                   {t(($) => $.panel.stage_working, {
-                    n: stageAgents.filter((agent) => agent.status === "working").length,
+                    n: stageAgentsAll.filter((agent) => agent.status === "working").length,
                   })}
                 </span>
               </div>

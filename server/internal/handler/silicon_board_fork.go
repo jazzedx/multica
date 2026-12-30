@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/logger"
@@ -667,164 +670,38 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Pick the cast: every busy agent, their squad peers, and a handful of
-	// sleeping agents in each R&D stage so every stage stays alive.
-	selected := map[string]bool{}
-	add := func(id string) {
-		if len(selected) >= 36 {
-			return
-		}
-		if _, ok := agentByID[id]; ok {
-			selected[id] = true
-		}
-	}
-	workingIDs := []string{}
-	for _, agent := range pool {
-		if agent.Status == "working" || activeByAgent[agent.ID] != nil {
-			add(agent.ID)
-			workingIDs = append(workingIDs, agent.ID)
-		}
-	}
 	squadPeers := map[string][]string{}
 	for _, agent := range pool {
 		if agent.SquadID != "" {
 			squadPeers[agent.SquadID] = append(squadPeers[agent.SquadID], agent.ID)
 		}
 	}
-	for _, id := range workingIDs {
-		agent := agentByID[id]
-		if agent.SquadID == "" {
-			continue
-		}
-		added := 0
-		for _, peerID := range squadPeers[agent.SquadID] {
-			if peerID == id || selected[peerID] {
-				continue
-			}
-			peer := agentByID[peerID]
-			if peer.Status == "offline" {
-				continue
-			}
-			add(peerID)
-			added++
-			if added >= 2 {
-				break
-			}
-		}
-	}
-	stageCandidates := map[string][]siliconAgentRow{}
+	workingIDs := []string{}
 	for _, agent := range pool {
-		if selected[agent.ID] || agent.Status == "working" || activeByAgent[agent.ID] != nil {
-			continue
+		if agent.Status == "working" || activeByAgent[agent.ID] != nil {
+			workingIDs = append(workingIDs, agent.ID)
 		}
-		stage := siliconAgentStage(agent, recentByAgent[agent.ID])
-		stageCandidates[stage] = append(stageCandidates[stage], agent)
-	}
-	for stageKey := range stageCandidates {
-		candidates := stageCandidates[stageKey]
-		sort.SliceStable(candidates, func(i, j int) bool {
-			si, sj := runStats[candidates[i].ID], runStats[candidates[j].ID]
-			if si.Total != sj.Total {
-				return si.Total > sj.Total
-			}
-			if (candidates[i].Status == "idle") != (candidates[j].Status == "idle") {
-				return candidates[i].Status == "idle"
-			}
-			return candidates[i].Name < candidates[j].Name
-		})
-		for i := 0; i < len(candidates) && i < 3; i++ {
-			add(candidates[i].ID)
-		}
-	}
-
-	// Keep each stage to at most six agents so the map stays readable.
-	stageMembers := map[string][]string{}
-	for id := range selected {
-		agent := agentByID[id]
-		task := activeByAgent[id]
-		if task == nil {
-			task = recentByAgent[id]
-		}
-		stage := siliconAgentStage(agent, task)
-		stageMembers[stage] = append(stageMembers[stage], id)
-	}
-	for _, ids := range stageMembers {
-		if len(ids) <= 6 {
-			continue
-		}
-		sort.SliceStable(ids, func(i, j int) bool {
-			wi := agentByID[ids[i]].Status == "working" || activeByAgent[ids[i]] != nil
-			wj := agentByID[ids[j]].Status == "working" || activeByAgent[ids[j]] != nil
-			if wi != wj {
-				return wi
-			}
-			if runStats[ids[i]].Total != runStats[ids[j]].Total {
-				return runStats[ids[i]].Total > runStats[ids[j]].Total
-			}
-			return ids[i] < ids[j]
-		})
-		for _, id := range ids[6:] {
-			delete(selected, id)
-		}
-	}
-
-	selectedIDs := make([]string, 0, len(selected))
-	for id := range selected {
-		selectedIDs = append(selectedIDs, id)
-	}
-	sort.Strings(selectedIDs)
-
-	latestRows, err := h.readSiliconLatestTasks(ctx, selectedIDs)
-	if err != nil {
-		slog.Warn("silicon board latest tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
-		return
-	}
-	latestByAgent := map[string]*siliconTaskRow{}
-	for i := range latestRows {
-		row := latestRows[i]
-		latestByAgent[row.AgentID] = &row
-	}
-	taskIDs := []string{}
-	for _, id := range selectedIDs {
-		task := activeByAgent[id]
-		if task == nil {
-			task = latestByAgent[id]
-		}
-		if task == nil {
-			task = recentByAgent[id]
-		}
-		if task != nil {
-			taskIDs = append(taskIDs, task.ID)
-		}
-	}
-	trajectories, err := h.readSiliconTrajectories(ctx, taskIDs)
-	if err != nil {
-		slog.Warn("silicon board trajectories unavailable", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
-		return
 	}
 
 	stageCounts := map[string]int{}
 	stageWorking := map[string]int{}
-	agents := make([]SiliconBoardAgentCard, 0, len(selectedIDs))
-	for _, id := range selectedIDs {
-		agent := agentByID[id]
-		taskRow := activeByAgent[id]
+	agents := make([]SiliconBoardAgentCard, 0, len(pool))
+	for _, agent := range pool {
+		taskRow := activeByAgent[agent.ID]
 		if taskRow == nil {
-			taskRow = latestByAgent[id]
-		}
-		if taskRow == nil {
-			taskRow = recentByAgent[id]
+			taskRow = recentByAgent[agent.ID]
 		}
 		stage := siliconAgentStage(agent, taskRow)
-		hasActive := activeByAgent[id] != nil
+		hasActive := activeByAgent[agent.ID] != nil
 		status := siliconNormalizedStatus(agent.Status, hasActive)
 		var taskCard *SiliconBoardTask
 		if taskRow != nil {
-			taskCard = siliconTaskCard(*taskRow, now, trajectories[taskRow.ID])
+			brief := *taskRow
+			brief.TriggerSummary = aiTruncateRunes(brief.TriggerSummary, 160)
+			brief.HandoffNote = aiTruncateRunes(brief.HandoffNote, 100)
+			taskCard = siliconTaskCard(brief, now, nil)
 		}
-		stat := runStats[id]
+		stat := runStats[agent.ID]
 		role := strings.TrimSpace(agent.Description)
 		if len([]rune(role)) > 64 {
 			role = string([]rune(role)[:64]) + "…"
@@ -859,9 +736,16 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 			stageWorking[stage]++
 		}
 	}
+	stageIndex := map[string]int{}
+	for i, stage := range siliconStages {
+		stageIndex[stage.Key] = i
+	}
 	sort.SliceStable(agents, func(i, j int) bool {
 		if agents[i].Status != agents[j].Status {
 			return agents[i].Status == "working"
+		}
+		if agents[i].Stage != agents[j].Stage {
+			return stageIndex[agents[i].Stage] < stageIndex[agents[j].Stage]
 		}
 		if agents[i].RunsToday != agents[j].RunsToday {
 			return agents[i].RunsToday > agents[j].RunsToday
@@ -879,7 +763,13 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	edges := []SiliconBoardEdge{}
 	seenEdges := map[string]bool{}
 	addEdge := func(edge SiliconBoardEdge) {
-		if len(edges) >= 90 || edge.From == edge.To || !selected[edge.From] || !selected[edge.To] {
+		if len(edges) >= 240 || edge.From == edge.To {
+			return
+		}
+		if _, ok := agentByID[edge.From]; !ok {
+			return
+		}
+		if _, ok := agentByID[edge.To]; !ok {
 			return
 		}
 		key := siliconEdgeKey(edge)
@@ -896,16 +786,13 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		addEdge(edge)
 	}
 	for _, id := range workingIDs {
-		if !selected[id] {
-			continue
-		}
 		agent := agentByID[id]
 		if agent.SquadID == "" {
 			continue
 		}
 		added := 0
 		for _, peerID := range squadPeers[agent.SquadID] {
-			if peerID == id || !selected[peerID] {
+			if peerID == id {
 				continue
 			}
 			addEdge(SiliconBoardEdge{From: id, To: peerID, Kind: "squad", Label: agent.SquadName})
@@ -941,4 +828,138 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, snapshot)
+}
+
+func (h *Handler) readSiliconAgentByID(ctx context.Context, id string) (*siliconAgentRow, error) {
+	var row siliconAgentRow
+	var avatar string
+	err := h.DB.QueryRow(ctx, `
+SELECT a.id::text, a.name, COALESCE(a.avatar_url, ''), a.status, a.description, COALESCE(a.model, ''),
+       w.name, w.slug, COALESCE(s.id::text, ''), COALESCE(s.name, '')
+FROM agent a
+JOIN workspace w ON w.id = a.workspace_id
+LEFT JOIN LATERAL (
+  SELECT sq.id, sq.name
+  FROM squad sq
+  JOIN squad_member sm ON sm.squad_id = sq.id
+  WHERE sm.member_type = 'agent' AND sm.member_id = a.id
+  ORDER BY sq.name
+  LIMIT 1
+) s ON true
+WHERE a.id::text = $1 AND a.kind = 'user' AND a.archived_at IS NULL`, id).Scan(
+		&row.ID, &row.Name, &avatar, &row.Status, &row.Description, &row.Model,
+		&row.WorkspaceName, &row.WorkspaceSlug, &row.SquadID, &row.SquadName,
+	)
+	if err != nil {
+		return nil, err
+	}
+	row.AvatarURL = nullableAvatar(avatar)
+	return &row, nil
+}
+
+func (h *Handler) GetSiliconBoardAgent(w http.ResponseWriter, r *http.Request) {
+	_, _, available, err := h.platformAdminViewer(r)
+	if err != nil {
+		slog.Warn("silicon board agent denied", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")
+		return
+	}
+	if !available {
+		writeError(w, http.StatusForbidden, "platform admins only")
+		return
+	}
+	agentID := chi.URLParam(r, "agentId")
+	if agentID == "" {
+		writeError(w, http.StatusBadRequest, "agent id is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	loc := loadViewingLocation(h.resolveViewingTZ(r))
+	now := dayWindowNow()
+	today := sinceFromDays(now, 0, loc)
+
+	agent, err := h.readSiliconAgentByID(ctx, agentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "agent not found")
+			return
+		}
+		slog.Warn("silicon board agent unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")
+		return
+	}
+	latestRows, err := h.readSiliconLatestTasks(ctx, []string{agentID})
+	if err != nil {
+		slog.Warn("silicon board agent task unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")
+		return
+	}
+	activeRows, err := h.readSiliconActiveTasks(ctx)
+	if err != nil {
+		slog.Warn("silicon board agent active task unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")
+		return
+	}
+	var taskRow *siliconTaskRow
+	for i := range activeRows {
+		if activeRows[i].AgentID == agentID {
+			taskRow = &activeRows[i]
+			break
+		}
+	}
+	if taskRow == nil && len(latestRows) > 0 {
+		taskRow = &latestRows[0]
+	}
+	trajectories := map[string][]SiliconBoardTrajectoryItem{}
+	if taskRow != nil {
+		trajectories, err = h.readSiliconTrajectories(ctx, []string{taskRow.ID})
+		if err != nil {
+			slog.Warn("silicon board agent trajectory unavailable", append(logger.RequestAttrs(r), "error", err)...)
+			writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")
+			return
+		}
+	}
+	runStats, err := h.readSiliconRunStats(ctx, today)
+	if err != nil {
+		slog.Warn("silicon board agent run stats unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")
+		return
+	}
+	stage := siliconAgentStage(*agent, taskRow)
+	hasActive := taskRow != nil && (taskRow.Status == "running" || taskRow.Status == "queued")
+	status := siliconNormalizedStatus(agent.Status, hasActive)
+	var taskCard *SiliconBoardTask
+	if taskRow != nil {
+		taskCard = siliconTaskCard(*taskRow, now, trajectories[taskRow.ID])
+	}
+	stat := runStats[agent.ID]
+	role := strings.TrimSpace(agent.Description)
+	if role == "" {
+		role = agent.SquadName
+	}
+	card := SiliconBoardAgentCard{
+		ID:            agent.ID,
+		Name:          agent.Name,
+		AvatarURL:     agent.AvatarURL,
+		Status:        status,
+		RawStatus:     agent.Status,
+		Stage:         stage,
+		Role:          role,
+		SquadID:       agent.SquadID,
+		SquadName:     agent.SquadName,
+		WorkspaceName: agent.WorkspaceName,
+		WorkspaceSlug: agent.WorkspaceSlug,
+		Model:         agent.Model,
+		Task:          taskCard,
+		RunsToday:     stat.Total,
+		RunsSucceeded: stat.Succeeded,
+		RunsFailed:    stat.Failed,
+	}
+	if stat.LastAt != nil {
+		card.LastActiveAt = stat.LastAt.UTC().Format(time.RFC3339)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, card)
 }
