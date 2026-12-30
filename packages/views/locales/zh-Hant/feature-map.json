@@ -266,6 +266,10 @@
     "boards_ai_delivery": {
       "purpose": "跨工作區的 AI 協同交付流水線總覽：階段、智慧體、產出、成本與即時事件。",
       "keywords": "AI 協同交付看板, AI 流水線, 協同交付, 多智慧體, 平台管理員, 跨工作區, AI delivery board"
+    },
+    "boards_silicon": {
+      "purpose": "跨工作区的硅基人实时 3D 看板：小队 × 工作流阶段、在岗智能体、运行任务、复核队列、token 与费用。",
+      "keywords": "硅基人看板, 硅基人, 小队, 智能体, 3D, 等复核, token, silicon board"
     }
   }
 }

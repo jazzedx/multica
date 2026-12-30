@@ -39,6 +39,7 @@ export function DeliveryCard({ stage }: { stage: AiDeliveryDeliveryStage }) {
         </div>
         {stage.recentMerges && stage.recentMerges.length > 0 ? (
           <div className="recent-merges">
+            {/* eslint-disable-next-line i18next/no-literal-string */}
             <div className="recent-merges-title">最近合入</div>
             {stage.recentMerges.map((merge) => (
               <div key={`${merge.id}-${merge.time}`} className="recent-merge">
