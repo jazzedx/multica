@@ -92,8 +92,8 @@
       "keywords": "delivery efficiency, task board, collaboration boards"
     },
     "boards_missions": {
-      "purpose": "一覽工作區所有任務的拆解結構、層級深度和負責人分布，需要時再點進某個任務或分支查看詳情。",
-      "keywords": "任務拆解, 主任務, 子任務, 負責人分布, 拆解深度, 層級"
+      "purpose": "由上而下查看工作區所有任務的拆解樹：X 軸為拆解層級，預設以點展示分叉結構，放大查看任務詳情，懸停高亮整條關聯鏈路。",
+      "keywords": "任務拆解, 主任務, 子任務, 負責人分布, 拆解深度, 層級, 關聯鏈路"
     },
     "boards_agents": {
       "purpose": "Which agents hand work to each other, and how often.",

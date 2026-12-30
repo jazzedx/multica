@@ -4,14 +4,15 @@ import type { ViewBounds } from "./camera";
 
 export const FOREST_ROOT = { width: 232, height: 96 };
 export const FOREST_CHILD = { width: 200, height: 78 };
+export const FOREST_STANDALONE = { width: 232, height: 48 };
 export const FOREST_COL = 264;
-export const FOREST_ROW = 90;
+export const FOREST_ROW = 84;
+export const FOREST_STANDALONE_ROW = 58;
 export const FOREST_PAD = 24;
-export const FOREST_HEADER = 38;
-const FOREST_SHELF_WIDTH = 3600;
-const TREE_GAP = 28;
-const SHELF_GAP = 28;
-const STANDALONE_GAP = 14;
+export const FOREST_AXIS = 60;
+const ROW_PAD = 16;
+const SECTION_GAP = 28;
+const STANDALONE_HEADER = 44;
 
 export interface ForestPoint {
   issue: Issue;
@@ -44,11 +45,12 @@ export interface ForestGroup {
   width: number;
   height: number;
   treeId: string | null;
-  depth: number;
+  /** Total levels in a tree row (1 is the parent level). */
+  levels: number;
   count: number;
   standalone: boolean;
-  /** Column labels, in scene coordinates. */
-  levels: Array<{ depth: number; x: number }>;
+  header: boolean;
+  index: number;
 }
 
 export interface ForestLayout {
@@ -57,29 +59,33 @@ export interface ForestLayout {
   pointList: ForestPoint[];
   links: ForestLink[];
   groups: ForestGroup[];
-  standaloneGroup: ForestGroup | null;
+  /** Column labels on the shared level axis, in scene coordinates. */
+  axis: Array<{ level: number; x: number }>;
+  /** Bounds of the broken-down trees; the default camera fits this area. */
+  decomposedBounds: ViewBounds;
+  standaloneBounds: ViewBounds | null;
   trees: Array<{ treeId: string; bounds: ViewBounds; root: ForestPoint }>;
 }
 
-function measureTree(tree: MissionTree) {
+function leafCount(tree: MissionTree) {
   let leaves = 0;
   for (const node of tree.nodes) if (!node.childIds.length) leaves += 1;
-  const width =
-    FOREST_PAD + FOREST_ROOT.width + tree.depth * FOREST_COL + FOREST_CHILD.width / 2 + FOREST_PAD;
-  const height = FOREST_HEADER + Math.max(1, leaves) * FOREST_ROW + 14;
-  return { width, height };
+  return Math.max(1, leaves);
 }
 
 function placeTree(
   tree: MissionTree,
-  originX: number,
-  originY: number,
+  rowTop: number,
+  rootCenterX: number,
+  rowWidth: number,
+  index: number,
   colorOf: (issue: Issue) => string,
   points: Map<string, ForestPoint>,
   links: ForestLink[],
   groups: ForestGroup[],
 ) {
-  const { width, height } = measureTree(tree);
+  const leaves = leafCount(tree);
+  const height = ROW_PAD * 2 + leaves * FOREST_ROW;
   const yLocal = new Map<string, number>();
   let cursor = 0;
   for (const node of tree.nodes) {
@@ -87,8 +93,8 @@ function placeTree(
     yLocal.set(node.issue.id, cursor + FOREST_ROW / 2);
     cursor += FOREST_ROW;
   }
-  for (let index = tree.nodes.length - 1; index >= 0; index--) {
-    const node = tree.nodes[index]!;
+  for (let i = tree.nodes.length - 1; i >= 0; i--) {
+    const node = tree.nodes[i]!;
     if (!node.childIds.length) continue;
     let lo = Number.POSITIVE_INFINITY;
     let hi = Number.NEGATIVE_INFINITY;
@@ -100,18 +106,13 @@ function placeTree(
     }
     if (Number.isFinite(lo)) yLocal.set(node.issue.id, (lo + hi) / 2);
   }
-  const rootCenterX = originX + FOREST_PAD + FOREST_ROOT.width / 2;
-  const levels = Array.from({ length: tree.depth + 1 }, (_, depth) => ({
-    depth,
-    x: rootCenterX + depth * FOREST_COL,
-  }));
   for (const node of tree.nodes) {
     const isRoot = node.depth === 0;
     const size = isRoot ? FOREST_ROOT : FOREST_CHILD;
-    const point: ForestPoint = {
+    points.set(node.issue.id, {
       issue: node.issue,
       x: rootCenterX + node.depth * FOREST_COL,
-      y: originY + FOREST_HEADER + (yLocal.get(node.issue.id) ?? FOREST_ROW / 2),
+      y: rowTop + ROW_PAD + (yLocal.get(node.issue.id) ?? FOREST_ROW / 2),
       width: size.width,
       height: size.height,
       depth: node.depth,
@@ -124,8 +125,7 @@ function placeTree(
       subtreeSize: node.subtreeSize,
       subtreeDepth: node.subtreeDepth,
       externalBlockers: node.externalBlockers,
-    };
-    points.set(node.issue.id, point);
+    });
   }
   for (const node of tree.nodes) {
     if (!node.parentId) continue;
@@ -135,88 +135,106 @@ function placeTree(
   }
   groups.push({
     key: `tree:${tree.root.issue.id}`,
-    x: originX,
-    y: originY,
-    width,
+    x: 0,
+    y: rowTop,
+    width: rowWidth,
     height,
     treeId: tree.root.issue.id,
-    depth: tree.depth,
+    levels: tree.depth + 1,
     count: tree.nodes.length,
     standalone: false,
-    levels,
+    header: false,
+    index,
   });
-  return { width, height };
+  return { height, root: points.get(tree.root.issue.id)! };
 }
 
 /**
- * Packs every parent task tree into shelves, keeping each tree's columns
- * aligned by depth. Standalone tasks follow in a compact grid so the board
- * still accounts for them without mixing them into a breakdown.
+ * Stacks every parent task top to bottom on one shared level axis: each tree
+ * branches left to right by depth (level 1, 2, 3, ...), and tasks that were
+ * never broken down follow in their own vertical section.
  */
 export function forestLayout(forest: MissionForest, colorOf: (issue: Issue) => string): ForestLayout {
   const points = new Map<string, ForestPoint>();
   const links: ForestLink[] = [];
   const groups: ForestGroup[] = [];
   const trees: ForestLayout["trees"] = [];
-  let cursorX = 0;
-  let shelfY = 0;
-  let shelfHeight = 0;
-  let maxWidth = 0;
-  let maxBottom = 0;
+  const maxDepth = forest.trees.reduce((peak, tree) => Math.max(peak, tree.depth), 0);
+  const rootCenterX = FOREST_PAD + FOREST_ROOT.width / 2;
+  const rightEdge =
+    rootCenterX +
+    maxDepth * FOREST_COL +
+    Math.max(FOREST_ROOT.width, FOREST_CHILD.width) / 2 +
+    FOREST_PAD;
+  const rowWidth = Math.max(rightEdge, 720);
+  const axis = Array.from({ length: maxDepth + 1 }, (_, depth) => ({
+    level: depth + 1,
+    x: rootCenterX + depth * FOREST_COL,
+  }));
 
-  // Pack taller trees first so short trees do not leave holes under them in a
-  // shelf; ties keep the model's open-first order.
-  const ordered = forest.trees
-    .map((tree, index) => ({ tree, index, size: measureTree(tree) }))
-    .sort(
-      (left, right) =>
-        right.size.height - left.size.height ||
-        right.size.width - left.size.width ||
-        left.index - right.index,
+  let cursorY = FOREST_AXIS;
+  const decomposedTop = FOREST_AXIS;
+  forest.trees.forEach((tree, index) => {
+    const rowTop = cursorY;
+    const placed = placeTree(
+      tree,
+      rowTop,
+      rootCenterX,
+      rowWidth,
+      index,
+      colorOf,
+      points,
+      links,
+      groups,
     );
-  for (const { tree, size } of ordered) {
-    const { width } = size;
-    if (cursorX > 0 && cursorX + width > FOREST_SHELF_WIDTH) {
-      shelfY += shelfHeight + SHELF_GAP;
-      cursorX = 0;
-      shelfHeight = 0;
-    }
-    const placed = placeTree(tree, cursorX, shelfY, colorOf, points, links, groups);
-    const root = points.get(tree.root.issue.id)!;
     trees.push({
       treeId: tree.root.issue.id,
-      bounds: { left: cursorX, top: shelfY, right: cursorX + placed.width, bottom: shelfY + placed.height },
-      root,
+      bounds: { left: 0, top: rowTop, right: rowWidth, bottom: rowTop + placed.height },
+      root: placed.root,
     });
-    cursorX += placed.width + TREE_GAP;
-    shelfHeight = Math.max(shelfHeight, placed.height);
-    maxWidth = Math.max(maxWidth, cursorX - TREE_GAP);
-    maxBottom = Math.max(maxBottom, shelfY + placed.height);
-  }
+    cursorY += placed.height;
+  });
+  const decomposedBottom = cursorY;
 
-  let standaloneGroup: ForestGroup | null = null;
+  let standaloneBounds: ViewBounds | null = null;
   if (forest.standalone.length) {
-    const startY = forest.trees.length ? shelfY + shelfHeight + SHELF_GAP : 0;
-    const cols = Math.max(
-      1,
-      Math.floor(
-        (FOREST_SHELF_WIDTH - FOREST_PAD * 2 + STANDALONE_GAP) / (FOREST_CHILD.width + STANDALONE_GAP),
-      ),
-    );
-    const rows = Math.ceil(forest.standalone.length / cols);
-    const usedCols = Math.min(forest.standalone.length, cols);
-    const width = FOREST_PAD * 2 + usedCols * (FOREST_CHILD.width + STANDALONE_GAP) - STANDALONE_GAP;
-    const height =
-      FOREST_HEADER + rows * (FOREST_CHILD.height + STANDALONE_GAP) - STANDALONE_GAP + FOREST_PAD;
+    cursorY += SECTION_GAP;
+    const headerTop = cursorY;
+    groups.push({
+      key: "standalone-header",
+      x: 0,
+      y: headerTop,
+      width: rowWidth,
+      height: STANDALONE_HEADER,
+      treeId: null,
+      levels: 1,
+      count: forest.standalone.length,
+      standalone: true,
+      header: true,
+      index: 0,
+    });
+    cursorY += STANDALONE_HEADER;
     forest.standalone.forEach((node, index) => {
-      const col = index % cols;
-      const row = Math.floor(index / cols);
+      const rowTop = cursorY + index * FOREST_STANDALONE_ROW;
+      groups.push({
+        key: `standalone:${node.issue.id}`,
+        x: 0,
+        y: rowTop,
+        width: rowWidth,
+        height: FOREST_STANDALONE_ROW,
+        treeId: null,
+        levels: 1,
+        count: 1,
+        standalone: true,
+        header: false,
+        index,
+      });
       points.set(node.issue.id, {
         issue: node.issue,
-        x: FOREST_PAD + col * (FOREST_CHILD.width + STANDALONE_GAP) + FOREST_CHILD.width / 2,
-        y: startY + FOREST_HEADER + row * (FOREST_CHILD.height + STANDALONE_GAP) + FOREST_CHILD.height / 2,
-        width: FOREST_CHILD.width,
-        height: FOREST_CHILD.height,
+        x: rootCenterX,
+        y: rowTop + FOREST_STANDALONE_ROW / 2,
+        width: FOREST_STANDALONE.width,
+        height: FOREST_STANDALONE.height,
         depth: 0,
         color: colorOf(node.issue),
         treeId: node.treeId,
@@ -229,33 +247,31 @@ export function forestLayout(forest: MissionForest, colorOf: (issue: Issue) => s
         externalBlockers: node.externalBlockers,
       });
     });
-    standaloneGroup = {
-      key: "standalone",
-      x: 0,
-      y: startY,
-      width,
-      height,
-      treeId: null,
-      depth: 0,
-      count: forest.standalone.length,
-      standalone: true,
-      levels: [],
+    cursorY += forest.standalone.length * FOREST_STANDALONE_ROW;
+    standaloneBounds = {
+      left: 0,
+      top: headerTop,
+      right: rowWidth,
+      bottom: cursorY,
     };
-    groups.push(standaloneGroup);
-    maxWidth = Math.max(maxWidth, width);
-    maxBottom = Math.max(maxBottom, startY + height);
   }
 
+  const defaultBottom =
+    decomposedBottom > decomposedTop
+      ? decomposedBottom
+      : Math.min(cursorY, decomposedTop + FOREST_STANDALONE_ROW * 12);
   return {
     scene: {
-      width: Math.max(maxWidth, 720) + 24,
-      height: Math.max(maxBottom, 400) + 24,
+      width: rowWidth + FOREST_PAD,
+      height: Math.max(cursorY, 360) + FOREST_PAD,
     },
     points,
     pointList: [...points.values()],
     links,
     groups,
-    standaloneGroup,
+    axis,
+    decomposedBounds: { left: 0, top: decomposedTop, right: rowWidth, bottom: defaultBottom },
+    standaloneBounds,
     trees,
   };
 }
@@ -282,7 +298,7 @@ export function inFrame(layout: ForestLayout, bounds: ViewBounds, margin = FORES
   return { points, links, groups };
 }
 
-/** The selected task's ancestor path plus its whole subtree. */
+/** The hovered or selected task's ancestor path plus its whole subtree. */
 export function traceForest(layout: ForestLayout, id: string) {
   const reached = new Set<string>();
   const start = layout.points.get(id);
@@ -334,4 +350,3 @@ export function forestConnector(a: ForestPoint, b: ForestPoint) {
   const mid = (startX + endX) / 2;
   return `M${startX},${a.y} C${mid},${a.y} ${mid},${b.y} ${endX},${b.y}`;
 }
-

@@ -57,7 +57,7 @@ test("task flows keep the selected group through search and clear without leavin
   }
 });
 
-test("task breakdown shows the workspace forest and opens branch detail on click", async ({ page }) => {
+test("task breakdown shows dots by default, cards on zoom, and opens branch detail on click", async ({ page }) => {
   const api = new TestApiClient();
   const slug = "plans-" + Date.now();
   await api.login(slug + "@localhost", "Plan QA");
@@ -81,11 +81,14 @@ test("task breakdown shows the workspace forest and opens branch detail on click
     const frame = page.locator('[data-viz="missions"]');
     await expect(frame).toBeVisible({ timeout: 25000 });
     const pick = (name: string) => frame.getByRole("button", { name, exact: true });
-    await expect(frame.getByRole("button", { name: /· First parent ·/ })).toBeVisible();
-    await expect(frame.getByRole("button", { name: /· Second parent ·/ })).toBeVisible();
+    await expect(frame.locator(".viz-forest-dot").first()).toBeVisible();
+    await expect(frame.getByText("L1")).toBeVisible();
     await expect(frame.getByText("Breakdown depth")).toBeVisible();
-    await expect(frame.getByText("Owner distribution")).toBeVisible();
-    await frame.getByRole("button", { name: /· Review checklist ·/ }).click();
+    await frame.getByRole("textbox").fill("Review checklist");
+    const point = frame.getByRole("button", { name: /· Review checklist ·/ });
+    await expect(point).toBeInViewport();
+    await expect(frame.locator(".viz-forest-node").first()).toBeVisible();
+    await point.click();
     const detail = frame.getByRole("complementary", { name: "Task breakdown detail" });
     await expect(detail).toBeVisible();
     await expect(detail.getByText("Review checklist")).toBeVisible();
@@ -95,14 +98,14 @@ test("task breakdown shows the workspace forest and opens branch detail on click
     await detail.getByRole("button", { name: "Back to overview" }).click();
     await expect(frame.getByRole("complementary", { name: "Breakdown overview" })).toBeVisible();
     await frame.getByRole("textbox").fill("Milestone 9");
-    await expect(frame.getByRole("button", { name: /· Milestone 9 ·/ })).toBeInViewport();
+    const leaf = frame.getByRole("button", { name: /· Milestone 9 ·/ });
+    await expect(leaf).toBeInViewport();
+    await leaf.hover();
+    await expect(frame.locator(".viz-forest-node[data-trace]").first()).toBeVisible();
     await frame.getByRole("textbox").press("Escape");
-    await pick("Zoom in").click();
     await expect(pick("Pan using the minimap")).toBeVisible();
     await pick("Reset view").click();
-    await page.getByRole("button", { name: "Single task flow", exact: true }).click();
-    await expect(frame.getByText("Execution flow")).toBeVisible();
-    await page.getByRole("button", { name: "Breakdown overview", exact: true }).click();
+    await expect(frame.locator(".viz-forest-dot").first()).toBeVisible();
     await expect(frame.getByRole("button", { name: /· Second parent ·/ })).toBeVisible();
   } finally {
     await api.cleanup();

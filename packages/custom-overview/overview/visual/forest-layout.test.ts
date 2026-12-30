@@ -22,7 +22,7 @@ function layoutOf(issues: Issue[]) {
   return forestLayout(buildMissionForest(issues), (issue) => "var(--viz-" + (issue.assignee_id ?? "dim") + ")");
 }
 
-it("lays out trees by depth without overlapping cards", () => {
+it("stacks trees top to bottom on one shared level axis", () => {
   const layout = layoutOf([
     task("r1", null),
     task("a", "r1"),
@@ -33,25 +33,35 @@ it("lays out trees by depth without overlapping cards", () => {
     task("e", "r2"),
     task("s1", null),
   ]);
-  const root = layout.points.get("r1")!;
-  const child = layout.points.get("a")!;
-  const grandchild = layout.points.get("b")!;
-  expect(root.x).toBeLessThan(child.x);
-  expect(child.x).toBeLessThan(grandchild.x);
-  expect(child.depth).toBe(1);
-  expect(grandchild.depth).toBe(2);
+  const r1 = layout.points.get("r1")!;
+  const a = layout.points.get("a")!;
+  const b = layout.points.get("b")!;
+  const r2 = layout.points.get("r2")!;
+  const e = layout.points.get("e")!;
+  const s1 = layout.points.get("s1")!;
+  expect(a.x).toBeGreaterThan(r1.x);
+  expect(b.x).toBeGreaterThan(a.x);
+  expect(r2.x).toBe(r1.x);
+  expect(s1.x).toBe(r1.x);
+  expect(e.x).toBeGreaterThan(r2.x);
+  expect(r2.y).toBeGreaterThan(r1.y);
+  expect(s1.y).toBeGreaterThan(r2.y);
+  expect(layout.axis.map((item) => item.level)).toEqual([1, 2, 3]);
+  expect(layout.axis[0]!.x).toBe(r1.x);
+  expect(layout.axis[1]!.x).toBe(a.x);
+  expect(layout.axis[2]!.x).toBe(b.x);
   expect(layout.groups.filter((group) => !group.standalone)).toHaveLength(2);
-  expect(layout.standaloneGroup?.count).toBe(1);
+  expect(layout.standaloneBounds).not.toBeNull();
   expect(layout.links).toHaveLength(5);
   const points = layout.pointList;
   for (let i = 0; i < points.length; i++) {
     for (let j = i + 1; j < points.length; j++) {
-      const a: ForestPoint = points[i]!;
-      const b: ForestPoint = points[j]!;
+      const left: ForestPoint = points[i]!;
+      const right: ForestPoint = points[j]!;
       const apart =
-        Math.abs(a.x - b.x) >= (a.width + b.width) / 2 ||
-        Math.abs(a.y - b.y) >= (a.height + b.height) / 2;
-      expect(apart, `${a.issue.id} overlaps ${b.issue.id}`).toBe(true);
+        Math.abs(left.x - right.x) >= (left.width + right.width) / 2 ||
+        Math.abs(left.y - right.y) >= (left.height + right.height) / 2;
+      expect(apart, `${left.issue.id} overlaps ${right.issue.id}`).toBe(true);
     }
   }
   for (const point of points) {
@@ -80,13 +90,17 @@ it("traces one branch and bounds its subtree", () => {
     expect(point.y).toBeLessThan(bounds.bottom);
   }
   const sibling = layout.points.get("d")!;
-  expect(sibling.x < bounds.right && sibling.y > bounds.top && sibling.y < bounds.bottom).toBe(false);
+  expect(sibling.y > bounds.top && sibling.y < bounds.bottom && sibling.x < bounds.right).toBe(false);
+  const standalone = layoutOf([task("s1", null)]);
+  const only = branchBounds(standalone, "s1")!;
+  expect(only.left).toBeLessThan(standalone.points.get("s1")!.x);
+  expect(only.right).toBeGreaterThan(standalone.points.get("s1")!.x);
 });
 
 it("bounds rendering for a crowded forest", () => {
   const issues = [task("root", null), ...Array.from({ length: 5000 }, (_, i) => task("t" + i, "root"))];
   const layout = layoutOf(issues);
   const visible = inFrame(layout, { left: 0, top: 0, right: 900, bottom: 600 });
-  expect(visible.points.length).toBeLessThan(60);
+  expect(visible.points.length).toBeLessThan(40);
   expect(visible.points.length).toBeGreaterThan(0);
 });

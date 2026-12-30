@@ -20,7 +20,6 @@ vi.mock("@multica/core/paths", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@multica/core/paths")>();
   return { ...actual, useWorkspacePaths: () => actual.paths.workspace("acme") };
 });
-vi.mock("./visual/mission-plot", () => ({ MissionPlot: () => <div data-testid="graph" /> }));
 
 beforeAll(() => {
   // jsdom has no layout; give the plot a desktop size so nodes render.
@@ -83,13 +82,7 @@ function Harness({ issues }: { issues: Issue[] }) {
   );
   return (
     <NavigationProvider value={adapter}>
-      <MissionControl
-        issues={issues}
-        agents={[]}
-        squads={[]}
-        memberships={{}}
-        onlineAgentIds={new Set()}
-      />
+      <MissionControl issues={issues} agents={[]} />
     </NavigationProvider>
   );
 }
@@ -107,36 +100,29 @@ function renderMission(issues: Issue[]) {
 describe("MissionControl", () => {
   afterEach(cleanup);
 
-  it("shows the workspace forest and opens a task's branch detail on click", () => {
+  it("renders dots at the default zoom, switches to cards on zoom, and opens branch detail", () => {
     renderMission([
       issue("1", null, "Parent one"),
       issue("2", "1", "Child two"),
       issue("3", "2", "Grandchild three"),
       issue("4", null, "Standalone four"),
     ]);
-    expect(screen.getByText("Task breakdown overview")).toBeTruthy();
-    expect(screen.getByText("Breakdown overview", { selector: "h3" })).toBeTruthy();
     const frame = screen.getByRole("region", { name: "Task breakdown overview" });
+    expect(frame.querySelectorAll(".viz-forest-dot").length).toBeGreaterThan(0);
+    expect(frame.querySelectorAll(".viz-forest-node").length).toBe(0);
+    expect(within(frame).getByText("L1")).toBeTruthy();
+    fireEvent.click(within(frame).getByRole("button", { name: "Zoom in" }));
+    fireEvent.click(within(frame).getByRole("button", { name: "Zoom in" }));
+    expect(frame.querySelectorAll(".viz-forest-node").length).toBeGreaterThan(0);
     const child = within(frame).getByRole("button", { name: /ACME-2 · Child two/ });
     fireEvent.click(child);
     const detail = screen.getByRole("complementary", { name: "Task breakdown detail" });
     expect(within(detail).getByText("Child two")).toBeTruthy();
+    expect(within(detail).getByText("L2")).toBeTruthy();
     expect(within(detail).getByText("Direct subtasks · 1")).toBeTruthy();
     expect(within(detail).getByRole("button", { name: /ACME-3/ })).toBeTruthy();
     fireEvent.click(within(detail).getByRole("button", { name: /Back to overview/ }));
     expect(screen.getByRole("complementary", { name: "Breakdown overview" })).toBeTruthy();
-  });
-
-  it("switches between the breakdown overview and the single task flow", () => {
-    renderMission([issue("1", null, "Parent one"), issue("2", "1", "Child two")]);
-    const toggle = screen.getByRole("group", { name: "Task breakdown view" });
-    const forest = within(toggle).getByRole("button", { name: "Breakdown overview" });
-    expect(forest.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(within(toggle).getByRole("button", { name: "Single task flow" }));
-    expect(forest.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByTestId("graph")).toBeTruthy();
-    fireEvent.click(within(toggle).getByRole("button", { name: "Breakdown overview" }));
-    expect(screen.queryByTestId("graph")).toBeNull();
   });
 
   it("filters the forest by owner from the distribution list", () => {
@@ -150,7 +136,7 @@ describe("MissionControl", () => {
     const unassigned = within(aside).getByRole("button", { name: /Unassigned/ });
     fireEvent.click(unassigned);
     expect(unassigned.getAttribute("aria-pressed")).toBe("true");
-    expect(within(frame).getByRole("button", { name: /ACME-2/ }).style.opacity).toBe("0.2");
+    expect(within(frame).getByRole("button", { name: /ACME-2/ }).style.opacity).toBe("0.18");
     expect(within(frame).getByRole("button", { name: /ACME-1/ }).style.opacity).toBe("1");
   });
 });
