@@ -45,6 +45,15 @@ func (s *TaskService) attributionForAcceptedComment(ctx context.Context, accepte
 		facts.SourceTaskID = accepted.AuthoringTaskID
 		facts.ParentOriginator = parent.OriginatorUserID
 		facts.ParentAccountable = parent.AccountableUserID
+		if isScheduledMonitorTask(parent) {
+			comment, err := s.Queries.GetCommentInWorkspace(ctx, db.GetCommentInWorkspaceParams{ID: accepted.CommentID, WorkspaceID: accepted.WorkspaceID})
+			if err != nil {
+				return attribution.Unattributed(attribution.EvidenceComment, accepted.CommentID), nil
+			}
+			if !s.applyScheduledMonitorComment(ctx, &facts, parent, accepted.IssueID, accepted.WorkspaceID, comment.AuthorID, comment.DeletedAt.Valid, comment.ViaPluginID.Valid) {
+				return attribution.Unattributed(attribution.EvidenceComment, accepted.CommentID), nil
+			}
+		}
 	}
 	return attribution.ClassifyComment(facts, source), nil
 }
