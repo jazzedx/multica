@@ -1,5 +1,7 @@
 "use client";
 
+import { WelinkLogTab } from "@multica/custom-overview/welink-log";
+import { WeLinkLogSlot } from "@multica/views/welink-notify";
 import { PlatformAdminsPage } from "@multica/custom-overview/platform";
 import { Shield } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
@@ -10,15 +12,17 @@ import { SettingsPage } from "@multica/views/settings";
 export default function SettingsRoutePage() {
   const { t } = useT("settings");
   return (
-    <SettingsPage
-      extraPlatformTabs={[
-        {
-          value: "platform-admins",
-          label: t(($) => $.page.tabs.platform_admins),
-          icon: Shield,
-          content: <PlatformAdminsPage embedded />,
-        },
-      ]}
-    />
+    <WeLinkLogSlot.Provider value={WelinkLogTab}>
+      <SettingsPage
+        extraPlatformTabs={[
+          {
+            value: "platform-admins",
+            label: t(($) => $.page.tabs.platform_admins),
+            icon: Shield,
+            content: <PlatformAdminsPage embedded />,
+          },
+        ]}
+      />
+    </WeLinkLogSlot.Provider>
   );
 }

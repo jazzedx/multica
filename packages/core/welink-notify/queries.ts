@@ -105,7 +105,7 @@ const MemberSchema = z
   })
   .loose();
 
-const DeliverySchema = z
+export const DeliverySchema = z
   .object({
     id: z.string(),
     queue_id: z.string().catch(""),

@@ -1,0 +1,5 @@
+{
+  "refresh": "Refresh",
+  "failed": "Could not load delivery history",
+  "export_failed": "Could not export delivery history"
+}

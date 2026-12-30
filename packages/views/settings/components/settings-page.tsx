@@ -585,7 +585,7 @@ export function SettingsPage({
             }}
             className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]"
           >
-            <div className="mx-auto w-full max-w-(--settings-column) px-4 pb-12 pt-3 sm:px-6 md:px-10 md:pb-14 md:pt-4">
+            <div className="mx-auto w-full max-w-(--settings-column) px-4 pb-12 pt-3 sm:px-6 md:px-10 md:pb-14 md:pt-4 has-[[data-fill-settings]]:h-full has-[[data-fill-settings]]:pb-2">
               {active.scopeKey === "workspace" &&
               active.value !== "taxonomy" &&
               (roleLoadError || roleRetrying) ? (

@@ -138,7 +138,7 @@ export function WelinkNotifyPage() {
   const activeTab = visibleTabs.some((item) => item.key === tab) ? tab : "policies";
 
   return (
-    <div className="space-y-4" data-testid="welink-notify-page">
+    <div className={activeTab === "log" ? "flex h-full min-h-[30rem] flex-col gap-4" : "space-y-4"} data-testid="welink-notify-page">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="text-title-sm font-medium text-foreground">{t(($) => $.title)}</h2>
@@ -256,7 +256,7 @@ export function WelinkNotifyPage() {
         />
       ) : null}
       {activeTab === "log" ? (
-        <WelinkLogTab deliveries={data.deliveries ?? []} groups={data.groups ?? []} />
+        <WelinkLogTab workspaceId={workspaceId} groups={data.groups ?? []} />
       ) : null}
     </div>
   );
