@@ -2109,3 +2109,14 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 | `server/internal/custom/welinklog/log.go`、`log_test.go` | 投递日志追加 `source` / `agent_id` / `task_id` | Low. 追加字段。 |
 | `packages/views/agents/components/tabs/mcp-server-dialog.tsx`、`packages/views/settings/components/mcp-tab.tsx`、`packages/views/common/mcp-transport.ts`、`packages/views/locales/*/agents.json` | 共享 MCP 添加对话框提供内置「WeLink 通知」选项（仅共享库），传输标签与 9 个 locale 文案 | Low. 仅共享库传入 `builtinWelink`；默认行为不变。 |
 | `packages/core/welink-notify/queries.ts`、`packages/views/welink-notify/*`、`packages/views/locales/welink-notify` | 事件枚举与文案加入 `agent_notification`，日志筛选与事件页可展示 | Low. 追加事件项。 |
+
+## WeLink group robot roster and @ mentions (VTX-561)
+
+- `server/migrations/20261230111000_welink_notify_group_roster.{up,down}.sql` — add `welink_notify_group.roster` and `at_accounts`.
+- `server/internal/integrations/welink/groups.go` — `RosterMember`, roster/at-account normalization and validation (roster requires a webhook, max 500 members, max 10 mentions, mentioned accounts must be in the roster).
+- `server/internal/integrations/welink/contract.go`, `upstream.go`, `sender.go` — webhook request carries `isAt` / `atAccounts` and prefixes `@account` mentions in the text (500-character limit).
+- `server/internal/integrations/welink/store.go` — the worker reads the group's `at_accounts` at send time and passes them to the webhook sender.
+- `server/internal/handler/welink_notify_fork.go`, `welink_notify_fork_test.go`, `welink_push_fork_test.go` — groups persist `roster` / `at_accounts`; worker test asserts the mention fields.
+- `packages/core/welink-notify/queries.ts` — `roster` and `at_accounts` on recipient groups and inputs.
+- `packages/views/welink-notify/roster.ts`, `roster.test.ts` — parses the uploaded Excel roster (`read-excel-file`) by the 账号 column and extracts member info.
+- `packages/views/welink-notify/components/groups-tab.tsx`, `welink-notify-page.tsx`, `welink-notify-page.test.tsx`, `locales/{en,zh-Hans}.json` — group robot dialog uploads the roster, lists members, and selects up to 10 accounts to @.

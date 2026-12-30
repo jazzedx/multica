@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -193,17 +194,44 @@ func TestSenderGateIsExplicit(t *testing.T) {
 func TestWebhookDefaultsOff(t *testing.T) {
 	up := &MockUpstream{}
 	s := NewSender(DefaultConfig(), up)
-	if got := s.SendWebhook(context.Background(), "token", Message{Title: "hi"}); got.Class != ClassFailed || got.Code != "webhook_disabled" {
+	if got := s.SendWebhook(context.Background(), "token", Message{Title: "hi"}, nil); got.Class != ClassFailed || got.Code != "webhook_disabled" {
 		t.Fatalf("webhook default = %+v, want disabled failure", got)
 	}
 	cfg := DefaultConfig()
 	cfg.WebhookEnabled = true
 	s = NewSender(cfg, up)
-	if got := s.SendWebhook(context.Background(), "token", Message{Title: "hi", Content: "body"}); got.Class != ClassSuccess {
+	if got := s.SendWebhook(context.Background(), "token", Message{Title: "hi", Content: "body"}, nil); got.Class != ClassSuccess {
 		t.Fatalf("webhook enabled = %+v", got)
 	}
 	if len(up.Webhooks) != 1 || up.Webhooks[0].MessageType != "text" || up.Webhooks[0].Content.Text == "" {
 		t.Fatalf("webhook request = %+v", up.Webhooks)
+	}
+	if up.Webhooks[0].IsAt || len(up.Webhooks[0].AtAccounts) != 0 {
+		t.Fatalf("webhook without accounts should not @ anyone: %+v", up.Webhooks[0])
+	}
+	if got := s.SendWebhook(context.Background(), "token", Message{Title: "告警", Content: "CPU 95%"}, []string{"acct-1", "acct-2", "acct-1"}); got.Class != ClassSuccess {
+		t.Fatalf("webhook with mentions = %+v", got)
+	}
+	if len(up.Webhooks) != 2 {
+		t.Fatalf("webhook calls = %d, want 2", len(up.Webhooks))
+	}
+	mentioned := up.Webhooks[1]
+	if !mentioned.IsAt || mentioned.IsAtAll || len(mentioned.AtAccounts) != 2 || mentioned.AtAccounts[0] != "acct-1" || mentioned.AtAccounts[1] != "acct-2" {
+		t.Fatalf("webhook mention fields = %+v", mentioned)
+	}
+	if !strings.Contains(mentioned.Content.Text, "@acct-1 @acct-2") {
+		t.Fatalf("webhook mention text = %q", mentioned.Content.Text)
+	}
+	// atAccounts is capped at the WeLink limit of 10.
+	many := make([]string, 0, 12)
+	for i := 0; i < 12; i++ {
+		many = append(many, fmt.Sprintf("acct-%d", i))
+	}
+	if got := s.SendWebhook(context.Background(), "token", Message{Title: "many"}, many); got.Class != ClassSuccess {
+		t.Fatalf("webhook many mentions = %+v", got)
+	}
+	if len(up.Webhooks[2].AtAccounts) != MaxAtAccounts {
+		t.Fatalf("atAccounts = %d, want %d", len(up.Webhooks[2].AtAccounts), MaxAtAccounts)
 	}
 }
 

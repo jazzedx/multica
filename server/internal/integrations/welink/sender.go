@@ -317,8 +317,10 @@ func (s *Sender) SendNotificationCenter(ctx context.Context, welinkUserID string
 
 // SendWebhook sends a text webhook message to a group channel token. The
 // channel is optional and disabled by default; when disabled the attempt is a
-// permanent failure, never a silent success.
-func (s *Sender) SendWebhook(ctx context.Context, token string, msg Message) Result {
+// permanent failure, never a silent success. atAccounts are WeLink accounts
+// to @ in the group: they are passed in atAccounts and prefixed as
+// `@account` mentions in the text, as the webhook contract requires.
+func (s *Sender) SendWebhook(ctx context.Context, token string, msg Message, atAccounts []string) Result {
 	if !s.cfg.WebhookEnabled {
 		return Result{Class: ClassFailed, Code: "webhook_disabled", ErrMsg: "webhook channel is disabled"}
 	}
@@ -336,11 +338,35 @@ func (s *Sender) SendWebhook(ctx context.Context, token string, msg Message) Res
 	if normalized.URLPath != "" {
 		text += "\n" + normalized.URLPath
 	}
+	mentions := make([]string, 0, len(atAccounts))
+	seen := make(map[string]bool, len(atAccounts))
+	for _, account := range atAccounts {
+		account = strings.TrimSpace(account)
+		if account == "" || seen[account] {
+			continue
+		}
+		seen[account] = true
+		mentions = append(mentions, account)
+		if len(mentions) == MaxAtAccounts {
+			break
+		}
+	}
+	if len(mentions) > 0 {
+		prefix := make([]string, 0, len(mentions))
+		for _, account := range mentions {
+			prefix = append(prefix, "@"+account)
+		}
+		text = strings.Join(prefix, " ") + " " + text
+	}
 	req := WebhookRequest{
 		MessageType: "text",
-		Content:     WebhookContent{Text: truncateRunes(text, 2000)},
+		Content:     WebhookContent{Text: TruncateRunes(text, MaxWebhookTextRunes)},
 		TimeStamp:   s.now().UnixMilli(),
 		UUID:        randomHex(16),
+	}
+	if len(mentions) > 0 {
+		req.IsAt = true
+		req.AtAccounts = mentions
 	}
 	resp, err := s.upstream.SendWebhook(ctx, token, req)
 	return Classify(resp, err)

@@ -451,6 +451,38 @@ func TestWelinkNotifyGroups_WebhookRobot(t *testing.T) {
 	if empty.Code != http.StatusBadRequest {
 		t.Fatalf("empty group status = %d, want 400", empty.Code)
 	}
+	// The group robot stores an uploaded roster and the accounts to @.
+	withRoster := f.saveGroups(t, f.root, []WelinkNotifyGroupInput{
+		{
+			Name:       "告警群",
+			MemberIDs:  []string{},
+			WebhookURL: webhook,
+			Roster: []welink.RosterMember{
+				{Account: "acct-1", Name: "杨荣锋", EmployeeNo: "13311", Department: "CAD产品部"},
+				{Account: "acct-2", Name: "廖子杰", EmployeeNo: "15140"},
+			},
+			AtAccounts: []string{"acct-1"},
+		},
+	})
+	if withRoster.Code != http.StatusOK {
+		t.Fatalf("save roster status = %d: %s", withRoster.Code, withRoster.Body.String())
+	}
+	var rosterResp struct {
+		Groups []WelinkNotifyGroup `json:"groups"`
+	}
+	if err := json.Unmarshal(withRoster.Body.Bytes(), &rosterResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(rosterResp.Groups) != 1 || len(rosterResp.Groups[0].Roster) != 2 || len(rosterResp.Groups[0].AtAccounts) != 1 || rosterResp.Groups[0].AtAccounts[0] != "acct-1" {
+		t.Fatalf("saved roster group = %+v", rosterResp.Groups)
+	}
+	// An account to @ that is not in the roster is refused.
+	badAt := f.saveGroups(t, f.root, []WelinkNotifyGroupInput{
+		{Name: "告警群", MemberIDs: []string{}, WebhookURL: webhook, AtAccounts: []string{"missing"}},
+	})
+	if badAt.Code != http.StatusBadRequest {
+		t.Fatalf("unknown at account status = %d, want 400", badAt.Code)
+	}
 }
 
 // VTX-521: the event catalog is code-maintained; the config response carries
