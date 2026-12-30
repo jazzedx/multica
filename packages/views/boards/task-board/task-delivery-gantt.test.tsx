@@ -139,13 +139,31 @@ function rowButtons() {
 }
 
 describe("TaskDeliveryGantt", () => {
-  it("draws the aggregate bottleneck and every task on the timeline", () => {
+  it("draws the dot-matrix share, total column and every task on the timeline", () => {
     const { container } = setup();
     expect(screen.getByText("Task duration Gantt")).toBeInTheDocument();
-    expect(screen.getByText(/Main bottleneck: Dev — longest stage in 1 of 3 tasks/)).toBeInTheDocument();
+    expect(screen.queryByText(/Main bottleneck/)).toBeNull();
+    expect(container.querySelectorAll("[data-stage]")).toHaveLength(240);
+    expect(screen.getByText("Stage")).toBeInTheDocument();
+    expect(screen.getByText("Share")).toBeInTheDocument();
+    expect(screen.getByText("Total")).toBeInTheDocument();
+    expect(screen.getByText("1d")).toBeInTheDocument();
     expect(rowButtons().map((button) => button.getAttribute("aria-label")?.split(" ")[0])).toEqual(["B", "A", "C"]);
     expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toBeNull();
     expect(container.querySelector('[data-gantt-segment="b:dev:0"]')).not.toBeNull();
+  });
+
+  it("highlights each task's bottleneck stage when bottleneck analysis is on", async () => {
+    const { container } = setup();
+    const toggle = screen.getByRole("button", { name: "Bottleneck analysis" });
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toHaveClass("opacity-20");
+    expect(container.querySelector('[data-gantt-segment="a:dev:0"]')).toHaveClass("opacity-20");
+    expect(container.querySelector('[data-gantt-segment="b:dev:0"]')).not.toHaveClass("opacity-20");
+    expect(container.querySelector('[data-gantt-segment="b:review:0"]')).toHaveClass("opacity-20");
+    expect(container.querySelector('[data-stage="review"]')).toHaveClass("opacity-20");
+    expect(container.querySelector('[data-stage="dev"]')).not.toHaveClass("opacity-20");
   });
 
   it("opens the detail drawer for the task a row names", async () => {

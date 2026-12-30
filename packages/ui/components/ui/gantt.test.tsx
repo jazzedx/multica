@@ -15,6 +15,7 @@ const rows: GanttRow[] = [
     label: <span>Task A</span>,
     ariaLabel: "Task A",
     onActivate: () => {},
+    right: <span>12h</span>,
     segments: [
       { id: "a-1", start: 100, end: 400, tone: "bg-chart-cat-1", tooltip: "Stage one 3h" },
       { id: "a-2", start: 400, end: 600, tone: "bg-chart-cat-2", inProgress: true },
@@ -40,6 +41,8 @@ function chart(over: Partial<Parameters<typeof GanttChart>[0]> = {}) {
         ]}
         rows={rows}
         leftHeader="Task"
+        rightWidth={64}
+        rightHeader="Total"
         today={500}
         ariaLabel="Delivery timeline"
         {...over}
@@ -52,14 +55,16 @@ describe("GanttChart", () => {
   it("places each segment at its real dates and marks the current one", () => {
     const { container } = render(chart());
     const first = container.querySelector('[data-gantt-segment="a-1"]') as HTMLElement;
-    expect(first.style.left).toBe("10px");
-    expect(first.style.width).toBe("30px");
+    expect(first.style.left).toBe("11px");
+    expect(first.style.width).toBe("28px");
     const second = container.querySelector('[data-gantt-segment="a-2"]') as HTMLElement;
     expect(second).toHaveClass("ring-1");
     expect(container.querySelector('[data-gantt-segment="b-1"]')).toHaveClass("opacity-20");
     expect(container.querySelector('[data-gantt-today]')).not.toBeNull();
     expect(screen.getByText("Task A")).toBeInTheDocument();
     expect(screen.getByText("Day 5")).toBeInTheDocument();
+    expect(screen.getByText("Total")).toBeInTheDocument();
+    expect(screen.getByText("12h")).toBeInTheDocument();
   });
 
   it("activates a row by click and by keyboard", async () => {

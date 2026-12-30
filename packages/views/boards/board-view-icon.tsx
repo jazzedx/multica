@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Bot, ChartGantt, GitMerge, ListChecks, Package, Shield } from "@multica/ui/icons";
+import { Activity, Bot, ChartGantt, GitMerge, Package, Shield } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import type { BoardView } from "./board-views";
 
@@ -9,7 +9,6 @@ const BOARD_VIEW_ICON = {
   pipeline: GitMerge,
   ops: Activity,
   delivery: Package,
-  workbench: ListChecks,
   platform: Shield,
   "ai-delivery": Bot,
   silicon: Bot,

@@ -14,15 +14,13 @@ describe("page intro features", () => {
       pipeline: "boards_pipeline",
       ops: "boards_ops",
       delivery: "boards_delivery",
-      workbench: "boards_workbench",
       platform: "boards_platform_admin",
       "ai-delivery": "boards_ai_delivery",
       "silicon": "boards_silicon",
     });
   });
 
-  it("gives the overview and every overview board its own registry entry", () => {
-    expect(overviewBoardFeature(null)).toBe("boards_overview");
+  it("gives every overview board its own registry entry", () => {
     expect(
       Object.fromEntries(OVERVIEW_BOARD_KEYS.map((board) => [board, overviewBoardFeature(board)])),
     ).toEqual({
@@ -37,7 +35,6 @@ describe("page intro features", () => {
   it("has a one-line purpose in en and zh-Hans for every introduced page", () => {
     const ids = [
       ...BOARD_VIEWS.map(boardViewFeature),
-      overviewBoardFeature(null),
       ...OVERVIEW_BOARD_KEYS.map(overviewBoardFeature),
       "chat_history",
     ] as const;

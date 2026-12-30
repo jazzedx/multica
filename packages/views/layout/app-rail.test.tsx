@@ -251,7 +251,7 @@ describe("AppRail spaces", () => {
 
     for (const href of [
       "/acme/issues",
-      "/acme/overview",
+      "/acme/boards",
       "/acme/agents",
       "/acme/chat",
       "/acme/autopilots",
@@ -302,7 +302,7 @@ describe("AppRail spaces", () => {
   it("lights Boards on the overview route", () => {
     state.pathname = "/acme/overview";
     renderRail();
-    expect(link("/acme/overview")).toHaveAttribute("aria-current", "page");
+    expect(link("/acme/boards")).toHaveAttribute("aria-current", "page");
   });
 
   it("hides Boards in the desktop shell", () => {
@@ -316,7 +316,7 @@ describe("AppRail spaces", () => {
       "autopilots",
       "cockpit",
     ]);
-    expect(link("/acme/overview")).toBeNull();
+    expect(link("/acme/boards")).toBeNull();
   });
 
   it("has no Inbox space: the full Inbox lights Work", () => {

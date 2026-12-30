@@ -287,21 +287,21 @@ export function median(values: readonly number[]): number | null {
  * twelve stages still gives every stage its own tone; beyond that the neutral
  * steps repeat. */
 const STAGE_TONES = [
-  "bg-chart-cat-1",
-  "bg-chart-cat-2",
-  "bg-chart-cat-3",
-  "bg-chart-cat-4",
-  "bg-chart-cat-5",
-  "bg-chart-cat-6",
-  "bg-chart-cat-7",
-  "bg-chart-cat-8",
+  "bg-chart-cat-1/75",
+  "bg-chart-cat-3/75",
+  "bg-chart-cat-4/70",
+  "bg-chart-cat-7/70",
+  "bg-chart-cat-5/70",
+  "bg-chart-cat-6/70",
+  "bg-chart-cat-2/70",
+  "bg-chart-cat-8/70",
 ] as const;
 
 const STAGE_OVERFLOW_TONES = [
-  "bg-muted-foreground",
-  "bg-muted-foreground/65",
-  "bg-muted-foreground/40",
+  "bg-muted-foreground/45",
+  "bg-muted-foreground/30",
   "bg-muted-foreground/20",
+  "bg-muted-foreground/12",
 ] as const;
 
 export function stageTone(index: number): string {
