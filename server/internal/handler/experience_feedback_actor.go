@@ -110,7 +110,22 @@ const (
 	// each id is bound by its own UPDATE while the hub's per-type counter row
 	// stays locked.
 	experienceFeedbackMaxCreateAttachments = 50
+	// Comment images (VTX-549): up to 9 common image attachments per comment,
+	// 10 MiB each. The composer enforces the same limits so the browser refuses
+	// before uploading; the server re-checks the bound rows.
+	experienceFeedbackCommentMaxAttachments     = 9
+	experienceFeedbackCommentAttachmentMaxBytes = 10 << 20
 )
+
+// experienceFeedbackCommentImageContentType reports whether a sniffed content
+// type is one of the image formats a feedback comment accepts.
+func experienceFeedbackCommentImageContentType(contentType string) bool {
+	switch contentType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/avif":
+		return true
+	}
+	return false
+}
 
 // decodeExperienceFeedbackBody decodes a JSON request body of at most limit
 // bytes. It writes 413 for an oversized body and 400 for invalid JSON.

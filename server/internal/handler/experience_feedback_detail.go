@@ -149,6 +149,9 @@ type ExperienceFeedbackCommentView struct {
 	AuthorName string `json:"author_name,omitempty"`
 	Content    string `json:"content"`
 	CreatedAt  string `json:"created_at"`
+	// Attachments are the images posted with the comment; omitted for a plain
+	// text comment so its shape stays unchanged.
+	Attachments []AttachmentResponse `json:"attachments,omitempty"`
 }
 
 type ExperienceFeedbackTypeView struct {
@@ -617,14 +620,24 @@ func (h *Handler) ListExperienceFeedbackComments(w http.ResponseWriter, r *http.
 		refs = append(refs, feedbackActorRef{c.AuthorType, c.AuthorID})
 	}
 	names := h.feedbackActorNames(r, refs)
+	commentIDs := make([]pgtype.UUID, 0, len(rows))
+	for _, c := range rows {
+		commentIDs = append(commentIDs, c.ID)
+	}
+	attachmentsByComment, ok := h.feedbackCommentAttachmentsByComment(r, acc, row, commentIDs)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "failed to list comments")
+		return
+	}
 	out := make([]ExperienceFeedbackCommentView, 0, len(rows))
 	for _, c := range rows {
 		view := ExperienceFeedbackCommentView{
-			ID:         uuidToString(c.ID),
-			AuthorType: c.AuthorType,
-			AuthorID:   uuidToString(c.AuthorID),
-			Content:    c.Content,
-			CreatedAt:  timestampToString(c.CreatedAt),
+			ID:          uuidToString(c.ID),
+			AuthorType:  c.AuthorType,
+			AuthorID:    uuidToString(c.AuthorID),
+			Content:     c.Content,
+			CreatedAt:   timestampToString(c.CreatedAt),
+			Attachments: attachmentsByComment[uuidToString(c.ID)],
 		}
 		view.AuthorName = names[feedbackActorRef{c.AuthorType, c.AuthorID}]
 		out = append(out, view)
@@ -632,8 +645,74 @@ func (h *Handler) ListExperienceFeedbackComments(w http.ResponseWriter, r *http.
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
+// feedbackCommentAttachmentsByComment loads the images of the given feedback
+// comments, grouped by comment id, with URLs only where the viewer may read
+// the file.
+func (h *Handler) feedbackCommentAttachmentsByComment(
+	r *http.Request,
+	acc experienceFeedbackAccess,
+	row db.ExperienceFeedback,
+	commentIDs []pgtype.UUID,
+) (map[string][]AttachmentResponse, bool) {
+	if len(commentIDs) == 0 {
+		return nil, true
+	}
+	rows, err := h.Queries.ListFeedbackCommentAttachments(r.Context(), commentIDs)
+	if err != nil {
+		return nil, false
+	}
+	grouped := make(map[pgtype.UUID][]db.Attachment, len(commentIDs))
+	for _, a := range rows {
+		if !a.FeedbackCommentID.Valid {
+			continue
+		}
+		grouped[a.FeedbackCommentID] = append(grouped[a.FeedbackCommentID], a)
+	}
+	out := make(map[string][]AttachmentResponse, len(grouped))
+	for id, list := range grouped {
+		out[uuidToString(id)] = h.feedbackCommentAttachmentResponses(r, acc, row, list)
+	}
+	return out, true
+}
+
+// feedbackCommentAttachmentResponses renders comment images for the viewer.
+// An image lives in the workspace that accepted the upload, which may differ
+// from the feedback's storage workspace; files the viewer cannot read keep no
+// URL.
+func (h *Handler) feedbackCommentAttachmentResponses(
+	r *http.Request,
+	acc experienceFeedbackAccess,
+	row db.ExperienceFeedback,
+	attachments []db.Attachment,
+) []AttachmentResponse {
+	if len(attachments) == 0 {
+		return nil
+	}
+	mode := attachmentURLModeFromRequest(r)
+	out := make([]AttachmentResponse, 0, len(attachments))
+	visible := map[pgtype.UUID]bool{acc.requestWS: true}
+	for _, a := range attachments {
+		if _, known := visible[a.WorkspaceID]; !known {
+			visible[a.WorkspaceID] = h.feedbackWorkspaceMember(r, a.WorkspaceID)
+		}
+		if !visible[a.WorkspaceID] && feedbackAttachmentVisibleFromHubAccess(acc, row, a) {
+			visible[a.WorkspaceID] = true
+		}
+		resp := h.attachmentToResponse(a, mode)
+		if !visible[a.WorkspaceID] {
+			resp.URL = ""
+			resp.DownloadURL = ""
+			resp.MarkdownURL = ""
+			resp.ThumbnailURL = ""
+		}
+		out = append(out, resp)
+	}
+	return out
+}
+
 type createExperienceFeedbackCommentRequest struct {
-	Content string `json:"content"`
+	Content       string   `json:"content"`
+	AttachmentIDs []string `json:"attachment_ids"`
 }
 
 func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http.Request) {
@@ -682,7 +761,43 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		writeError(w, http.StatusBadRequest, "content too long")
 		return
 	}
-	created, err := h.Queries.CreateExperienceFeedbackComment(r.Context(), db.CreateExperienceFeedbackCommentParams{
+	if len(req.AttachmentIDs) > experienceFeedbackCommentMaxAttachments {
+		writeError(w, http.StatusBadRequest, "too many attachment_ids")
+		return
+	}
+	attachmentIDs := make([]pgtype.UUID, 0, len(req.AttachmentIDs))
+	seenAttachment := make(map[string]struct{}, len(req.AttachmentIDs))
+	for _, raw := range req.AttachmentIDs {
+		id, ok := parseAttachmentID(raw)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "invalid attachment_ids")
+			return
+		}
+		key := uuidToString(id)
+		if _, seen := seenAttachment[key]; seen {
+			continue
+		}
+		seenAttachment[key] = struct{}{}
+		attachmentIDs = append(attachmentIDs, id)
+	}
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create comment")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
+	// Serialize with feedback deletion so an in-flight comment image cannot
+	// bind itself to a feedback that no longer exists.
+	if _, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: row.WorkspaceID, ID: row.ID}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "feedback not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "failed to create comment")
+		}
+		return
+	}
+	created, err := qtx.CreateExperienceFeedbackComment(r.Context(), db.CreateExperienceFeedbackCommentParams{
 		WorkspaceID: row.WorkspaceID,
 		FeedbackID:  row.ID,
 		ParentID:    pgtype.UUID{},
@@ -694,12 +809,59 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, "failed to create comment")
 		return
 	}
+	var boundAttachments []db.Attachment
+	if len(attachmentIDs) > 0 {
+		listed, err := qtx.ListAttachmentsByIDs(r.Context(), db.ListAttachmentsByIDsParams{
+			AttachmentIds: attachmentIDs,
+			WorkspaceID:   wsUUID,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create comment")
+			return
+		}
+		byID := make(map[string]db.Attachment, len(listed))
+		for _, a := range listed {
+			byID[uuidToString(a.ID)] = a
+		}
+		for _, id := range attachmentIDs {
+			a, ok := byID[uuidToString(id)]
+			if !ok || !feedbackActorOwnsAttachment(a, actor) ||
+				a.FeedbackID.Valid || a.FeedbackCommentID.Valid || feedbackAttachmentHasOtherBinding(a) ||
+				!experienceFeedbackCommentImageContentType(a.ContentType) ||
+				a.SizeBytes > experienceFeedbackCommentAttachmentMaxBytes {
+				writeError(w, http.StatusBadRequest, "invalid attachment_ids")
+				return
+			}
+		}
+		boundAttachments, err = qtx.BindAttachmentsToFeedbackComment(r.Context(), db.BindAttachmentsToFeedbackCommentParams{
+			FeedbackID:        row.ID,
+			FeedbackCommentID: created.ID,
+			WorkspaceID:       wsUUID,
+			AttachmentIds:     attachmentIDs,
+			UploaderType:      actor.Type,
+			UploaderID:        parseUUID(actor.ID),
+			MaxBytes:          experienceFeedbackCommentAttachmentMaxBytes,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create comment")
+			return
+		}
+		if len(boundAttachments) != len(attachmentIDs) {
+			writeError(w, http.StatusBadRequest, "invalid attachment_ids")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create comment")
+		return
+	}
 	view := ExperienceFeedbackCommentView{
-		ID:         uuidToString(created.ID),
-		AuthorType: actor.Type,
-		AuthorID:   actor.ID,
-		Content:    created.Content,
-		CreatedAt:  timestampToString(created.CreatedAt),
+		ID:          uuidToString(created.ID),
+		AuthorType:  actor.Type,
+		AuthorID:    actor.ID,
+		Content:     created.Content,
+		CreatedAt:   timestampToString(created.CreatedAt),
+		Attachments: h.feedbackCommentAttachmentResponses(r, acc, row, boundAttachments),
 	}
 	view.AuthorName = h.fillExperienceFeedbackActorName(r, actor.Type, parseUUID(actor.ID))
 	h.publishExperienceFeedbackChange(workspaceID, row.WorkspaceID, row.SourceWorkspaceID)
