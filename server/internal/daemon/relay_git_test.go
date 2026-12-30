@@ -128,3 +128,32 @@ func TestApplyRelayGitEnvWritesLargeHeaderSetToConfigFile(t *testing.T) {
 		t.Fatalf("extraHeader = %q, want %q", got, tokens[repo])
 	}
 }
+
+func TestApplyRelayGitEnvUsesConfigFileForSmallHeaderSet(t *testing.T) {
+	// A caller adapter can rebuild a child environment and drop
+	// GIT_CONFIG_PARAMETERS; GIT_CONFIG_GLOBAL is the path that survives it,
+	// so even one repository's headers go through the file.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "relay.gitconfig")
+	repo := "https://public.example.test/api/relay/git/01a2a663-a898-7d85-8b11-5ae0ab8dedc0/8e4a2f5a-64fa-4277-bac4-147bb097660a/a/b.git"
+	env := map[string]string{}
+	keys := applyRelayGitEnvWithFile(env, map[string]string{repo: "small-token"}, path)
+	if len(keys) != 1 || keys[0] != "GIT_CONFIG_GLOBAL" || env["GIT_CONFIG_GLOBAL"] != path {
+		t.Fatalf("relay headers did not use config file: keys=%v env=%v", keys, env)
+	}
+	for key := range env {
+		if strings.HasPrefix(key, "GIT_CONFIG_KEY_") || key == "GIT_CONFIG_PARAMETERS" {
+			t.Fatalf("relay headers also landed in environment: %s", key)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "extraHeader = Authorization: Bearer small-token") {
+		t.Fatalf("config file missing relay header: %s", data)
+	}
+	if !strings.Contains(string(data), "[credential \"https://public.example.test\"]") {
+		t.Fatalf("config file missing credential helper reset: %s", data)
+	}
+}

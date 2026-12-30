@@ -151,12 +151,19 @@ func applyRelayGitEnv(env map[string]string, tokens map[string]string) []string 
 	return applyRelayGitEnvWithFile(env, tokens, "")
 }
 
-// relayGitEnvBudget keeps the env-scoped config well under Windows' 32,767
-// character variable limit. A project can attach dozens of repositories; one
-// GIT_CONFIG_PARAMETERS value with an Authorization header per repository
-// quickly grows past that limit and is truncated or dropped before git sees it.
-const relayGitEnvBudget = 16 << 10
-
+// applyRelayGitEnvWithFile hands the task's relay authorization to git through
+// a per-task config file loaded as GIT_CONFIG_GLOBAL when configPath is set.
+//
+// The file keeps the headers out of a single environment variable: a project
+// can attach dozens of repositories, and one GIT_CONFIG_PARAMETERS value with
+// an Authorization header per repository quickly exceeds Windows' 32,767
+// character variable limit, where it is truncated or dropped before git sees
+// it. Loading the same file as GIT_CONFIG_GLOBAL also survives child
+// environments that rebuild their variables and drop GIT_CONFIG_PARAMETERS
+// (the caller adapter's local_env(), agent sandboxes), so even a small token
+// set keeps working there. Checkouts additionally record the header in their
+// own Git config (see applyRelayCheckoutAuthContext), so commands inside the
+// workdir do not depend on any inherited Git configuration at all.
 func applyRelayGitEnvWithFile(env map[string]string, tokens map[string]string, configPath string) []string {
 	if len(tokens) == 0 {
 		return nil
@@ -178,7 +185,7 @@ func applyRelayGitEnvWithFile(env map[string]string, tokens map[string]string, c
 			gitenv.Pair{Key: "http." + raw + ".followRedirects", Value: "false"},
 		)
 	}
-	if configPath != "" && relayGitPairsSize(pairs) > relayGitEnvBudget {
+	if configPath != "" {
 		if err := writeRelayGitConfig(env, pairs, configPath); err == nil {
 			env["GIT_CONFIG_GLOBAL"] = configPath
 			return []string{"GIT_CONFIG_GLOBAL"}
@@ -188,14 +195,6 @@ func applyRelayGitEnvWithFile(env map[string]string, tokens map[string]string, c
 	// daemon environment (for example an empty GIT_CONFIG_KEY_<n>) instead of
 	// numbering new entries after a broken count.
 	return gitenv.AppendPairs(env, os.Environ(), pairs)
-}
-
-func relayGitPairsSize(pairs []gitenv.Pair) int {
-	size := 0
-	for _, p := range pairs {
-		size += len(p.Key) + len(p.Value) + 4
-	}
-	return size
 }
 
 // writeRelayGitConfig writes the relay headers into a per-task config file

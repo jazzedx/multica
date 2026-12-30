@@ -1527,6 +1527,9 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 		if err := c.suppressRelayCredentialPromptsContext(ctx, worktreePath, params.RepoURL); err != nil {
 			return nil, err
 		}
+		if err := c.applyRelayCheckoutAuthContext(ctx, worktreePath, params.RepoURL); err != nil {
+			return nil, err
+		}
 		c.applyCoAuthoredBySettingContext(ctx, barePath, worktreePath, params)
 		if err := ctx.Err(); err != nil {
 			return nil, context.Cause(ctx)
@@ -1558,6 +1561,9 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 			return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
 		}
 		if err := c.suppressRelayCredentialPromptsContext(ctx, worktreePath, params.RepoURL); err != nil {
+			return nil, err
+		}
+		if err := c.applyRelayCheckoutAuthContext(ctx, worktreePath, params.RepoURL); err != nil {
 			return nil, err
 		}
 
@@ -1595,6 +1601,9 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 	if err := c.suppressRelayCredentialPromptsContext(ctx, worktreePath, params.RepoURL); err != nil {
 		return nil, err
 	}
+	if err := c.applyRelayCheckoutAuthContext(ctx, worktreePath, params.RepoURL); err != nil {
+		return nil, err
+	}
 
 	// Reconcile the Co-authored-by hook and the workspace's recorded setting.
 	// See the existing-worktree branch above for why removal is required when
@@ -1626,17 +1635,17 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 // suppressRelayCredentialPromptsContext keeps a checkout whose origin is a task
 // relay URL from ever asking for credentials interactively.
 //
-// A relay repository accepts only the run's short-lived Bearer token, which is
-// handed to git through the process environment and never written to disk. Any
-// git command in the workdir that runs without that environment — an editor's
-// automatic fetch, a terminal the user opens there, an agent subprocess that
-// dropped its environment, or a task whose token expired — gets 401 from the
-// relay, and on Windows Git Credential Manager turns every such 401 into a
-// modal Windows Security dialog that no credential can satisfy. Resetting the
-// credential helper list for the relay host, and only that host, makes those
-// commands fail with an ordinary authentication error instead. Commands that
-// carry the task header keep working: the reset removes helpers, not the
-// Authorization header the daemon passes.
+// A relay repository accepts only the run's short-lived Bearer token, which
+// reaches git through the process environment and the checkout's own config
+// (see applyRelayCheckoutAuthContext). Any git command in the workdir that
+// runs without that token — an editor's automatic fetch, a terminal the user
+// opens there, a task whose token expired — gets 401 from the relay, and on
+// Windows Git Credential Manager turns every such 401 into a modal Windows
+// Security dialog that no credential can satisfy. Resetting the credential
+// helper list for the relay host, and only that host, makes those commands
+// fail with an ordinary authentication error instead. Commands that carry the
+// task header keep working: the reset removes helpers, not the Authorization
+// header.
 func (c *Cache) suppressRelayCredentialPromptsContext(ctx context.Context, checkoutPath, repoURL string) error {
 	origin := gitHTTPOrigin(repoURL)
 	if checkoutPath == "" || origin == "" || wire.GitTaskID(repoURL) == "" {
