@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { Collaboration } from "@multica/core/collaboration";
 import { buildTaskRows, indexCollaboration } from "../boards-model";
 import {
+  allocateStageCells,
   buildDeliveryChart,
   buildDeliveryChartRows,
   buildDeliveryChartSummary,
+  buildStageCells,
   buildStageTones,
   deliveryStageMs,
   formatAxisTick,
@@ -238,12 +240,12 @@ describe("buildStageTones", () => {
         { statusKey: "j", durationMs: 0 },
       ],
     );
-    expect(tones.get("b")).toBe("bg-chart-cat-1");
-    expect(tones.get("c")).toBe("bg-chart-cat-2");
-    expect(tones.get("h")).toBe("bg-chart-cat-7");
-    expect(tones.get("a")).toBe("bg-chart-cat-8");
-    expect(tones.get("i")).toBe("bg-muted-foreground");
-    expect(tones.get("j")).toBe("bg-muted-foreground/65");
+    expect(tones.get("b")).toBe("bg-chart-cat-1/75");
+    expect(tones.get("c")).toBe("bg-chart-cat-3/75");
+    expect(tones.get("h")).toBe("bg-chart-cat-2/70");
+    expect(tones.get("a")).toBe("bg-chart-cat-8/70");
+    expect(tones.get("i")).toBe("bg-muted-foreground/45");
+    expect(tones.get("j")).toBe("bg-muted-foreground/30");
     expect(new Set(tones.values()).size).toBe(10);
   });
 
@@ -258,5 +260,38 @@ describe("buildStageTones", () => {
       "review",
       "todo",
     ]);
+  });
+});
+
+describe("stage dot-matrix cells", () => {
+  const stages = [
+    { statusKey: "review", durationMs: 75 },
+    { statusKey: "todo", durationMs: 16 },
+    { statusKey: "blocked", durationMs: 9 },
+  ];
+
+  it("splits 200 cells by largest remainder so they add up exactly", () => {
+    expect(allocateStageCells(stages, 200)).toEqual([
+      { statusKey: "review", cells: 150 },
+      { statusKey: "todo", cells: 32 },
+      { statusKey: "blocked", cells: 18 },
+    ]);
+    expect(allocateStageCells(stages, 10)).toEqual([
+      { statusKey: "review", cells: 7 },
+      { statusKey: "todo", cells: 2 },
+      { statusKey: "blocked", cells: 1 },
+    ]);
+  });
+
+  it("lays cells out in stage order and pads an empty matrix", () => {
+    const cells = buildStageCells(
+      [
+        { statusKey: "a", durationMs: 50 },
+        { statusKey: "b", durationMs: 50 },
+      ],
+      4,
+    );
+    expect(cells).toEqual(["a", "a", "b", "b"]);
+    expect(buildStageCells([], 4)).toEqual([null, null, null, null]);
   });
 });
