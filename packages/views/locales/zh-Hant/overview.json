@@ -485,7 +485,7 @@
   "wl_code_unavailable": "已連接的程式碼倉均未回應，本次沒有統計程式碼量。",
   "wl_code_partial": "部分程式碼倉未回應，數字可能不完整。",
   "wl_code_empty": "該時間範圍內沒有歸屬到成員的提交。",
-  "wl_code_refreshed": "程式碼資料刷新於 {{time}}",
+  "wl_code_refreshed": "更新時間 {{time}}",
   "wl_range_daily": "每日",
   "wl_daily_title": "每日任務與完成量",
   "wl_daily_created": "新建任務",
