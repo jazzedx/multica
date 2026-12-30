@@ -13,6 +13,13 @@ export type GanttTick = {
   major?: boolean;
 };
 
+/** A header band above the ticks, for example a month or a year. */
+export type GanttBand = {
+  start: number;
+  end: number;
+  label: string;
+};
+
 export type GanttSegment = {
   id: string;
   start: number;
@@ -23,6 +30,7 @@ export type GanttSegment = {
   ariaLabel?: string;
   inProgress?: boolean;
   dimmed?: boolean;
+  highlighted?: boolean;
 };
 
 export type GanttRow = {
@@ -51,6 +59,9 @@ export function GanttChart({
   rightHeader,
   rowHeight = 44,
   headerHeight = 32,
+  bands,
+  bandHeight = 0,
+  minLabelGap = 36,
   leftHeader,
   today,
   ariaLabel,
@@ -72,6 +83,11 @@ export function GanttChart({
   rightHeader?: ReactNode;
   rowHeight?: number;
   headerHeight?: number;
+  /** Optional band row above the ticks (months or years). */
+  bands?: readonly GanttBand[];
+  bandHeight?: number;
+  /** Minimum space between two rendered tick labels; the last label wins. */
+  minLabelGap?: number;
   leftHeader?: ReactNode;
   /** "Now" on the axis, when it falls inside the range. */
   today?: number;
@@ -125,16 +141,31 @@ export function GanttChart({
   }
 
   const visibleTicks = ticks.filter((tick) => tick.at >= range.start && tick.at <= range.end);
-  const labelByPosition = new Map<number, string>();
-  let lastLabelX = Number.NEGATIVE_INFINITY;
+  const labeledPositions: number[] = [];
   visibleTicks.forEach((tick, position) => {
     if (!tick.label) return;
     const x = xOf(tick.at);
-    if (position === 0 || x - lastLabelX >= 32) {
-      labelByPosition.set(position, tick.label);
-      lastLabelX = x;
+    const previous = labeledPositions[labeledPositions.length - 1];
+    if (previous == null || x - xOf(visibleTicks[previous]!.at) >= minLabelGap) {
+      labeledPositions.push(position);
     }
   });
+  let lastLabeled = -1;
+  visibleTicks.forEach((tick, position) => {
+    if (tick.label) lastLabeled = position;
+  });
+  if (lastLabeled >= 0 && labeledPositions[labeledPositions.length - 1] !== lastLabeled) {
+    const lastX = xOf(visibleTicks[lastLabeled]!.at);
+    while (labeledPositions.length > 0) {
+      const previous = labeledPositions[labeledPositions.length - 1]!;
+      if (lastX - xOf(visibleTicks[previous]!.at) >= minLabelGap) break;
+      labeledPositions.pop();
+    }
+    labeledPositions.push(lastLabeled);
+  }
+  const labelPositions = new Set(labeledPositions);
+  const totalHeaderHeight = bandHeight + headerHeight;
+  const visibleBands = (bands ?? []).filter((band) => band.end > range.start && band.start < range.end);
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", className)}>
@@ -146,7 +177,7 @@ export function GanttChart({
         <div style={{ minWidth: leftWidth + timelineWidth + rightWidth }}>
           <div
             className="sticky top-0 z-chrome flex border-b border-border"
-            style={{ height: headerHeight }}
+            style={{ height: totalHeaderHeight }}
           >
             <div
               className={cn(
@@ -161,42 +192,69 @@ export function GanttChart({
               className={cn("relative shrink-0", surfaceClassName)}
               style={{ width: timelineWidth }}
             >
-              {visibleTicks.map((tick, position) => {
-                const x = xOf(tick.at);
-                const label = labelByPosition.get(position);
-                return (
-                  <div
-                    key={`${tick.at}-${position}`}
-                    data-gantt-tick={tick.at}
-                    className={cn(
-                      "absolute top-0 bottom-0 border-l",
-                      tick.major ? "border-foreground/15" : "border-border/70",
-                    )}
-                    style={{ left: x }}
-                  >
-                    {label ? (
-                      <span
-                        className={cn(
-                          "absolute top-1/2 whitespace-nowrap px-1 text-micro tabular-nums",
-                          tick.major ? "text-foreground" : "text-muted-foreground",
-                        )}
-                        style={{
-                          left: position === 0 ? 0 : undefined,
-                          right: position === visibleTicks.length - 1 ? 0 : undefined,
-                          transform:
-                            position === 0
-                              ? "translate(0, -50%)"
-                              : position === visibleTicks.length - 1
-                                ? "translate(-100%, -50%)"
-                                : "translate(-50%, -50%)",
-                        }}
+              {bandHeight > 0 && visibleBands.length > 0 ? (
+                <div
+                  className="absolute inset-x-0 top-0 border-b border-border"
+                  style={{ height: bandHeight }}
+                >
+                  {visibleBands.map((band, position) => {
+                    const left = Math.max(0, xOf(band.start));
+                    const right = Math.min(timelineWidth, xOf(band.end));
+                    if (right <= left) return null;
+                    return (
+                      <div
+                        key={`${band.start}-${position}`}
+                        data-gantt-band={band.label}
+                        className="absolute top-0 bottom-0 flex items-center overflow-hidden border-l border-border/70 px-1.5 text-micro text-muted-foreground first:border-l-0"
+                        style={{ left, width: right - left }}
                       >
-                        {label}
-                      </span>
-                    ) : null}
-                  </div>
-                );
-              })}
+                        {right - left >= 56 ? <span className="truncate">{band.label}</span> : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <div
+                className="absolute inset-x-0"
+                style={{ top: bandHeight, height: headerHeight }}
+              >
+                {visibleTicks.map((tick, position) => {
+                  const x = xOf(tick.at);
+                  const label = labelPositions.has(position) ? tick.label : undefined;
+                  return (
+                    <div
+                      key={`${tick.at}-${position}`}
+                      data-gantt-tick={tick.at}
+                      className={cn(
+                        "absolute top-0 bottom-0 border-l",
+                        tick.major ? "border-foreground/15" : "border-border/70",
+                      )}
+                      style={{ left: x }}
+                    >
+                      {label ? (
+                        <span
+                          className={cn(
+                            "absolute top-1/2 whitespace-nowrap px-1 text-micro tabular-nums",
+                            tick.major ? "text-foreground" : "text-muted-foreground",
+                          )}
+                          style={{
+                            left: position === 0 ? 0 : undefined,
+                            right: position === visibleTicks.length - 1 ? 0 : undefined,
+                            transform:
+                              position === 0
+                                ? "translate(0, -50%)"
+                                : position === visibleTicks.length - 1
+                                  ? "translate(-100%, -50%)"
+                                  : "translate(-50%, -50%)",
+                          }}
+                        >
+                          {label}
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
               {today != null && today >= range.start && today <= range.end ? (
                 <span
                   data-gantt-today=""
@@ -336,7 +394,8 @@ function GanttSegmentBar({
     "absolute top-1/2 h-5 -translate-y-1/2 rounded-xs transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
     segment.tone,
     segment.inProgress && "ring-1 ring-foreground/30",
-    segment.dimmed && "opacity-20",
+    segment.dimmed && "opacity-15 grayscale",
+    segment.highlighted && "ring-2 ring-foreground/40",
   );
   const marker = segment.inProgress ? (
     <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground/70" />
