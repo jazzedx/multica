@@ -2092,3 +2092,14 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 - `packages/views/welink-notify/components/groups-tab.tsx`, `welink-notify-page.tsx`, `welink-notify-page.test.tsx`, `locales/{en,zh-Hans}.json` — group dialog switches between members and group robot webhook; cards show a group robot badge.
 - `packages/custom-overview/welink-log/log-tab.tsx` — group robot deliveries resolve to their group name.
 - `docker-compose.selfhost.yml`, `docker-compose.vertex-harness.yml`, `.env.example` — pass `MULTICA_WELINK_WEBHOOK_ENABLED` to the backend.
+
+## WeLink group robot roster and @ mentions (VTX-561)
+
+- `server/migrations/20261230111000_welink_notify_group_roster.{up,down}.sql` — add `welink_notify_group.roster` and `at_accounts`.
+- `server/internal/integrations/welink/groups.go` — `RosterMember`, roster/at-account normalization and validation (roster requires a webhook, max 500 members, max 10 mentions, mentioned accounts must be in the roster).
+- `server/internal/integrations/welink/contract.go`, `upstream.go`, `sender.go` — webhook request carries `isAt` / `atAccounts` and prefixes `@account` mentions in the text (500-character limit).
+- `server/internal/integrations/welink/store.go` — the worker reads the group's `at_accounts` at send time and passes them to the webhook sender.
+- `server/internal/handler/welink_notify_fork.go`, `welink_notify_fork_test.go`, `welink_push_fork_test.go` — groups persist `roster` / `at_accounts`; worker test asserts the mention fields.
+- `packages/core/welink-notify/queries.ts` — `roster` and `at_accounts` on recipient groups and inputs.
+- `packages/views/welink-notify/roster.ts`, `roster.test.ts` — parses the uploaded Excel roster (`read-excel-file`) by the 账号 column and extracts member info.
+- `packages/views/welink-notify/components/groups-tab.tsx`, `welink-notify-page.tsx`, `welink-notify-page.test.tsx`, `locales/{en,zh-Hans}.json` — group robot dialog uploads the roster, lists members, and selects up to 10 accounts to @.

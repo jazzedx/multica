@@ -2,18 +2,108 @@ package welink
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 )
 
 // Group is a named set of workspace members a policy delivers to. A group
 // with a WebhookURL is a WeLink group robot: its notifications go to that
-// group assistant webhook instead of (or in addition to) its members.
+// group assistant webhook instead of (or in addition to) its members. A group
+// robot may carry the uploaded group roster and the accounts to @ in messages.
 type Group struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	MemberIDs  []string `json:"member_ids"`
-	WebhookURL string   `json:"webhook_url,omitempty"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	MemberIDs  []string       `json:"member_ids"`
+	WebhookURL string         `json:"webhook_url,omitempty"`
+	Roster     []RosterMember `json:"roster,omitempty"`
+	AtAccounts []string       `json:"at_accounts,omitempty"`
+}
+
+// RosterMember is one WeLink group member parsed from an uploaded roster
+// spreadsheet. Account is the WeLink account used to @ the member.
+type RosterMember struct {
+	Account     string `json:"account"`
+	EmployeeNo  string `json:"employee_no,omitempty"`
+	Name        string `json:"name,omitempty"`
+	EnglishName string `json:"english_name,omitempty"`
+	Nickname    string `json:"nickname,omitempty"`
+	Department  string `json:"department,omitempty"`
+}
+
+const (
+	// MaxRosterMembers bounds an uploaded group roster.
+	MaxRosterMembers = 500
+	// MaxAtAccounts is the WeLink webhook limit on atAccounts.
+	MaxAtAccounts = 10
+)
+
+// NormalizeRoster trims roster fields, drops entries without an account and
+// de-duplicates by account, keeping the first occurrence.
+func NormalizeRoster(raw []RosterMember) []RosterMember {
+	out := make([]RosterMember, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, member := range raw {
+		member.Account = strings.TrimSpace(member.Account)
+		if member.Account == "" || seen[member.Account] {
+			continue
+		}
+		seen[member.Account] = true
+		member.EmployeeNo = strings.TrimSpace(member.EmployeeNo)
+		member.Name = strings.TrimSpace(member.Name)
+		member.EnglishName = strings.TrimSpace(member.EnglishName)
+		member.Nickname = strings.TrimSpace(member.Nickname)
+		member.Department = strings.TrimSpace(member.Department)
+		out = append(out, member)
+	}
+	return out
+}
+
+// NormalizeAtAccounts trims and de-duplicates the accounts to @ in messages.
+func NormalizeAtAccounts(raw []string) []string {
+	out := make([]string, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, account := range raw {
+		account = strings.TrimSpace(account)
+		if account == "" || seen[account] {
+			continue
+		}
+		seen[account] = true
+		out = append(out, account)
+	}
+	return out
+}
+
+// ValidateGroupRoster validates and normalizes a group robot's roster and the
+// accounts to @: the roster is only valid for a webhook group, is bounded in
+// size, and every mentioned account must come from the roster.
+func ValidateGroupRoster(webhookURL string, rawRoster []RosterMember, rawAt []string) ([]RosterMember, []string, error) {
+	roster := NormalizeRoster(rawRoster)
+	at := NormalizeAtAccounts(rawAt)
+	if strings.TrimSpace(webhookURL) == "" {
+		if len(roster) > 0 || len(at) > 0 {
+			return nil, nil, errors.New("group roster requires a webhook url")
+		}
+		return roster, at, nil
+	}
+	if len(roster) > MaxRosterMembers {
+		return nil, nil, fmt.Errorf("group roster supports at most %d members", MaxRosterMembers)
+	}
+	if len(at) > MaxAtAccounts {
+		return nil, nil, fmt.Errorf("at most %d accounts can be mentioned", MaxAtAccounts)
+	}
+	if len(at) > 0 {
+		known := make(map[string]bool, len(roster))
+		for _, member := range roster {
+			known[member.Account] = true
+		}
+		for _, account := range at {
+			if !known[account] {
+				return nil, nil, errors.New("mentioned account is not in the group roster")
+			}
+		}
+	}
+	return roster, at, nil
 }
 
 // Recipient is one delivery target expanded from the selected groups: a

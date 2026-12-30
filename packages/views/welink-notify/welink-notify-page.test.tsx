@@ -7,6 +7,11 @@ import { NavigationProvider, type NavigationAdapter } from "../navigation";
 
 const request = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const rosterRows = vi.hoisted(() => ({ value: [] as unknown[][] }));
+
+vi.mock("read-excel-file/universal-single-thread", () => ({
+  default: async () => [{ sheet: "Sheet1", data: rosterRows.value }],
+}));
 
 vi.mock("@multica/core/api", async () => {
   const actual = await vi.importActual<typeof import("@multica/core/api")>("@multica/core/api");
@@ -390,6 +395,52 @@ it("creates a group robot recipient group with a WeLink webhook", async () => {
   expect(saved.webhook_url).toBe(
     "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=group-token&channel=standard",
   );
+});
+
+it("uploads a group roster Excel, selects accounts to @, and saves them", async () => {
+  rosterRows.value = [
+    ["群组", "账号", "工号", "中文名", "英文名", "昵称", "部门"],
+    ["杨荣锋,廖子杰,郑聪", "2r56cmn29hdw@57bb962c04", "13311", "杨荣锋", "yangrongfeng", "", "CAD产品部"],
+    ["杨荣锋,廖子杰,郑聪", "4mi7bd1an3r1@57bb962c04", "15140", "廖子杰", "liaozijie", "", "CAD产品部"],
+  ];
+  answer(writeConfig);
+  renderWithI18n(withQueries(<WelinkNotifyPage />));
+  await waitFor(() => expect(screen.getByTestId("welink-tab-groups")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-tab-groups"));
+  await userEvent.click(screen.getByTestId("welink-group-new"));
+  await userEvent.type(screen.getByTestId("welink-group-name-input"), "告警群");
+  await userEvent.click(screen.getByTestId("welink-group-mode-webhook"));
+  await userEvent.type(
+    screen.getByTestId("welink-group-webhook-input"),
+    "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=t&channel=standard",
+  );
+  await userEvent.upload(
+    screen.getByTestId("welink-group-roster-input") as HTMLInputElement,
+    new File(["x"], "roster.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId("welink-group-roster-row-2r56cmn29hdw@57bb962c04")).toBeTruthy(),
+  );
+  expect(screen.getByTestId("welink-group-roster-row-2r56cmn29hdw@57bb962c04").textContent).toContain(
+    "杨荣锋",
+  );
+  await userEvent.click(screen.getByTestId("welink-group-roster-member-2r56cmn29hdw@57bb962c04"));
+  await userEvent.click(screen.getByTestId("welink-group-submit"));
+
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "/api/welink/notify/groups",
+      expect.objectContaining({ method: "PUT" }),
+    ),
+  );
+  const call = request.mock.calls.find((entry) => entry[0] === "/api/welink/notify/groups")!;
+  const body = JSON.parse(call[1].body as string);
+  const saved = body.groups.find((group: { name: string }) => group.name === "告警群");
+  expect(saved.roster).toHaveLength(2);
+  expect(saved.roster[0].account).toBe("2r56cmn29hdw@57bb962c04");
+  expect(saved.at_accounts).toEqual(["2r56cmn29hdw@57bb962c04"]);
 });
 
 it("disables members that already belong to another recipient group", async () => {
