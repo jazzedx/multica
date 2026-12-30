@@ -100,7 +100,7 @@ it("traces one branch and bounds its subtree", () => {
 it("bounds rendering for a crowded forest", () => {
   const issues = [task("root", null), ...Array.from({ length: 5000 }, (_, i) => task("t" + i, "root"))];
   const layout = layoutOf(issues);
-  const visible = inFrame(layout, { left: 0, top: 0, right: 900, bottom: 600 });
+  const visible = inFrame(layout, { left: 0, top: 0, right: 2800, bottom: 600 });
   expect(visible.points.length).toBeLessThan(40);
   expect(visible.points.length).toBeGreaterThan(0);
 });

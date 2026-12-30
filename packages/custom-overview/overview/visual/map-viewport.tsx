@@ -48,6 +48,7 @@ type ViewProps = {
   initialFrame?: ViewBounds | null;
   initialMaxScale?: number;
   initialScale?: number;
+  initialWidthFit?: boolean;
   overlay?: (camera: Camera) => ReactNode;
 };
 
@@ -68,6 +69,7 @@ export function MapViewport({
   initialFrame,
   initialMaxScale,
   initialScale,
+  initialWidthFit,
   overlay,
 }: ViewProps) {
   const { t } = useT("overview");
@@ -82,6 +84,10 @@ export function MapViewport({
   const last = useRef<string | null>(null);
   const lastFrame = useRef<string | null>(null);
   const initial = useMemo(() => {
+    if (initialWidthFit && box.width > 0) {
+      const next = limit(box.width / scene.width, floor, ceil);
+      return constrain({ x: 0, y: 0, scale: next }, scene, box, floor, ceil);
+    }
     if (initialScale != null) {
       const next = limit(initialScale, floor, ceil);
       const worldWidth = scene.width * next;
@@ -107,14 +113,37 @@ export function MapViewport({
     }
     const fit = fitCamera(scene, box, minScale, maxScale, floor, ceil);
     return origin ? visit(fit, origin, scene, box, 0, floor, ceil) : fit;
-  }, [scene, box, origin, minScale, maxScale, floor, ceil, initialFrame, initialMaxScale, initialScale]);
+  }, [scene, box, origin, minScale, maxScale, floor, ceil, initialFrame, initialMaxScale, initialScale, initialWidthFit]);
   const camera = manual ? constrain(manual, scene, box, floor, ceil) : initial;
   const { x, y, scale } = camera;
   const visible = cameraBounds(camera, box);
   const fit = fitCamera(scene, box, minScale ?? floor, 1.3, floor, ceil);
+  // Zoom buttons keep the visible content centered instead of a possibly
+  // empty viewport center (wide level columns can leave gaps in the middle).
+  const zoomAnchor = (): Point => {
+    const center = { x: width / 2, y: height / 2 };
+    if (!markers?.length) return center;
+    let sx = 0;
+    let sy = 0;
+    let count = 0;
+    for (const marker of markers) {
+      if (
+        marker.x >= visible.left &&
+        marker.x <= visible.right &&
+        marker.y >= visible.top &&
+        marker.y <= visible.bottom
+      ) {
+        sx += marker.x;
+        sy += marker.y;
+        count += 1;
+      }
+    }
+    if (!count) return center;
+    return { x: (sx / count) * scale + x, y: (sy / count) * scale + y };
+  };
   const cropped = scene.width * scale > width + 1 || scene.height * scale > height + 1;
-  const zoom = (value: number, at = { x: width / 2, y: height / 2 }) =>
-    setManual(zoomCamera(camera, value, at, scene, box, floor, ceil));
+  const zoom = (value: number, at?: Point) =>
+    setManual(zoomCamera(camera, value, at ?? zoomAnchor(), scene, box, floor, ceil));
   const showControls = width > 0 && height > 0;
   const miniPoints = useMemo(
     () => markers?.filter((_, index) => index % Math.ceil(markers.length / 240) === 0),
