@@ -767,7 +767,7 @@
   .viz-forest-node > b {
     color: var(--viz-ink);
     font-size: var(--text-label);
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.3;
   }
   .viz-forest-node[data-root] > b { font-size: var(--text-body); }
@@ -810,7 +810,7 @@
     color: var(--viz-muted);
     font-size: var(--text-caption);
   }
-  .viz-forest-dist b { text-align: right; color: var(--viz-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .viz-forest-dist b { text-align: right; color: var(--viz-ink); font-weight: 500; font-variant-numeric: tabular-nums; }
   .viz-forest-bar { display: block; height: 4px; overflow: hidden; border-radius: var(--radius-sm); background: var(--viz-line); }
   .viz-forest-bar > span { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, var(--viz-blue), var(--viz-aqua)); transform-origin: left; }
   .viz-forest-owners { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
@@ -829,7 +829,7 @@
   .viz-forest-owner-row:hover,
   .viz-forest-owner-row[aria-pressed="true"] { color: var(--viz-ink); background: var(--viz-tint); }
   .viz-forest-owner-row[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--viz-line); }
-  .viz-forest-owner-row b { color: var(--viz-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .viz-forest-owner-row b { color: var(--viz-ink); font-weight: 500; font-variant-numeric: tabular-nums; }
   .viz-forest-owner-row .viz-track { grid-column: 2 / -1; }
   .viz-forest-clear { color: var(--viz-blue); font-size: var(--text-caption); }
   .viz-forest-clear:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -851,7 +851,7 @@
   .viz-forest-crumbs button:hover { text-decoration: underline; text-underline-offset: 2px; background: var(--viz-tint); }
   .viz-forest-crumbs svg { width: 12px; height: 12px; }
   .viz-forest-detail { gap: 9px; }
-  .viz-forest-detail-title { color: var(--viz-ink); font-size: var(--text-body); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .viz-forest-detail-title { color: var(--viz-ink); font-size: var(--text-body); font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
   .viz-forest-meta-row { display: flex; flex-wrap: wrap; gap: 5px; }
   .viz-forest-chip {
     display: inline-flex;

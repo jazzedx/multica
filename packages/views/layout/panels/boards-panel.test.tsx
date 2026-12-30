@@ -47,6 +47,7 @@ vi.mock("../../navigation", () => ({
 const N = {
   platformAdmin: "Platform admin",
   aiDelivery: "AI delivery board",
+  silicon: "Silicon board",
   overview: "Workspace overview",
   workbench: "My workbench",
   delivery: "Project delivery",
@@ -56,9 +57,7 @@ const N = {
   squads: "Squad activity",
   tasks: "Task timeline",
   pipeline: "Code pipeline",
-  codeActivity: "Code activity",
   ops: "Ops board",
-  servers: "Servers",
   usage: "Usage & cost",
 };
 
@@ -95,6 +94,7 @@ describe("BoardsPanel", () => {
         [
           [N.platformAdmin, "/acme/boards?view=platform"],
           [N.aiDelivery, "/acme/boards?view=ai-delivery"],
+          [N.silicon, "/acme/boards?view=silicon"],
         ],
       ],
       ["Overview", [[N.overview, "/acme/overview"], [N.workbench, "/acme/boards?view=workbench"]]],
@@ -118,9 +118,7 @@ describe("BoardsPanel", () => {
         "Engineering & ops",
         [
           [N.pipeline, "/acme/boards?view=pipeline"],
-          [N.codeActivity, "/acme/repositories"],
           [N.ops, "/acme/boards?view=ops"],
-          [N.servers, "/acme/servers"],
         ],
       ],
       ["Usage", [[N.usage, "/acme/overview?board=usage"]]],
@@ -137,10 +135,10 @@ describe("BoardsPanel", () => {
     ["/acme/boards", "view=pipeline", N.pipeline],
     ["/acme/boards", "view=workbench", N.workbench],
     ["/acme/boards", "view=ai-delivery", N.aiDelivery],
-    ["/acme/repositories", "", N.codeActivity],
-    ["/acme/repositories/r-1/activity/a-1", "", N.codeActivity],
-    ["/acme/servers", "", N.servers],
-    ["/acme/servers/s-1", "", N.servers],
+    ["/acme/repositories", "", N.pipeline],
+    ["/acme/repositories/r-1/activity/a-1", "", N.pipeline],
+    ["/acme/servers", "", N.ops],
+    ["/acme/servers/s-1", "", N.ops],
   ])("lights one row on %s?%s", (pathname, search, name) => {
     renderPanel(pathname, search);
     expect(current()).toEqual([name]);

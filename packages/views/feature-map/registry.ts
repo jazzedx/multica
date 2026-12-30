@@ -218,8 +218,11 @@ export type FeatureTarget =
   | { kind: "page"; path: (paths: WorkspacePaths) => string; nested: boolean }
   /** `/overview` or `/overview?board=<key>`. */
   | { kind: "overview"; board: OverviewBoardKey | null }
-  /** `/boards` or `/boards?view=<view>`. */
-  | { kind: "board-view"; view: BoardView }
+  /**
+   * `/boards` or `/boards?view=<view>`; `nestedPaths` are detail routes that
+   * belong to the board and keep its row active (e.g. a repository page).
+   */
+  | { kind: "board-view"; view: BoardView; nestedPaths?: Array<(paths: WorkspacePaths) => string> }
   /** `/settings?tab=<tab>`; the value is the Settings page's tab value. */
   | { kind: "settings"; tab: string };
 
@@ -260,9 +263,7 @@ export type FeatureId =
   | "boards_squads"
   | "boards_tasks"
   | "boards_pipeline"
-  | "boards_code_activity"
   | "boards_ops"
-  | "boards_servers"
   | "boards_usage"
   | "docs"
   | "team_agents"
@@ -353,7 +354,10 @@ const page = (path: (paths: WorkspacePaths) => string, nested = true): FeatureTa
   nested,
 });
 const overview = (board: OverviewBoardKey | null): FeatureTarget => ({ kind: "overview", board });
-const boardView = (view: BoardView): FeatureTarget => ({ kind: "board-view", view });
+const boardView = (
+  view: BoardView,
+  nestedPaths?: Array<(paths: WorkspacePaths) => string>,
+): FeatureTarget => ({ kind: "board-view", view, nestedPaths });
 const settingsTab = (tab: string): FeatureTarget => ({ kind: "settings", tab });
 
 const BOARDS = { requires: "boards" } as const;
@@ -411,16 +415,22 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
   entry("boards_agents", "boards_collaboration", overview("agents"), Network, label("overview", ($) => $.board_tab_agents), BOARDS),
   entry("boards_squads", "boards_collaboration", overview("squads"), Users, label("overview", ($) => $.board_tab_squads), BOARDS),
   entry("boards_tasks", "boards_collaboration", overview("tasks"), GitBranch, label("overview", ($) => $.board_tab_tasks), BOARDS),
-  entry("boards_pipeline", "boards_engineering", boardView("pipeline"), GitMerge, label("boards", ($) => $.nav.pipeline), BOARDS),
   entry(
-    "boards_code_activity",
+    "boards_pipeline",
     "boards_engineering",
-    page((p) => p.repositories()),
-    FolderGit2,
-    label("layout", ($) => $.nav.repositories),
+    boardView("pipeline", [(p) => p.repositories()]),
+    GitMerge,
+    label("boards", ($) => $.nav.pipeline),
+    BOARDS,
   ),
-  entry("boards_ops", "boards_engineering", boardView("ops"), Activity, label("boards", ($) => $.nav.ops), BOARDS),
-  entry("boards_servers", "boards_engineering", page((p) => p.servers()), Server, label("layout", ($) => $.nav.servers)),
+  entry(
+    "boards_ops",
+    "boards_engineering",
+    boardView("ops", [(p) => p.servers()]),
+    Activity,
+    label("boards", ($) => $.nav.ops),
+    BOARDS,
+  ),
   entry("boards_usage", "boards_usage", overview("usage"), Coins, label("overview", ($) => $.board_tab_usage), BOARDS),
 
   // Docs
@@ -718,8 +728,9 @@ export function isFeatureActive(
       );
     case "board-view":
       return (
-        isPathWithin(pathname, paths.boards()) &&
-        boardViewFromParam(searchParams.get(BOARD_VIEW_PARAM)) === target.view
+        (isPathWithin(pathname, paths.boards()) &&
+          boardViewFromParam(searchParams.get(BOARD_VIEW_PARAM)) === target.view) ||
+        (target.nestedPaths?.some((path) => isPathWithin(pathname, path(paths))) ?? false)
       );
     case "settings":
       return (

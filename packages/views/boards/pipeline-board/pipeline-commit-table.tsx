@@ -11,6 +11,8 @@ import { ORIGIN_FILTERS, originFilterCounts, type OriginFilter } from "./pipelin
 import { PipelineRepositoryCell } from "./pipeline-repository-cell";
 import { PipelineTaskLink } from "./pipeline-task-link";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
+import { useWorkspacePaths } from "@multica/core/paths";
+import { AppLink } from "../../navigation";
 import { EllipsisText } from "../ellipsis-text";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@multica/ui/components/ui/select";
 import type { OriginTotals } from "@multica/core/resources";
@@ -61,6 +63,7 @@ export function PipelineCommitTable({
 }: Props) {
   const { t } = useBoardsT();
   const locale = useLocale();
+  const paths = useWorkspacePaths();
   const counts = originFilterCounts(origin);
   // The "all" chip tracks the list's own-commit total so the chip and the
   // pager never disagree; the per-type chips come from the window totals.
@@ -96,6 +99,9 @@ export function PipelineCommitTable({
   const renderRow = (row: PipelineCommitRow) => {
     const day = calendarDateInTz(row.committedAt, tz);
     const clock = formatActivityClock(row.committedAt, locale, tz);
+    const href = row.repositoryId
+      ? paths.repositoryActivity(row.repositoryId, row.sha)
+      : null;
     return (
       <tr key={row.key} className="border-b last:border-b-0 hover:bg-surface-hover">
         <td className="whitespace-nowrap px-4 py-2 text-muted-foreground tabular-nums">
@@ -112,10 +118,20 @@ export function PipelineCommitTable({
         ) : null}
         <td className="px-3 py-2">
           <TruncatedTooltip content={`${row.shortSha} ${row.subject}`}>
-            <span className="block min-w-0 truncate">
-              <span className="font-mono font-medium">{row.shortSha}</span>{" "}
-              <span>{row.subject}</span>
-            </span>
+            {href ? (
+              <AppLink
+                href={href}
+                className="block min-w-0 truncate hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="font-mono font-medium">{row.shortSha}</span>{" "}
+                <span>{row.subject}</span>
+              </AppLink>
+            ) : (
+              <span className="block min-w-0 truncate">
+                <span className="font-mono font-medium">{row.shortSha}</span>{" "}
+                <span>{row.subject}</span>
+              </span>
+            )}
           </TruncatedTooltip>
         </td>
         <td className="px-3 py-2">

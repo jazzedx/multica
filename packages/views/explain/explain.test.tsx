@@ -35,9 +35,9 @@ describe("PageIntro", () => {
   });
 
   it("reads in Simplified Chinese", () => {
-    renderWithI18n(<PageIntro feature="boards_servers" />, { locale: "zh-Hans" });
+    renderWithI18n(<PageIntro feature="boards_ops" />, { locale: "zh-Hans" });
     expect(
-      screen.getByText(zhFeatureMap.entries.boards_servers.purpose),
+      screen.getByText(zhFeatureMap.entries.boards_ops.purpose),
     ).toBeInTheDocument();
   });
 

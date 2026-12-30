@@ -42,7 +42,7 @@ button.silicon-stat:hover {
   height: 34px;
   flex: none;
   place-items: center;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: color-mix(in oklab, var(--brand) 10%, transparent);
   color: var(--brand);
 }
@@ -51,11 +51,11 @@ button.silicon-stat:hover {
   color: var(--destructive);
 }
 .silicon-stat-body { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
-.silicon-stat-label { overflow: hidden; font-size: 12px; font-weight: 500; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.silicon-stat-label { overflow: hidden; font-size: var(--text-caption); font-weight: 500; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
 .silicon-stat-value-row { display: flex; min-width: 0; align-items: baseline; gap: 5px; overflow: hidden; }
-.silicon-stat-value { font-size: 22px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.15; color: var(--foreground); white-space: nowrap; }
+.silicon-stat-value { font-size: var(--text-display-sm); font-weight: 500; letter-spacing: -0.02em; line-height: 1.15; color: var(--foreground); white-space: nowrap; }
 .silicon-stat-value.is-danger { color: var(--destructive); }
-.silicon-stat-of, .silicon-stat-sub { overflow: hidden; font-size: 11px; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.silicon-stat-of, .silicon-stat-sub { overflow: hidden; font-size: var(--text-caption); color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
 
 .silicon-scene-card {
   flex: 1;
@@ -87,11 +87,11 @@ button.silicon-stat:hover {
   background: var(--surface-raised);
   box-shadow: var(--menu-shadow);
   color: var(--foreground);
-  font-size: var(--ts, 13px);
+  font-size: var(--ts, var(--text-label));
   transition: border-color 150ms ease-out, background-color 150ms ease-out;
 }
-.silicon-stage b { font-size: 11px; font-weight: 600; }
-.silicon-stage span { font-size: 10px; color: var(--muted-foreground); }
+.silicon-stage b { font-size: var(--text-caption); font-weight: 500; }
+.silicon-stage span { font-size: var(--text-caption); color: var(--muted-foreground); }
 .silicon-stage:hover { border-color: color-mix(in oklab, var(--foreground) 18%, transparent); background: var(--surface-hover); }
 
 .silicon-agent {
@@ -103,7 +103,7 @@ button.silicon-stat:hover {
   border-radius: 999px;
   background: color-mix(in oklab, var(--surface) 82%, transparent);
   color: var(--foreground);
-  font-size: var(--fs, 11px);
+  font-size: var(--fs, var(--text-caption));
   line-height: 1.4;
   transition: background-color 150ms ease-out, border-color 150ms ease-out;
 }
@@ -128,7 +128,7 @@ button.silicon-stat:hover {
 .silicon-agent.on { box-shadow: 0 0 0 2px color-mix(in oklab, var(--brand) 18%, transparent); }
 
 .silicon-zzz {
-  font-size: 10px;
+  font-size: var(--text-caption);
   font-weight: 500;
   color: var(--muted-foreground);
   pointer-events: none;
@@ -154,7 +154,7 @@ button.silicon-stat:hover {
   border-radius: 999px;
   background: color-mix(in oklab, var(--surface-raised) 88%, transparent);
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-caption);
   pointer-events: none;
 }
 .silicon-legend-title { font-weight: 500; color: var(--foreground); }
@@ -187,27 +187,27 @@ button.silicon-stat:hover {
 .silicon-panel[hidden] { display: none !important; }
 .silicon-panel-head { display: flex; align-items: flex-start; gap: 10px; }
 .silicon-panel-identity { min-width: 0; flex: 1; }
-.silicon-panel-identity h2 { margin: 0; font-size: 16px; font-weight: 500; line-height: 1.35; word-break: break-word; }
-.silicon-panel-sub { display: block; margin-top: 3px; font-size: 12px; color: var(--muted-foreground); }
+.silicon-panel-identity h2 { margin: 0; font-size: var(--text-title-sm); font-weight: 500; line-height: 1.35; word-break: break-word; }
+.silicon-panel-sub { display: block; margin-top: 3px; font-size: var(--text-caption); color: var(--muted-foreground); }
 .silicon-panel-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.silicon-agent-role { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted-foreground); }
+.silicon-agent-role { margin: 10px 0 0; font-size: var(--text-label); line-height: 1.5; color: var(--muted-foreground); }
 .silicon-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 12px 0 0; }
 .silicon-meta div { min-width: 0; }
-.silicon-meta dt { font-size: 11px; color: var(--muted-foreground); }
-.silicon-meta dd { margin: 2px 0 0; overflow: hidden; font-size: 13px; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
+.silicon-meta dt { font-size: var(--text-caption); color: var(--muted-foreground); }
+.silicon-meta dd { margin: 2px 0 0; overflow: hidden; font-size: var(--text-label); color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
 .silicon-task-card { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--page-canvas); }
 .silicon-task-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.silicon-task-label { font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
-.silicon-task-title { margin-top: 6px; font-size: 13px; font-weight: 500; line-height: 1.5; word-break: break-word; }
+.silicon-task-label { font-size: var(--text-caption); font-weight: 500; color: var(--muted-foreground); }
+.silicon-task-title { margin-top: 6px; font-size: var(--text-label); font-weight: 500; line-height: 1.5; word-break: break-word; }
 .silicon-task-id { margin-right: 6px; color: var(--muted-foreground); font-weight: 400; }
-.silicon-task-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; font-size: 11px; color: var(--muted-foreground); }
-.silicon-task-note { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted-foreground); word-break: break-word; }
-.silicon-task-note span { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 500; color: var(--foreground); }
-.silicon-task-error { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--destructive); word-break: break-word; }
-.silicon-task-error span { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 500; }
+.silicon-task-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; font-size: var(--text-caption); color: var(--muted-foreground); }
+.silicon-task-note { margin: 8px 0 0; font-size: var(--text-caption); line-height: 1.5; color: var(--muted-foreground); word-break: break-word; }
+.silicon-task-note span { display: block; margin-bottom: 2px; font-size: var(--text-caption); font-weight: 500; color: var(--foreground); }
+.silicon-task-error { margin: 8px 0 0; font-size: var(--text-caption); line-height: 1.5; color: var(--destructive); word-break: break-word; }
+.silicon-task-error span { display: block; margin-bottom: 2px; font-size: var(--text-caption); font-weight: 500; }
 .silicon-open-issue { margin-top: 8px; }
-.silicon-section-title { margin: 14px 0 4px; font-size: 12px; font-weight: 500; color: var(--foreground); }
-.silicon-empty-note { margin: 10px 0 0; font-size: 13px; color: var(--muted-foreground); }
+.silicon-section-title { margin: 14px 0 4px; font-size: var(--text-caption); font-weight: 500; color: var(--foreground); }
+.silicon-empty-note { margin: 10px 0 0; font-size: var(--text-label); color: var(--muted-foreground); }
 .silicon-trace-list { margin: 0; padding: 0; list-style: none; }
 .silicon-trace-item { display: flex; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
 .silicon-trace-item:first-child { border-top: 0; }
@@ -225,12 +225,12 @@ button.silicon-stat:hover {
 .silicon-trace-item.is-tool_result .silicon-trace-icon { background: color-mix(in oklab, var(--success) 12%, transparent); color: var(--success); }
 .silicon-trace-body { min-width: 0; flex: 1; }
 .silicon-trace-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.silicon-trace-type { font-size: 12px; font-weight: 500; color: var(--foreground); }
-.silicon-trace-time { flex: none; font-size: 11px; color: var(--muted-foreground); }
+.silicon-trace-type { font-size: var(--text-caption); font-weight: 500; color: var(--foreground); }
+.silicon-trace-time { flex: none; font-size: var(--text-caption); color: var(--muted-foreground); }
 .silicon-trace-content {
   margin: 3px 0 0;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--text-caption);
   line-height: 1.5;
   color: var(--muted-foreground);
   white-space: pre-wrap;
@@ -250,8 +250,8 @@ button.silicon-stat:hover {
 }
 .silicon-agent-list button:hover { background: var(--muted); }
 .silicon-agent-list-body { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
-.silicon-agent-list-body b { overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.silicon-agent-list-body span { overflow: hidden; font-size: 12px; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.silicon-agent-list-body b { overflow: hidden; font-size: var(--text-label); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.silicon-agent-list-body span { overflow: hidden; font-size: var(--text-caption); color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
 
 .silicon-live-pill {
   display: inline-flex;
@@ -262,7 +262,7 @@ button.silicon-stat:hover {
   border-radius: 999px;
   background: var(--success-soft);
   color: var(--success);
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-weight: 500;
 }
 .silicon-live-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }

@@ -15,9 +15,8 @@ const OVERVIEW_SCOPE_PARAM = "scope";
 
 /**
  * The Boards panel's labelled sections, rendered from the feature registry
- * in its order: overview boards, collaboration boards, Code activity and
- * Servers. Detail pages (`/repositories/<id>`, `/servers/<id>`) light their
- * row.
+ * in its order. Repository and server detail pages (`/repositories/<id>`,
+ * `/servers/<id>`) light the pipeline and ops rows they belong to.
  */
 export function BoardsPanelSections() {
   const sections = useFeatureSections("boards");

@@ -26,6 +26,10 @@ const UNLISTED_DASHBOARD_ROUTES: Record<string, string> = {
   requirements: "requirement detail routes reached from the research workbench (VTX-330)",
   "company-usage":
     "retired company usage page that redirects to /boards?view=platform (VTX-380)",
+  repositories:
+    "retired code activity list page; redirects into the Code pipeline board (VTX-571). Detail routes stay reachable from the board",
+  servers:
+    "retired servers list page; redirects into the Ops board (VTX-571). Detail routes stay reachable from the board",
 };
 
 /**

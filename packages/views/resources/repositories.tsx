@@ -12,13 +12,13 @@ import {
   type Repository,
   type RepositoryActivity,
 } from "@multica/core/resources";
-import { ChevronRight, FileCode, FolderGit2 } from "@multica/ui/icons";
+import { FileCode } from "@multica/ui/icons";
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { BoardSelect } from "../common/board-select";
 import { useViewingTimezone } from "../common/use-viewing-timezone";
 import { AppLink, useNavigation } from "../navigation";
-import { TeachingEmptyState, useWorkspaceAdmin } from "../explain";
+import { useWorkspaceAdmin } from "../explain";
+import { useBoardsT } from "../boards/i18n";
 import { WatchButton } from "./repository-watch";
 import { Patch } from "./patch";
 import {
@@ -41,69 +41,9 @@ import {
   patchedParams,
 } from "./shared";
 
-export function RepositoriesPage() {
-  const ws = useWorkspaceId();
-  const { searchParams } = useNavigation();
-  const t = useResourceText();
-  const repos = useRepositories(ws);
-  const { update } = useFilters();
-  const all = repos.data?.repositories ?? [];
-  const id = searchParams.get("repository") || "";
-  const selected = id ? all.filter((r) => r.id === id) : all;
-  // Nothing connected yet: teach what the page shows instead of a dashboard
-  // of empty panels.
-  const firstRun = repos.data?.repositories.length === 0;
-  return (
-    <ResourcePage
-      title={t("repositories")}
-      intro="boards_code_activity"
-      actions={
-        firstRun ? null : (
-          <>
-            <BoardSelect
-              ariaLabel={t("repository")}
-              className="max-w-60"
-              matchTriggerWidth={false}
-              value={id}
-              onChange={(next) => update({ repository: next || null })}
-              options={[
-                { value: "", label: t("all_repos") },
-                ...all.map((r) => ({ value: r.id, label: r.name })),
-              ]}
-            />
-            <RangePicker />
-          </>
-        )
-      }
-    >
-      {firstRun ? (
-        <NoRepositoriesState />
-      ) : (
-        <RepositoryDashboard repositories={selected} origin="list" list={repos} />
-      )}
-    </ResourcePage>
-  );
-}
-
-function NoRepositoriesState() {
-  const paths = useWorkspacePaths();
-  const t = useResourceText();
-  return (
-    <TeachingEmptyState
-      icon={FolderGit2}
-      title={t("empty_repos_title")}
-      description={t("empty_repos_desc")}
-      adminAction={
-        <AppLink
-          href={`${paths.settings()}?tab=code&section=repositories`}
-          className={buttonVariants({ size: "sm" })}
-        >
-          {t("empty_repos_action")}
-        </AppLink>
-      }
-      memberNote={t("empty_repos_member")}
-    />
-  );
+/** Board the retired code activity list page now lives on. */
+function pipelineBoardHref(paths: ReturnType<typeof useWorkspacePaths>): string {
+  return `${paths.boards()}?view=pipeline`;
 }
 
 export function RepositoryDetailPage({
@@ -114,19 +54,16 @@ export function RepositoryDetailPage({
   const ws = useWorkspaceId();
   const paths = useWorkspacePaths();
   const t = useResourceText();
-  const { searchParams } = useNavigation();
+  const { t: tBoards } = useBoardsT();
   const list = useRepositories(ws);
   const repo = list.data?.repositories.find((r) => r.id === repositoryId);
   return (
     <ResourcePage
-      title={repo?.name || t("repository")}
+      title={repo?.name || t("repositories")}
       breadcrumb={t("repositories")}
       back={{
-        href: withParams(paths.repositories(), searchParams, {
-          page: null,
-          focus: null,
-        }),
-        label: t("repositories"),
+        href: pipelineBoardHref(paths),
+        label: tBoards(($) => $.nav.pipeline),
       }}
       actions={<>
         {repo && <WatchButton key={ws + repo.id} ws={ws} id={repo.id} />}
@@ -135,7 +72,6 @@ export function RepositoryDetailPage({
     >
       <RepositoryDashboard
         repositories={repo ? [repo] : []}
-        origin="repo"
         list={list}
       />
     </ResourcePage>
@@ -150,11 +86,9 @@ const ACTIVITY_BATCH_SIZE = 4;
 
 function RepositoryDashboard({
   repositories,
-  origin,
   list,
 }: {
   repositories: Repository[];
-  origin: "list" | "repo";
   list: ReturnType<typeof useRepositories>;
 }) {
   const ws = useWorkspaceId();
@@ -163,13 +97,11 @@ function RepositoryDashboard({
   const { searchParams } = useNavigation();
   const { range, kind, update } = useFilters();
   const viewTZ = useViewingTimezone();
-  const pageParam = origin === "list" ? "listPage" : "page";
-  const page = pageNumber(searchParams.get(pageParam));
+  const page = pageNumber(searchParams.get("page"));
   const ready = repositories.filter((r) => r.status === "ready");
   const client = useQueryClient();
   const scope = [
     ws,
-    origin,
     ...ready.map((r) => r.id),
     range.since,
     range.until,
@@ -222,46 +154,37 @@ function RepositoryDashboard({
   const timelineRows = timeline.flatMap((q, i) =>
     q.data ? [{ repository: visible[i]!, data: q.data }] : [],
   );
-  const noRepos = origin === "list" && list.data?.repositories.length === 0;
   const unavailableRepo =
-    origin === "repo" && repositories[0]?.status !== "ready"
-      ? repositories[0]
-      : undefined;
+    repositories[0]?.status !== "ready" ? repositories[0] : undefined;
   const repositoryState = (
     <QueryState
       loading={list.isPending}
       error={list.error}
       retry={list.refetch}
       empty={
-        noRepos
-          ? t("no_repos")
-          : !repositories.length
-            ? t("missing")
-            : unavailableRepo
-              ? t(unavailableRepo.status)
-              : undefined
+        !repositories.length
+          ? t("missing")
+          : unavailableRepo
+            ? t(unavailableRepo.status)
+            : undefined
       }
     />
   );
   // The code settings tab is read-only for members, so only admins get the
   // link; a member is told whom to ask instead.
   const admin = useWorkspaceAdmin();
-  const settingsLink =
-    !(noRepos || unavailableRepo) ? null : admin ? (
-      <AppLink
-        href={`${paths.settings()}?tab=code&section=repositories`}
-        className={buttonVariants({ variant: "outline", size: "sm" })}
-      >
-        {t("code_settings")}
-      </AppLink>
-    ) : admin === false ? (
-      <p className="text-label text-muted-foreground">
-        {t(noRepos ? "empty_repos_member" : "unavailable_repo_member")}
-      </p>
-    ) : null;
-  const summariesById = new Map(
-    visible.map((r, i) => [r.id, { data: summaries[i], query: timeline[i]! }]),
-  );
+  const settingsLink = !unavailableRepo ? null : admin ? (
+    <AppLink
+      href={`${paths.settings()}?tab=code&section=repositories`}
+      className={buttonVariants({ variant: "outline", size: "sm" })}
+    >
+      {t("code_settings")}
+    </AppLink>
+  ) : admin === false ? (
+    <p className="text-label text-muted-foreground">
+      {t("unavailable_repo_member")}
+    </p>
+  ) : null;
   const hasMore = timelineRows.some(
     ({ data }) =>
       (kind !== "merge" && data.has_more) ||
@@ -274,71 +197,12 @@ function RepositoryDashboard({
         rows={rows}
         repositoryCount={list.data ? repositories.length : undefined}
       />
-      {origin === "repo" && (
-        <>
-          {repositoryState}
-          {settingsLink}
-        </>
-      )}
-      {page === 1 && origin === "repo" && timeline[0]?.error && (
+      {repositoryState}
+      {settingsLink}
+      {page === 1 && timeline[0]?.error && (
         <QueryState error={timeline[0].error} retry={timeline[0].refetch} />
       )}
       <div className="min-w-0 space-y-6">
-        {origin === "list" && (
-          <Section title={t("connected_repos")}>
-            {repositoryState}
-            {settingsLink}
-            {repositories.length > 0 && (
-              <div className={cn(panel, "min-w-0 divide-y")}>
-                {repositories.map((r) => {
-                  const q = summariesById.get(r.id);
-                  return (
-                    <div key={r.id}>
-                      <AppLink
-                        className="flex min-w-0 items-center gap-3 rounded-xl px-4 py-3 hover:bg-surface-hover focus-visible:outline-ring"
-                        href={withParams(
-                          paths.repositoryDetail(r.id),
-                          searchParams,
-                          { focus: null, page: null },
-                        )}
-                      >
-                        <FolderGit2
-                          aria-hidden="true"
-                          className="size-8 shrink-0 rounded-md bg-info/10 p-1.5 text-info"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <strong className="block break-words text-body">
-                            {r.name}
-                          </strong>
-                          <p className="truncate text-caption text-muted-foreground">
-                            {r.description || r.provider}
-                          </p>
-                          <p className="break-words text-caption text-muted-foreground">
-                            {q?.data
-                              ? `${t("commits")} ${q.data.summary.commits.toLocaleString()} · ${t("merges")} ${q.data.summary.merges.toLocaleString()}`
-                              : r.status === "ready"
-                                ? t("loading")
-                                : t(r.status)}
-                          </p>
-                        </div>
-                        <ChevronRight
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      </AppLink>
-                      {page === 1 && q?.query.error && (
-                        <QueryState
-                          error={q.query.error}
-                          retry={q.query.refetch}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </Section>
-        )}
         <div className="min-w-0">
           <Contributors
             rows={rows}
@@ -352,7 +216,7 @@ function RepositoryDashboard({
       </div>
       <Timeline
         rows={timelineRows}
-        origin={origin}
+        origin="repo"
         loading={list.isPending || moreToAdmit || timeline.some((q) => q.isPending)}
       />
       {page > 1 &&
@@ -368,7 +232,7 @@ function RepositoryDashboard({
       <Pager
         page={page}
         more={hasMore}
-        change={(n) => update({ [pageParam]: String(n) })}
+        change={(n) => update({ page: String(n) })}
       />
     </>
   );
@@ -384,6 +248,7 @@ export function RepositoryActivityPage({
   const paths = useWorkspacePaths();
   const nav = useNavigation();
   const t = useResourceText();
+  const { t: tBoards } = useBoardsT();
   const page = pageNumber(nav.searchParams.get("files"));
   const query = useQuery(changesOptions(ws, repositoryId, activityId, page));
   const data = query.data;
@@ -398,18 +263,31 @@ export function RepositoryActivityPage({
     ),
   );
   const list = nav.searchParams.get("origin") === "list";
-  const back = withParams(
-    list ? paths.repositories() : paths.repositoryDetail(repositoryId),
-    nav.searchParams,
-    { origin: null, file: null, files: null },
-  );
+  const pipelineParams = patchedParams(nav.searchParams, {
+    origin: null,
+    file: null,
+    files: null,
+    focus: null,
+    page: null,
+  });
+  pipelineParams.set("view", "pipeline");
+  const back = list
+    ? `${paths.boards()}?${pipelineParams.toString()}`
+    : withParams(paths.repositoryDetail(repositoryId), nav.searchParams, {
+        origin: null,
+        file: null,
+        files: null,
+      });
   const update = (patch: Record<string, string | null>) =>
     nav.replaceSearch?.(patchedParams(nav.searchParams, patch));
   return (
     <ResourcePage
       title={data?.commit.subject || t("changes")}
       breadcrumb={t("repositories")}
-      back={{ href: back, label: t(list ? "repositories" : "timeline") }}
+      back={{
+        href: back,
+        label: list ? tBoards(($) => $.nav.pipeline) : t("timeline"),
+      }}
     >
       <QueryState
         loading={query.isPending}

@@ -73,6 +73,10 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
 };
 
 const NAV_PAGE_KEYS = Object.keys(WORKSPACE_PAGES) as WorkspacePageKey[];
+// /repositories and /servers now redirect into the Boards pipeline and ops
+// views, so the palette reaches them through the registry's Go to rows
+// instead of listing them again as standalone Pages.
+const RETIRED_PAGE_KEYS = new Set<WorkspacePageKey>(["repositories", "servers"]);
 
 export interface NavPage {
   key: WorkspacePageKey;
@@ -245,6 +249,7 @@ export function useRootModel(
     () =>
       NAV_PAGE_KEYS.filter(
         (key) =>
+          !RETIRED_PAGE_KEYS.has(key) &&
           (key !== "overview" || !desktop) &&
           (key !== "apps" || appsAvailable) &&
           // A guest is redirected away from every other section.
