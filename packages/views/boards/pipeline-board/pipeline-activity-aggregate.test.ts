@@ -5,6 +5,7 @@ import {
   aggregateActivitySummary,
   aggregateAuthors,
   aggregateDayBuckets,
+  countContributors,
   sumOriginTotals,
 } from "./pipeline-activity-aggregate";
 
@@ -177,5 +178,50 @@ describe("aggregateAuthors", () => {
   it("keeps the author list missing when no repository reported one", () => {
     expect(aggregateAuthors([dataset([])])).toEqual([]);
     expect(aggregateAuthors([dataset([]), { ...dataset([]), authors: undefined } as unknown as RepositoryActivity])).toEqual([]);
+  });
+});
+describe("countContributors", () => {
+  const base = {
+    summary: { commits: 0, merges: 0, commit_additions: 0, commit_deletions: 0, merge_additions: 0, merge_deletions: 0 },
+    origin: null,
+    contributors: [],
+    commits: [],
+    merges: [],
+    buckets: [],
+    page: 1,
+    per_page: 20,
+    has_more: false,
+    has_more_merges: false,
+    open_merges: [],
+    partial: false,
+  } as unknown as RepositoryActivity;
+
+  it("counts distinct authors across repositories", () => {
+    const first = {
+      ...base,
+      authors: [
+        { name: "Ada", kind: "author", commits: 2, merges: 0, additions: 1, deletions: 0, merge_additions: 0, merge_deletions: 0 },
+        { name: "Lin", kind: "author", commits: 1, merges: 0, additions: 1, deletions: 0, merge_additions: 0, merge_deletions: 0 },
+      ],
+    } as unknown as RepositoryActivity;
+    const second = {
+      ...base,
+      authors: [
+        { name: "Ada", kind: "author", commits: 3, merges: 0, additions: 1, deletions: 0, merge_additions: 0, merge_deletions: 0 },
+      ],
+    } as unknown as RepositoryActivity;
+    expect(countContributors([first, second])).toBe(2);
+  });
+
+  it("falls back to contributors when the backend omits authors", () => {
+    const data = {
+      ...base,
+      authors: undefined,
+      contributors: [
+        { name: "agent-a", kind: "agent", agent_id: "a1", commits: 2, merges: 0, additions: 1, deletions: 0, merge_additions: 0, merge_deletions: 0 },
+        { name: "agent-b", kind: "agent", agent_id: "a2", commits: 1, merges: 0, additions: 1, deletions: 0, merge_additions: 0, merge_deletions: 0 },
+      ],
+    } as unknown as RepositoryActivity;
+    expect(countContributors([data])).toBe(2);
   });
 });

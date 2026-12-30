@@ -45,27 +45,24 @@ export function OpsFleetSummary({ assessed, total }: { assessed: AssessedOpsServ
   ];
 
   return (
-    <div className="grid gap-2 @2xl/board:grid-cols-3">
+    <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border bg-border @2xl/board:grid-cols-3">
       {cells.map((cell) => (
-        <div
-          key={cell.label}
-          className={cn(
-            "flex gap-3 rounded-lg border border-border bg-surface px-3 py-2",
-            cell.warn && "border-warning/30",
-          )}
-        >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-hover text-muted-foreground">
-            <cell.icon aria-hidden="true" className="size-4" />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-caption text-muted-foreground">{cell.label}</span>
-            <span className={cn("block text-label font-medium tabular-nums", cell.warn && "text-warning")}>
-              {cell.value}
-            </span>
-          </span>
+        <div key={cell.label} className="flex min-w-0 flex-col gap-1 bg-card px-4 py-3">
+          <dt className="flex items-center gap-1.5 truncate text-caption font-medium text-muted-foreground">
+            <cell.icon aria-hidden="true" className="size-3.5 shrink-0" />
+            {cell.label}
+          </dt>
+          <dd
+            className={cn(
+              "m-0 truncate text-title-sm font-medium tabular-nums",
+              cell.warn && "text-warning",
+            )}
+          >
+            {cell.value}
+          </dd>
         </div>
       ))}
-    </div>
+    </dl>
   );
 }
 

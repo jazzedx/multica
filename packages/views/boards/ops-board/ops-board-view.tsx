@@ -138,7 +138,7 @@ export function OpsBoardView({
   const pulseKey = `${board.dataUpdatedAt}`;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <OpsFleetSummary assessed={assessed} total={board.total} />
 
       {board.failures.length > 0 || pending > 0 ? (

@@ -51,7 +51,7 @@ const N = {
   delivery: "Project delivery",
   efficiency: "Delivery efficiency",
   missions: "Task breakdown",
-  pipeline: "Code pipeline",
+  pipeline: "Code activity",
   ops: "Ops board",
   usage: "Usage & cost",
 };

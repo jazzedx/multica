@@ -216,11 +216,11 @@ export function BoardsPage({ platformView, aiDeliveryView, siliconView }: { plat
         )}
       >
         {boardView === "pipeline" ? (
-          <div className="@container/board mx-auto max-w-400 p-5">
+          <div className="@container/board p-5">
             <PipelineBoardView onHeaderSync={onHeaderSync} />
           </div>
         ) : boardView === "ops" ? (
-          <div className="@container/board mx-auto max-w-400 p-5">
+          <div className="@container/board p-5">
             <OpsBoardView onHeaderSync={onHeaderSync} />
           </div>
         ) : boardView === "delivery" ? (

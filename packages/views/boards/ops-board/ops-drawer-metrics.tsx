@@ -74,7 +74,7 @@ export function OpsDrawerMetrics({ server }: { server: AssessedOpsServer }) {
   return (
     <div className="grid grid-cols-2 gap-2">
       {cells.map((cell) => (
-        <div key={cell.label} className="rounded-lg border border-border bg-surface px-3 py-2">
+        <div key={cell.label} className="rounded-lg border border-border bg-card px-3 py-2">
           <div className="flex items-center gap-1.5 text-caption text-muted-foreground">
             <cell.icon aria-hidden="true" className="size-3.5" />
             {cell.label}
