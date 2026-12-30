@@ -70,7 +70,7 @@ describe("delivery Gantt model", () => {
     );
     expect(range).toEqual({
       start: calendar.start("2026-12-09"),
-      end: calendar.start("2026-12-14"),
+      end: calendar.start("2026-12-13"),
     });
     expect(deliveryGanttRange([], calendar)).toBeNull();
   });

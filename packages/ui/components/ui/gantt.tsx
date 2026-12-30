@@ -147,7 +147,7 @@ export function GanttChart({
                           right: position === visibleTicks.length - 1 ? 0 : undefined,
                           transform:
                             position === 0
-                              ? "translate(4px, -50%)"
+                              ? "translate(0, -50%)"
                               : position === visibleTicks.length - 1
                                 ? "translate(-100%, -50%)"
                                 : "translate(-50%, -50%)",

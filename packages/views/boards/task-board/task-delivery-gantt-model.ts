@@ -74,7 +74,7 @@ export function deliveryGanttRange(
   const startDay = calendar.date(min);
   const endDay = calendar.date(max);
   const start = calendar.start(shiftCalendarDay(startDay, -1));
-  const end = calendar.start(shiftCalendarDay(endDay, 2));
+  const end = calendar.start(shiftCalendarDay(endDay, 1));
   return { start, end: Math.max(end, start + DAY_MS) };
 }
 
