@@ -1,6 +1,7 @@
 import {
   TEST_RESOURCES,
   mockApiObj,
+  mockIssue,
   mockTimeline,
   createTestQueryClient,
   renderIssueDetail,
@@ -74,6 +75,39 @@ describe("IssueDetail shared agents and unread comments", () => {
     expect(await screen.findByPlaceholderText("Reply to the agent...")).toBeInTheDocument();
     expect(container.querySelector("[data-sidebar-comment-composer]")).not.toBeNull();
     expect(screen.queryByTestId("reply-composer-shell")).toBeNull();
+  });
+
+  it("previews the docked agent reply against its thread root, not the issue assignee", async () => {
+    const taskId = "7d5b3e2d-8a0c-4f3b-8d2e-23456789abcd";
+    const task: AgentTask = {
+      id: taskId, agent_id: "agent-1", runtime_id: "runtime-1", issue_id: "issue-1",
+      status: "completed", priority: 0, created_at: "2026-01-17T00:00:00Z",
+      started_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:00Z",
+      completed_at: "2026-01-17T00:01:00Z", result: null, error: null,
+      trigger_comment_id: "comment-1", delivered_comment_ids: [],
+    };
+    const root = mockTimeline[0]!;
+    const agentReply: TimelineEntry = {
+      ...mockTimeline[1]!, id: "agent-reply", parent_id: root.id, source_task_id: taskId,
+    };
+    mockApiObj.getIssue.mockResolvedValue({ ...mockIssue, assignee_type: "agent", assignee_id: "agent-2" });
+    mockApiObj.listTimeline.mockResolvedValue([root, agentReply]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+    mockApiObj.previewCommentTriggers.mockResolvedValue({
+      agents: [{ id: "agent-1", name: "Claude Agent", source: "thread_parent", reason: "" }],
+      blocked: [],
+    });
+
+    const { container } = renderIssueDetail();
+    await screen.findByText(agentReply.content!);
+    await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
+    const editor = await screen.findByPlaceholderText("Reply to the agent...");
+    fireEvent.change(editor, { target: { value: "please continue" } });
+
+    await waitFor(() =>
+      expect(mockApiObj.previewCommentTriggers).toHaveBeenCalledWith("issue-1", "please continue", root.id, undefined),
+    );
+    await screen.findByRole("button", { name: /Claude Agent trigger/ });
   });
 
   it("lets the docked composer switch from the agent thread to a new conversation", async () => {

@@ -334,6 +334,7 @@ vi.mock("../common/actor-avatar", () => ({
       {actorType}:{actorId}
     </span>
   ),
+  AgentStatusDot: () => null,
 }));
 
 vi.mock("../projects/components/project-picker", () => ({
@@ -388,6 +389,7 @@ export interface IssueDetailMockApi {
   resolveComment: Mock;
   unresolveComment: Mock;
   createIssueCollabTicket: Mock;
+  previewCommentTriggers: Mock;
 }
 
 const mockApiObj: IssueDetailMockApi = vi.hoisted(() => ({
@@ -438,6 +440,7 @@ const mockApiObj: IssueDetailMockApi = vi.hoisted(() => ({
   resolveComment: vi.fn().mockResolvedValue({}),
   unresolveComment: vi.fn().mockResolvedValue({}),
   createIssueCollabTicket: vi.fn().mockResolvedValue({ enabled: false }),
+  previewCommentTriggers: vi.fn().mockResolvedValue({ agents: [], blocked: [] }),
 }));
 
 vi.mock("@multica/core/api", () => ({
@@ -979,5 +982,6 @@ export function resetIssueDetailTestState(): void {
   // Reset project mock — individual tests override per case. Default fixture
   // has project_id: null so getProject is not invoked.
   mockApiObj.getProject.mockReset();
+  mockApiObj.previewCommentTriggers.mockResolvedValue({ agents: [], blocked: [] });
   useIssueSidebarSectionsStore.getState().reset();
 }
