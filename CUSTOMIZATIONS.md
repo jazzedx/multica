@@ -2049,3 +2049,21 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 | `server/internal/handler/experience_feedback.go` | Bind pasted images during creation and check unrelated bindings during upload replay cleanup. |
 | `server/internal/handler/experience_feedback_attachment_access_test.go` | Exercise real detail, download and metadata handlers with mixed evidence and different credentials. |
 | `server/internal/handler/experience_feedback_inline_test.go` | Exercise the CLI download capability, history, creation, edit and replay paths using an isolated database. |
+
+## WeLink delivery log (VTX-524)
+
+- `apps/web/app/[workspaceSlug]/(dashboard)/settings/settings-route-page.tsx` — supply the delivery log slot.
+- `apps/web/app/globals.css` — scan the custom log for Tailwind utilities.
+- `apps/desktop/package.json` — link the shared custom log package.
+- `apps/desktop/src/renderer/src/pages/settings-page.tsx` — supply the same slot in the desktop settings shell.
+- `packages/core/welink-notify/queries.ts` — export the existing delivery decoder.
+- `packages/views/package.json` — expose the existing board scroll container and table pager.
+- `packages/views/settings/components/settings-page.tsx` — give the notification tab a bounded height.
+- `packages/views/welink-notify/index.ts` — expose the slot and shared cell primitives.
+- `packages/views/welink-notify/components/log-tab.tsx` — delegate rendering to the app-provided log.
+- `packages/views/welink-notify/welink-notify-page.tsx` — mount the log for the selected workspace.
+- `packages/views/welink-notify/welink-notify-page.test.tsx` — relocate log assertions alongside the custom component.
+- `server/internal/handler/welink_notify_fork.go` — high-risk seam after workspace authorization, delegate paged reads and reuse the legacy row decoder.
+- `server/migrations/20261230033624_welink_log_workspace_page_idx.{up,down}.sql` — workspace cursor ordering.
+- `server/migrations/20261230033641_welink_log_attempt_idx.{up,down}.sql` — latest attempt per delivery.
+- `server/cmd/migrate/index_cleanups_fork.go` — register retry cleanup for both concurrent indexes.

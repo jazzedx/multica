@@ -17,6 +17,7 @@
 @source "../../../packages/ui/**/*.{ts,tsx}";
 @source "../../../packages/core/**/*.{ts,tsx}";
 @source "../../../packages/views/**/*.{ts,tsx}";
+@source "../../../packages/custom-overview/welink-log/**/*.{ts,tsx}";
 @source "../../../packages/custom-overview/overview/**/*.{ts,tsx}";
 @source "../../../packages/custom-overview/platform-board/**/*.{ts,tsx}";
 @source "../../../packages/custom-requirements/**/*.{ts,tsx}";
