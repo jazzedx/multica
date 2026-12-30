@@ -2,6 +2,7 @@
 
 import type { AiDeliveryKpi } from "./ai-delivery-board-model";
 import { KPI_ICONS } from "./icons";
+import { ProgressRing } from "./progress-ring";
 
 function Sparkline({ label, values }: { label: string; values?: number[] }) {
   const series = values && values.length > 1 ? values : [0, 0, 0, 0, 0, 0, 0];
@@ -43,25 +44,7 @@ function KpiCell({ kpi }: { kpi: AiDeliveryKpi }) {
           <span className="kpi-unit text-caption font-normal text-muted-foreground">{kpi.unit}</span>
         ) : null}
         {ring != null ? (
-          <span className="kpi-ring relative ml-auto inline-flex size-9 shrink-0 items-center justify-center">
-            <svg viewBox="0 0 36 36" className="size-9" aria-hidden="true">
-              <circle cx="18" cy="18" r="14" fill="none" stroke="var(--border)" strokeWidth="3" />
-              <circle
-                cx="18"
-                cy="18"
-                r="14"
-                fill="none"
-                stroke="var(--brand)"
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeDasharray={`${(ring / 100) * 88} 88`}
-                transform="rotate(-90 18 18)"
-              />
-            </svg>
-            <span className="absolute inset-0 grid place-items-center text-caption font-medium text-foreground">
-              {ring}%
-            </span>
-          </span>
+          <ProgressRing value={ring} size={48} className="ml-auto self-center" />
         ) : null}
       </dd>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">

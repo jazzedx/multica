@@ -15,7 +15,7 @@ import { CollectionPageState } from "../../layout/collection-page";
 import { TaskBoardSkeleton } from "../board-skeleton";
 import { useBoardsT } from "../i18n";
 import { TaskBoardToolbar } from "./task-board-toolbar";
-import { TaskDeliveryChart } from "./task-delivery-chart";
+import { TaskDeliveryGantt } from "./task-delivery-gantt";
 import { buildDeliveryChart, buildStageTones } from "./task-delivery-chart-model";
 import { useStatusLabel } from "../../issues/utils/status-label";
 import { stageOrder } from "./task-stage-data";
@@ -31,7 +31,7 @@ import {
 } from "./task-board-scope";
 import type { CollaborationWindow } from "@multica/core/collaboration";
 
-const taskBoardRail = "@container mx-auto w-full max-w-400 px-3 sm:px-5";
+const taskBoardRail = "@container flex min-h-0 w-full flex-1 flex-col gap-3 px-3 py-3 sm:px-5";
 
 export function TaskBoardView({
   index,
@@ -119,7 +119,7 @@ export function TaskBoardView({
 
   if (!index) {
     return (
-      <div className={cn(taskBoardRail, "py-5")}>
+      <div className={taskBoardRail}>
         <TaskBoardSkeleton />
       </div>
     );
@@ -130,31 +130,29 @@ export function TaskBoardView({
       <div
         className={cn(
           taskBoardRail,
-          "space-y-3 pb-5 pt-5 transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
+          "transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
           isPlaceholder && "opacity-60",
         )}
       >
         {index.snapshot.truncated ? (
-          <p className="text-caption text-warning" role="status">
+          <p className="flex-none text-caption text-warning" role="status">
             {t(($) => $.truncated)}
           </p>
         ) : null}
-        <div className="overflow-hidden rounded-xl border bg-card px-3 py-2">
-          <TaskBoardToolbar
-            workflows={workflows}
-            scope={workflowScope}
-            onScopeChange={onWorkflowScopeChange}
-            windowHours={windowHours}
-            onWindowHoursChange={onWindowHoursChange}
-          />
-        </div>
+        <TaskBoardToolbar
+          workflows={workflows}
+          scope={workflowScope}
+          onScopeChange={onWorkflowScopeChange}
+          windowHours={windowHours}
+          onWindowHoursChange={onWindowHoursChange}
+        />
         {projectsQuery.isError || workflowsQuery.isError ? (
-          <p role="alert" className="text-caption text-warning">
+          <p role="alert" className="flex-none text-caption text-warning">
             {t(($) => $.workbench.workflow_error)}
           </p>
         ) : null}
         {chartData ? (
-          <TaskDeliveryChart
+          <TaskDeliveryGantt
             data={chartData}
             nowIso={nowIso}
             order={order}

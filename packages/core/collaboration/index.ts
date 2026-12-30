@@ -11,6 +11,7 @@ export type {
   Collaboration,
   CollaborationIssue,
   CollaborationIssueDuration,
+  CollaborationIssueSpan,
   CollaborationIssueStage,
   CollaborationRun,
   CollaborationRunSource,

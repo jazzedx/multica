@@ -69,19 +69,20 @@ function board() {
   return { index, rows: buildTaskRows(index) };
 }
 describe("workflow activity scope", () => {
-  it("matches each root once including projectless, default and explicitly named projects", () => {
+  it("defaults to every task, including tasks without a workflow, and can narrow to one workflow", () => {
     const { rows } = board();
     const all = workflowScopeFromParam("all", workflows);
     expect(workflowScopeToParam(all, workflows)).toBe("all");
     expect(filterWorkflowRows(rows, all, workflows, projects)).toBe(rows);
     const base = filterWorkflowRows(rows, workflowScopeFromParam(null, workflows), workflows, projects);
-    expect(base.map((r) => r.id).sort()).toEqual(["b", "d", "e"]);
+    expect(base).toBe(rows);
+    expect(base.map((r) => r.id).sort()).toEqual(["a", "b", "c", "d", "e"]);
     expect(
       base
         .filter(isOpenTask)
         .map((r) => r.id)
         .sort(),
-    ).toEqual(["b", "d"]);
+    ).toEqual(["a", "b", "d"]);
     expect(base.filter((r) => isStaleTask(r, now)).map((r) => r.id)).toEqual(["b"]);
     const next = filterWorkflowRows(rows, workflowScopeFromParam("second", workflows), workflows, projects);
     expect(next.map((r) => r.id).sort()).toEqual(["a", "c"]);

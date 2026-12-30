@@ -73,6 +73,7 @@ export function stageEntriesForRow(
       queueMs: segments.queueMs,
       visits: 1,
       inProgress: open,
+      spans: [],
     },
   ];
 }

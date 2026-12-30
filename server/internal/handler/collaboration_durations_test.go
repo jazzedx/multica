@@ -149,6 +149,21 @@ func TestCollaborationIssueStagesAggregatesAndReasons(t *testing.T) {
 	if review.DurationMs != time.Hour.Milliseconds() || review.HumanMs != time.Hour.Milliseconds() {
 		t.Fatalf("in_review = %+v, want 1h human wait", review)
 	}
+	if len(progress.Spans) != 2 {
+		t.Fatalf("in_progress spans = %+v, want two visits", progress.Spans)
+	}
+	if progress.Spans[0].DurationMs != 2*time.Hour.Milliseconds() || progress.Spans[0].InProgress {
+		t.Fatalf("first in_progress span = %+v, want 2h finished", progress.Spans[0])
+	}
+	if progress.Spans[1].DurationMs != 2*time.Hour.Milliseconds() || !progress.Spans[1].InProgress {
+		t.Fatalf("second in_progress span = %+v, want 2h in progress", progress.Spans[1])
+	}
+	if progress.Spans[1].StartedAt != "2026-12-10T12:00:00Z" || progress.Spans[1].EndedAt != "2026-12-10T14:00:00Z" {
+		t.Fatalf("second in_progress span dates = %+v, want 12:00 to 14:00 UTC", progress.Spans[1])
+	}
+	if len(review.Spans) != 1 || review.Spans[0].DurationMs != time.Hour.Milliseconds() || review.Spans[0].InProgress {
+		t.Fatalf("in_review spans = %+v, want one finished 1h visit", review.Spans)
+	}
 }
 
 func TestCollaborationIssueStagesSkipsTerminalStatus(t *testing.T) {

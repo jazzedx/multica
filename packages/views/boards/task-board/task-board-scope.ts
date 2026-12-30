@@ -5,9 +5,8 @@ import type { TaskRow } from "../boards-model";
 
 export type WorkflowScope = { kind: "all" } | { kind: "workflow"; workflowId: string };
 
-export function defaultWorkflowScope(workflows: readonly IssueWorkflow[] | undefined): WorkflowScope {
-  const d = defaultWorkflow(workflows);
-  return d ? { kind: "workflow", workflowId: d.id } : { kind: "all" };
+export function defaultWorkflowScope(_workflows: readonly IssueWorkflow[] | undefined): WorkflowScope {
+  return { kind: "all" };
 }
 
 export function workflowScopeFromParam(

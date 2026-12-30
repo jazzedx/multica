@@ -1,8 +1,8 @@
 "use client";
 
-import type { CSSProperties } from "react";
 import type { AiDeliveryTestStage } from "./ai-delivery-board-model";
 import { AgentAvatar } from "./agent-avatar";
+import { ProgressRing } from "./progress-ring";
 import { useAiDeliveryBoardT } from "./i18n";
 
 export function TestCard({ stage }: { stage: AiDeliveryTestStage }) {
@@ -52,23 +52,7 @@ export function TestCard({ stage }: { stage: AiDeliveryTestStage }) {
         <div className="coverage-row">
           {stage.coverage.map((item) => (
             <div key={item.label} className="coverage-item">
-              <div className="donut" style={{ "--pct": item.value } as CSSProperties}>
-                <svg viewBox="0 0 44 44" aria-hidden="true">
-                  <circle cx="22" cy="22" r="16" fill="none" stroke="var(--border)" strokeWidth="4.5" />
-                  <circle
-                    cx="22"
-                    cy="22"
-                    r="16"
-                    fill="none"
-                    stroke="var(--brand)"
-                    strokeWidth="4.5"
-                    strokeLinecap="round"
-                    strokeDasharray={`${(item.value / 100) * 100.5} 100.5`}
-                    transform="rotate(-90 22 22)"
-                  />
-                </svg>
-                <span>{item.value}%</span>
-              </div>
+              <ProgressRing value={item.value} size={72} />
               <span className="coverage-label">{item.label}</span>
             </div>
           ))}
