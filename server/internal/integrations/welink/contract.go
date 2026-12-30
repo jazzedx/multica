@@ -12,8 +12,9 @@ import (
 
 // Events a WeLink notification policy can be configured for.
 const (
-	EventOpsAlert    = "ops_alert"
-	EventBlockedTask = "blocked_task"
+	EventOpsAlert          = "ops_alert"
+	EventBlockedTask       = "blocked_task"
+	EventAgentNotification = "agent_notification"
 )
 
 // Alert levels, ordered critical > warning > info.

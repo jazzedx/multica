@@ -699,3 +699,182 @@ func (w *Worker) Run(ctx context.Context, interval time.Duration) {
 		}
 	}
 }
+
+// AgentNotificationRatePerMinute bounds how many agent-authored cards one
+// recipient can receive in a sliding minute. Retries with the same idempotency
+// key reuse their existing row and never count against the budget.
+const AgentNotificationRatePerMinute = 20
+
+// ErrAgentNotificationRateLimited is returned when one recipient exceeds the
+// per-minute agent notification budget.
+var ErrAgentNotificationRateLimited = errors.New("weLink agent notification rate limit reached")
+
+// AgentNotificationInput describes one notification an agent run wants to send
+// to its initiating member's own WeLink notification center. The recipient is
+// always RecipientUserID (the trusted initiator); no caller-chosen recipient is
+// accepted.
+type AgentNotificationInput struct {
+	WorkspaceID     string
+	RecipientUserID string
+	AgentID         string
+	TaskID          string
+	IdempotencyKey  string
+	Message         Message
+	TTL             time.Duration
+	Now             time.Time
+}
+
+// AgentNotificationResult is the queue row created or reused for a send.
+type AgentNotificationResult struct {
+	ID        string
+	Status    string
+	Duplicate bool
+}
+
+// EnqueueAgentNotification writes one pending queue row for an agent-authored
+// notification. The idempotency key is the dedupe reference: concurrent or
+// repeated calls with the same key reuse the existing row and its delivery id.
+func EnqueueAgentNotification(ctx context.Context, db DBTX, cfg Config, in AgentNotificationInput) (AgentNotificationResult, error) {
+	if in.Now.IsZero() {
+		in.Now = time.Now()
+	}
+	if strings.TrimSpace(in.WorkspaceID) == "" || strings.TrimSpace(in.RecipientUserID) == "" {
+		return AgentNotificationResult{}, errors.New("weLink agent notification: workspace and recipient are required")
+	}
+	if strings.TrimSpace(in.AgentID) == "" || strings.TrimSpace(in.TaskID) == "" {
+		return AgentNotificationResult{}, errors.New("weLink agent notification: agent and task are required")
+	}
+	key := strings.TrimSpace(in.IdempotencyKey)
+	if key == "" {
+		return AgentNotificationResult{}, errors.New("weLink agent notification: idempotency key is required")
+	}
+	msg := in.Message.Normalized()
+	if msg.Title == "" || msg.Content == "" {
+		return AgentNotificationResult{}, errors.New("weLink agent notification: title and content are required")
+	}
+	existing, err := findAgentNotification(ctx, db, in.WorkspaceID, key, in.RecipientUserID)
+	if err != nil {
+		return AgentNotificationResult{}, err
+	}
+	if existing != nil {
+		existing.Duplicate = true
+		return *existing, nil
+	}
+	var recent int
+	if err := db.QueryRow(ctx, `
+		SELECT count(*) FROM welink_push_queue
+		WHERE workspace_id = $1 AND event = $2 AND recipient_kind = 'dm' AND recipient_id = $3
+		  AND created_at > $4`, in.WorkspaceID, EventAgentNotification, in.RecipientUserID, in.Now.Add(-time.Minute)).Scan(&recent); err != nil {
+		return AgentNotificationResult{}, err
+	}
+	if recent >= AgentNotificationRatePerMinute {
+		return AgentNotificationResult{}, ErrAgentNotificationRateLimited
+	}
+	ttl := in.TTL
+	if ttl <= 0 {
+		ttl = cfg.TTLFor(EventAgentNotification)
+	}
+	payload, err := json.Marshal(msg.Payload(""))
+	if err != nil {
+		return AgentNotificationResult{}, err
+	}
+	var result AgentNotificationResult
+	err = db.QueryRow(ctx, `
+		INSERT INTO welink_push_queue (
+			workspace_id, event, event_ref, recipient_kind, recipient_id,
+			payload, status, next_attempt_at, expires_at,
+			source, agent_id, task_id, initiator_user_id, idempotency_key,
+			created_at, updated_at
+		) VALUES (
+			$1, $2, $3, 'dm', $4::text,
+			$5::jsonb, 'pending', $6, $7,
+			'agent', $8::uuid, $9::uuid, $4::uuid, $3::text,
+			$6, $6
+		)
+		ON CONFLICT (workspace_id, event_ref, recipient_kind, recipient_id)
+			WHERE event = 'agent_notification'
+			DO NOTHING
+		RETURNING id::text, status`,
+		in.WorkspaceID, EventAgentNotification, key, in.RecipientUserID,
+		string(payload), in.Now, in.Now.Add(ttl),
+		in.AgentID, in.TaskID).Scan(&result.ID, &result.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		existing, findErr := findAgentNotification(ctx, db, in.WorkspaceID, key, in.RecipientUserID)
+		if findErr != nil {
+			return AgentNotificationResult{}, findErr
+		}
+		if existing == nil {
+			return AgentNotificationResult{}, errors.New("weLink agent notification: conflicting row disappeared")
+		}
+		existing.Duplicate = true
+		return *existing, nil
+	}
+	if err != nil {
+		return AgentNotificationResult{}, err
+	}
+	return result, nil
+}
+
+func findAgentNotification(ctx context.Context, db DBTX, workspaceID, key, recipientID string) (*AgentNotificationResult, error) {
+	var result AgentNotificationResult
+	err := db.QueryRow(ctx, `
+		SELECT id::text, status FROM welink_push_queue
+		WHERE workspace_id = $1 AND event = $2 AND event_ref = $3
+		  AND recipient_kind = 'dm' AND recipient_id = $4
+		ORDER BY created_at ASC, id ASC
+		LIMIT 1`, workspaceID, EventAgentNotification, key, recipientID).Scan(&result.ID, &result.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// AgentDelivery is one agent notification's current queue state plus the latest
+// delivery-log result. It is scoped to the workspace and initiating member.
+type AgentDelivery struct {
+	ID            string
+	Status        string
+	Code          string
+	LastError     string
+	Attempts      int
+	NextAttemptAt *time.Time
+	DeliveredAt   *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+// GetAgentNotification reads one agent notification row for the initiating
+// member. A row belonging to another member or workspace returns (nil, nil),
+// so callers cannot tell whether a foreign delivery id exists.
+func GetAgentNotification(ctx context.Context, db DBTX, workspaceID, initiatorUserID, deliveryID string) (*AgentDelivery, error) {
+	var out AgentDelivery
+	var nextAt, deliveredAt *time.Time
+	err := db.QueryRow(ctx, `
+		SELECT q.id::text, q.status, q.attempts, COALESCE(q.last_error, ''),
+		       COALESCE(l.code, ''), q.next_attempt_at, l.delivered_at, q.created_at, q.updated_at
+		FROM welink_push_queue q
+		LEFT JOIN LATERAL (
+			SELECT code, delivered_at
+			FROM welink_delivery_log dl
+			WHERE dl.queue_id = q.id
+			ORDER BY dl.created_at DESC, dl.id DESC
+			LIMIT 1
+		) l ON true
+		WHERE q.id = $1 AND q.workspace_id = $2 AND q.event = $3
+		  AND q.source = 'agent' AND q.initiator_user_id = $4`,
+		deliveryID, workspaceID, EventAgentNotification, initiatorUserID).Scan(
+		&out.ID, &out.Status, &out.Attempts, &out.LastError,
+		&out.Code, &nextAt, &deliveredAt, &out.CreatedAt, &out.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out.NextAttemptAt = nextAt
+	out.DeliveredAt = deliveredAt
+	return &out, nil
+}

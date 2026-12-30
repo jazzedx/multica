@@ -665,7 +665,10 @@
       "save_failed_toast": "无法保存 MCP 配置",
       "redacted_title": "已配置，但当前不可见",
       "redacted_hint": "只有该智能体的所有者或工作区管理员可以查看此配置。",
-      "dialog_json_help": "以 JSON 编辑完整的服务器配置。"
+      "dialog_json_help": "以 JSON 编辑完整的服务器配置。",
+      "dialog_type_welink": "WeLink 通知",
+      "dialog_type_welink_hint": "内置：发送给发起人本人的 WeLink 账号",
+      "dialog_type_welink_note": "收件人与身份由智能体运行自动解析，无需填写地址或密钥。"
     },
     "runtime_config": {
       "mode_label": "路由模式",

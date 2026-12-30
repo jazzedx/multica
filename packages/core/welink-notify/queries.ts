@@ -9,7 +9,7 @@ import { parseWithFallback } from "../api/schema";
  * the account menu read (VTX-345).
  */
 
-export const WELINK_NOTIFY_EVENTS = ["ops_alert", "blocked_task"] as const;
+export const WELINK_NOTIFY_EVENTS = ["ops_alert", "blocked_task", "agent_notification"] as const;
 export type WelinkNotifyEvent = (typeof WELINK_NOTIFY_EVENTS)[number];
 
 export const WELINK_ALERT_LEVELS = ["critical", "warning", "info"] as const;

@@ -1988,6 +1988,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	}
 	r.Get("/api/poisson/health", h.PoissonQueryHealth)
 	r.Post("/api/poisson/mcp", h.PoissonQueryMCP)
+	// WeLink 通知中心 MCP（VTX-564）：智能体运行用 claim 时签发的任务级 bearer 调用。
+	r.Post("/api/welink/mcp", h.WelinkMCP)
 	// Apps MCP gateway (MUL-8516). Outside the Auth group: a run presents its
 	// task-scoped bearer token, verified by the gateway itself.
 	r.Post("/api/apps/mcp", h.AppsGateway)

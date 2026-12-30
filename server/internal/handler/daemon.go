@@ -3967,6 +3967,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		if mcpConfig, relayNotice, err = h.addRelayMCPForClaim(r.Context(), *task, mcpConfig); err != nil {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
 		}
+		mcpConfig = h.addWelinkMCPForClaim(r.Context(), *task, mcpConfig)
 	}
 	// runtime_config is stored as JSONB and may legitimately be the
 	// empty object `{}` for agents that haven't opted into any
