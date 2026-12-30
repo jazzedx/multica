@@ -776,6 +776,20 @@ describe("comment composers", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
   });
 
+  it("resolves the comment composer's trigger preview against its reply parent", async () => {
+    apiPreviewCommentTriggers.mockResolvedValue({ agents: [] });
+    renderWithProviders(
+      <CommentInput issueId="issue-1" parentId="comment-1" draftKey="reply:issue-1:comment-1" onSubmit={vi.fn().mockResolvedValue(true)} />,
+    );
+
+    activateComposer("comment-composer-shell");
+    fireEvent.change(screen.getByTestId("editor"), { target: { value: "follow up" } });
+
+    await waitFor(() =>
+      expect(apiPreviewCommentTriggers).toHaveBeenCalledWith("issue-1", "follow up", "comment-1", undefined),
+    );
+  });
+
   it("keeps main comment submission wired after removing expand", async () => {
     const { container, onSubmit } = renderCommentInput();
 

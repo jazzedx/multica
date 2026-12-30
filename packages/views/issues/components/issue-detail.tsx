@@ -4540,6 +4540,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     return latest;
   }, [commentRuns, isMobile, isPeek, normalizedTimeline]);
   const dockedThreadDraftKey = dockedAgentThread ? `reply:${id}:${dockedAgentThread.rootId}` as const : undefined;
+  // Quoting a comment inside the docked thread retargets the reply to that
+  // comment; the composer preview must resolve against the same parent.
+  const dockedReplyTargetId = useCommentDraftStore((s) =>
+    dockedThreadDraftKey ? s.drafts[dockedThreadDraftKey]?.replyTarget?.commentId : undefined,
+  );
   // The docked thread's annotations belong to the root comment card, which
   // publishes its editor slot here while its inline reply box is hidden.
   const dockedAnnotation = useThreadAnnotationSlot(dockedThreadDraftKey);
@@ -6410,6 +6415,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   key={`agent-reply:${id}:${dockedAgentThread.rootId}`}
                   issueId={id}
                   draftKey={dockedThreadDraftKey}
+                  parentId={dockedReplyTargetId ?? dockedAgentThread.rootId}
                   annotationComposer={dockedAnnotation?.composer}
                   onEditAnnotation={dockedAnnotation?.editAnnotation}
                   placeholder={t(($) => $.reply.agent_placeholder)}

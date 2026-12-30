@@ -5,6 +5,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { Info, X } from "@multica/ui/icons";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
+import { toast } from "sonner";
 import { StorageLimitNotice } from "../../billing/storage-limit-notice";
 import { ContentEditor, type ContentEditorRef, useFileDropZone, FileDropOverlay, useLazyEditor, useUploadGate, useComposerSubmit } from "../../editor";
 import { SubmitButton } from "@multica/ui/components/common/submit-button";
@@ -70,6 +71,10 @@ interface CommentInputProps {
   annotationComposer?: AnnotationComposerSlot;
   /** Override the draft slot (e.g. a thread reply docked at the bottom). */
   draftKey?: CommentDraftKey;
+  /** Reply parent when this composer answers a thread (e.g. the docked agent
+   *  conversation). The trigger preview and slash-menu targets resolve against
+   *  it, matching where the submitted comment is actually posted. */
+  parentId?: string;
   placeholder?: string;
   /** Mount the editor expanded and focus it once ready (agent conversation dock). */
   autoFocus?: boolean;
@@ -134,6 +139,7 @@ function CommentInput({
   onEditAnnotation,
   annotationComposer,
   draftKey: draftKeyOverride,
+  parentId,
   placeholder: placeholderOverride,
   autoFocus = false,
   prominent = false,
@@ -165,7 +171,14 @@ function CommentInput({
   const composedContent = useMemo(() => composeAnnotatedReply(content, previewAnnotations), [content, previewAnnotations]);
   const canSend = annotations.length ? hasReplyIntent(content, annotations) : !isEmpty;
   const previewContent = canSend || annotationComposer?.pending.note.trim() ? composedContent : "";
-  const triggerPreview = useCommentTriggerPreview({ issueId, content: previewContent });
+  // A thread reply resolves its recipients against the comment it answers.
+  // Before the first annotation is saved, the quoted comment is the target.
+  const previewParentId = parentId === undefined
+    ? undefined
+    : annotations.length === 0
+      ? annotationComposer?.pending.sourceCommentId ?? parentId
+      : parentId;
+  const triggerPreview = useCommentTriggerPreview({ issueId, parentId: previewParentId, content: previewContent });
   // Uploads for this composer session (MUL-5181). Owned by the module-level
   // coordinator and persisted in the draft store, so closing/scrolling the
   // composer away no longer drops an in-flight upload — its result lands in the
@@ -181,7 +194,7 @@ function CommentInput({
     agents: triggerPreview.agents,
     allowSteer: true,
     steerByDefault: steerByDefaultOverride ?? steerTopLevelByDefault,
-    resetKey: draftKey,
+    resetKey: parentId !== undefined ? `${issueId}:${previewParentId}` : draftKey,
   });
   const stopRunsBeforeSend = useStopRunsBeforeSend(issueId);
 
@@ -211,7 +224,12 @@ function CommentInput({
     editorRef.current?.focus();
   }, [autoFocus, lazy.ready]);
   // Inactive shells must not mount query observers or duplicate cold reads.
-  const quickActionMenu = useQuickActionMenu(issueId, { enabled: lazy.active, triggerPreview, previewContent });
+  const quickActionMenu = useQuickActionMenu(issueId, {
+    enabled: lazy.active,
+    parentId: previewParentId,
+    triggerPreview,
+    previewContent,
+  });
   const { isDragOver, dropZoneProps } = useFileDropZone({
     onDrop: lazy.uploadOrQueue,
   });
@@ -276,6 +294,13 @@ function CommentInput({
     afterAccepted: () => (editorScrubbedRef.current ? "blur" : "none"),
     onSubmit: async (content) => {
       editorScrubbedRef.current = false;
+      if (parentId !== undefined) {
+        const currentParentId = useCommentDraftStore.getState().drafts[draftKey]?.replyTarget?.commentId ?? parentId;
+        if (currentParentId !== previewParentId) {
+          toast.error(t(($) => $.reply.recipients_changed));
+          return false;
+        }
+      }
       const { suppressAgentIds, steerTaskIds } = routing;
       // A preview still catching up with an edited @mention can name a
       // recipient this comment no longer addresses: never stop a run on it.
