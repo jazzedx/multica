@@ -12,6 +12,7 @@ const BOARD_VIEW_ICON = {
   workbench: ListChecks,
   platform: Shield,
   "ai-delivery": Bot,
+  silicon: Bot,
 } as const;
 
 /** Same icon as the board's row in the Boards panel (the feature registry). */

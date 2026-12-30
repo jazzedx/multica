@@ -16,7 +16,8 @@
     "./server/boards/config": "./server/boards/config.ts",
     "./platform": "./platform/index.ts",
     "./platform-board": "./platform-board/index.ts",
-    "./ai-delivery-board": "./ai-delivery-board/index.ts"
+    "./ai-delivery-board": "./ai-delivery-board/index.ts",
+    "./silicon-board": "./silicon-board/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",
@@ -25,7 +26,8 @@
     "d3-shape": "catalog:",
     "motion": "catalog:",
     "sonner": "catalog:",
-    "zod": "catalog:"
+    "zod": "catalog:",
+    "three": "catalog:"
   },
   "peerDependencies": {
     "@tanstack/react-query": "catalog:",

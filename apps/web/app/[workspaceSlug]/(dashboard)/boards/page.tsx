@@ -2,6 +2,7 @@
 
 import { AiDeliveryBoardPage } from "@multica/custom-overview/ai-delivery-board";
 import { PlatformBoardPage } from "@multica/custom-overview/platform-board";
+import { SiliconBoardPage } from "@multica/custom-overview/silicon-board";
 import { BoardsPage } from "@multica/views/boards";
 
 // VTX-380 / VTX-529: the board route hands the custom views (platform
@@ -12,6 +13,7 @@ export default function BoardsRoutePage() {
     <BoardsPage
       platformView={<PlatformBoardPage />}
       aiDeliveryView={<AiDeliveryBoardPage />}
+      siliconView={<SiliconBoardPage />}
     />
   );
 }
