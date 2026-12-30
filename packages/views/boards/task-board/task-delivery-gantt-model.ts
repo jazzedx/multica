@@ -5,7 +5,7 @@ export type DeliveryGanttZoom = "day" | "week" | "month";
 
 /** Pixels per day at each zoom; the delivery timeline is always calendar time. */
 export const GANTT_ZOOM_PX_PER_DAY: Record<DeliveryGanttZoom, number> = {
-  day: 36,
+  day: 28,
   week: 14,
   month: 6,
 };
