@@ -79,7 +79,11 @@ export function AiDeliveryBoardPage() {
           {t(($) => $.live)}
         </span>
         {data ? (
-          <span className="tag scope">{t(($) => $.scope_line, { n: data.workspaceTotal })}</span>
+          <span className="tag scope">
+            {workflow === "all"
+              ? t(($) => $.scope_line, { n: data.workspaceTotal })
+              : t(($) => $.workflow_scope_line, { n: data.workspaceTotal })}
+          </span>
         ) : null}
         <span className="tag perm">{t(($) => $.permission_hint)}</span>
         <p className="say">{data?.summary ?? ""}</p>

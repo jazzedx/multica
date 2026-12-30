@@ -34,5 +34,9 @@
   "parallel_label": "5/5 parallel",
   "pipeline_title": "Multi-agent delivery pipeline",
   "workflow_label": "Workflow",
-  "workflow_all": "All workflows"
+  "workflow_all": "All workflows",
+  "ci_recent_title": "Recent checks",
+  "ci_passed": "Passed",
+  "ci_failed": "Failed",
+  "workflow_scope_line": "Workspaces · {n}"
 }

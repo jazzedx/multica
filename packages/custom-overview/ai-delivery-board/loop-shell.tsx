@@ -108,6 +108,7 @@ function WorkGroupCard({ group }: { group: AiDeliveryWorkGroup }) {
 }
 
 function GateCard({ gate }: { gate: AiDeliveryGate }) {
+  const { t } = useAiDeliveryBoardT();
   return (
     <aside className="ci-card" data-flow="ci" data-bus="ci">
       <BotGlyph size={64} tone="purple" />
@@ -131,6 +132,20 @@ function GateCard({ gate }: { gate: AiDeliveryGate }) {
         ))}
       </div>
       <div className="ci-footer">{gate.footer}</div>
+      {gate.recent && gate.recent.length > 0 ? (
+        <div className="ci-recent">
+          <div className="ci-recent-title">{t(($) => $.ci_recent_title)}</div>
+          {gate.recent.map((item) => (
+            <div key={`${item.sha}-${item.time}`} className="ci-recent-item">
+              <span className="ci-recent-sha">{item.sha}</span>
+              <span className={`ci-recent-state ${item.state === "passed" ? "is-passed" : "is-failed"}`}>
+                {item.state === "passed" ? t(($) => $.ci_passed) : t(($) => $.ci_failed)}
+              </span>
+              <span className="ci-recent-time">{item.time}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </aside>
   );
 }

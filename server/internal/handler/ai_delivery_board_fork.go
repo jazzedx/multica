@@ -161,11 +161,18 @@ type AiDeliveryGateCheck struct {
 	Desc string `json:"desc"`
 }
 
+type AiDeliveryGateRecent struct {
+	SHA   string `json:"sha"`
+	State string `json:"state"`
+	Time  string `json:"time"`
+}
+
 type AiDeliveryGate struct {
-	Title    string                `json:"title"`
-	Subtitle string                `json:"subtitle"`
-	Checks   []AiDeliveryGateCheck `json:"checks"`
-	Footer   string                `json:"footer"`
+	Title    string                 `json:"title"`
+	Subtitle string                 `json:"subtitle"`
+	Checks   []AiDeliveryGateCheck  `json:"checks"`
+	Footer   string                 `json:"footer"`
+	Recent   []AiDeliveryGateRecent `json:"recent"`
 }
 
 type AiDeliveryTestAgent struct {
@@ -608,6 +615,38 @@ FROM vcs_commit_status s
 JOIN vcs_connection c ON c.id = s.connection_id
 WHERE ($3::uuid[] IS NULL OR c.workspace_id = ANY($3))`, today, until, workspaceIDs).Scan(&passed, &failed)
 	return passed, failed, err
+}
+
+func (h *Handler) readAiDeliveryRecentCI(ctx context.Context, loc *time.Location, now time.Time, limit int, workspaceIDs []pgtype.UUID) ([]AiDeliveryGateRecent, error) {
+	rows, err := h.DB.Query(ctx, `
+SELECT s.sha, s.state, s.updated_at
+FROM vcs_commit_status s
+JOIN vcs_connection c ON c.id = s.connection_id
+WHERE ($2::uuid[] IS NULL OR c.workspace_id = ANY($2))
+ORDER BY s.updated_at DESC
+LIMIT $1`, limit, workspaceIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	today := now.In(loc).Format("2006-01-02")
+	out := []AiDeliveryGateRecent{}
+	for rows.Next() {
+		var sha, state string
+		var updated time.Time
+		if err := rows.Scan(&sha, &state, &updated); err != nil {
+			return nil, err
+		}
+		if len(sha) > 7 {
+			sha = sha[:7]
+		}
+		stamp := updated.In(loc).Format("15:04")
+		if updated.In(loc).Format("2006-01-02") != today {
+			stamp = updated.In(loc).Format("01-02")
+		}
+		out = append(out, AiDeliveryGateRecent{SHA: sha, State: state, Time: stamp})
+	}
+	return out, rows.Err()
 }
 
 func (h *Handler) readAiDeliveryActiveTasks(ctx context.Context, limit int, issueIDs []pgtype.UUID) ([]aiDeliveryActiveTask, error) {
@@ -1282,6 +1321,11 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
+	ciRecent, err := h.readAiDeliveryRecentCI(ctx, loc, now, 4, filter.WorkspaceIDs)
+	if err != nil {
+		slog.Warn("ai delivery recent CI unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		ciRecent = []AiDeliveryGateRecent{}
+	}
 	activeTasks, err := h.readAiDeliveryActiveTasks(ctx, 3, filter.IssueIDs)
 	if err != nil {
 		slog.Warn("ai delivery active tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
@@ -1546,7 +1590,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 			Hub:         hub,
 			Dev:         AiDeliveryWorkGroup{Key: "03", Title: "开发实现", Subtitle: "编码 → 代码评审 → 单元测试 · 不通过返回修改", Tone: "blue", Status: "在岗", Items: devItems},
 			Fix:         AiDeliveryWorkGroup{Key: "04", Title: "问题修复", Subtitle: "定位 → 修复 → 代码评审 → 回归 · 根因共享给编码", Tone: "red", Status: "在岗", Items: fixItems},
-			CI:          AiDeliveryGate{Title: "门禁检查", Subtitle: "提交即触发", Checks: ciChecks, Footer: fmt.Sprintf("今日通过率 %.1f%%", passRate)},
+			CI:          AiDeliveryGate{Title: "门禁检查", Subtitle: "提交即触发", Checks: ciChecks, Footer: fmt.Sprintf("今日通过率 %.1f%%", passRate), Recent: ciRecent},
 			Test:        testStage,
 			Delivery:    deliveryStage,
 			ClosureRule: AiDeliveryClosureRule{

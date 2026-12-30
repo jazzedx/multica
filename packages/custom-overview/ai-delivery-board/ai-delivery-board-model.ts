@@ -140,6 +140,7 @@ export interface AiDeliveryGate {
   subtitle: string;
   checks: { name: string; desc: string }[];
   footer: string;
+  recent?: { sha: string; state: string; time: string }[];
 }
 
 export interface AiDeliveryTestAgent extends AiDeliveryAgent {

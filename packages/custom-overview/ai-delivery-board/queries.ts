@@ -162,6 +162,9 @@ const gateSchema = z
     subtitle: text,
     checks: z.array(z.object({ name: text, desc: text }).loose()).catch([]),
     footer: text,
+    recent: z
+      .array(z.object({ sha: text, state: text, time: text }).loose())
+      .catch([]),
   })
   .loose();
 const testAgentSchema = agentSchema.extend({ queue: text, desc: text }).loose();

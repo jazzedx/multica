@@ -271,9 +271,11 @@
   font-size: 12.5px;
   font-weight: 500;
   color: var(--ink2);
-  white-space: nowrap;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .ai-delivery-board .kpi-hint {
@@ -1404,6 +1406,60 @@
   color: var(--violet);
   margin-top: 2px;
   white-space: nowrap;
+}
+
+.ai-delivery-board .ci-recent {
+  width: 100%;
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 1px solid #edf1f6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+
+.ai-delivery-board .ci-recent-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--mute);
+}
+
+.ai-delivery-board .ci-recent-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #eef2f7;
+  border-radius: 6px;
+  padding: 3px 5px;
+  background: #fbfcfe;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.ai-delivery-board .ci-recent-sha {
+  font: 600 10px "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  color: var(--ink2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-delivery-board .ci-recent-state {
+  font-weight: 700;
+  margin-left: auto;
+}
+
+.ai-delivery-board .ci-recent-state.is-passed {
+  color: var(--green);
+}
+
+.ai-delivery-board .ci-recent-state.is-failed {
+  color: var(--red);
+}
+
+.ai-delivery-board .ci-recent-time {
+  color: var(--mute);
+  font: 500 9.5px "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
 }
 
 .ai-delivery-board .closure-bar {
