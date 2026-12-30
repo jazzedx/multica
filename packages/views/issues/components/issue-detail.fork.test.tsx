@@ -149,6 +149,81 @@ describe("IssueDetail shared agents and unread comments", () => {
     expect(screen.getByRole("tab", { name: "Reply to agent" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("opens the annotation editor in the docked composer when quoting a comment", async () => {
+    Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1024 });
+    Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 768 });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 600, 400));
+    Range.prototype.getBoundingClientRect = vi.fn(() => new DOMRect(20, 30, 120, 20));
+    Range.prototype.getClientRects = vi.fn(() => [] as unknown as DOMRectList);
+    const taskId = "7d5b3e2d-8a0c-4f3b-8d2e-23456789abcd";
+    const task: AgentTask = {
+      id: taskId, agent_id: "agent-1", runtime_id: "runtime-1", issue_id: "issue-1",
+      status: "completed", priority: 0, created_at: "2026-01-17T00:00:00Z",
+      started_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:00Z",
+      completed_at: "2026-01-17T00:01:00Z", result: null, error: null,
+      trigger_comment_id: "comment-1", delivered_comment_ids: [],
+    };
+    const root = mockTimeline[0]!;
+    const agentReply: TimelineEntry = {
+      ...mockTimeline[1]!, id: "agent-reply", parent_id: root.id, source_task_id: taskId,
+    };
+    mockApiObj.listTimeline.mockResolvedValue([root, agentReply]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+
+    const { container } = renderIssueDetail();
+    await screen.findByText(agentReply.content!);
+    await waitFor(() => expect(container.querySelector("[data-docked-composer-switch]")).not.toBeNull());
+    const source = container.querySelector<HTMLElement>(`[data-comment-content="${root.id}"]`)!;
+    fireEvent.pointerDown(source);
+    const range = document.createRange();
+    range.selectNodeContents(source);
+    act(() => { window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range); });
+    fireEvent.pointerUp(source);
+    fireEvent.click(await screen.findByRole("button", { name: "Add to reply" }));
+
+    expect(await screen.findByPlaceholderText("Add a comment...")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add annotation" })).toBeInTheDocument();
+  });
+
+  it("switches the docked composer to the thread when quoting a comment from New conversation mode", async () => {
+    Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1024 });
+    Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 768 });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 600, 400));
+    Range.prototype.getBoundingClientRect = vi.fn(() => new DOMRect(20, 30, 120, 20));
+    Range.prototype.getClientRects = vi.fn(() => [] as unknown as DOMRectList);
+    const taskId = "7d5b3e2d-8a0c-4f3b-8d2e-23456789abcd";
+    const task: AgentTask = {
+      id: taskId, agent_id: "agent-1", runtime_id: "runtime-1", issue_id: "issue-1",
+      status: "completed", priority: 0, created_at: "2026-01-17T00:00:00Z",
+      started_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:00Z",
+      completed_at: "2026-01-17T00:01:00Z", result: null, error: null,
+      trigger_comment_id: "comment-1", delivered_comment_ids: [],
+    };
+    const root = mockTimeline[0]!;
+    const agentReply: TimelineEntry = {
+      ...mockTimeline[1]!, id: "agent-reply", parent_id: root.id, source_task_id: taskId,
+    };
+    mockApiObj.listTimeline.mockResolvedValue([root, agentReply]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+
+    const { container } = renderIssueDetail();
+    await screen.findByText(agentReply.content!);
+    await waitFor(() => expect(container.querySelector("[data-docked-composer-switch]")).not.toBeNull());
+    fireEvent.click(await screen.findByRole("tab", { name: "New conversation" }));
+    await screen.findByPlaceholderText("Start a new conversation...");
+
+    const source = container.querySelector<HTMLElement>(`[data-comment-content="${root.id}"]`)!;
+    fireEvent.pointerDown(source);
+    const range = document.createRange();
+    range.selectNodeContents(source);
+    act(() => { window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range); });
+    fireEvent.pointerUp(source);
+    fireEvent.click(await screen.findByRole("button", { name: "Add to reply" }));
+
+    expect(await screen.findByPlaceholderText("Add a comment...")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Reply to agent" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("names a shared copy on its failed run and on reports outside the agent directory", async () => {
     const name = "Reviewer · Alex";
     const root = mockTimeline[0]!;

@@ -157,6 +157,8 @@ vi.mock("../../editor", async () => ({
 }));
 
 import { CommentCard } from "./comment-card";
+import { CommentInput } from "./comment-input";
+import { useThreadAnnotationSlot } from "./thread-annotation-bridge";
 
 const entry: TimelineEntry = {
   id: "comment-1",
@@ -473,5 +475,54 @@ describe("comment thread — selection reply", () => {
     expect(useCommentDraftStore.getState().getDraft(draftKey)).toBe("Keep this body");
     expect(useCommentDraftStore.getState().getAnnotations(draftKey)).toEqual([annotation, other]);
     expect(input).toHaveValue("Unconfirmed edit");
+  });
+});
+
+function DockedThreadComposer({ draftKey, onSubmit }: { draftKey: `reply:${string}:${string}`; onSubmit: ComponentProps<typeof CommentInput>["onSubmit"] }) {
+  const slot = useThreadAnnotationSlot(draftKey);
+  return <CommentInput issueId="issue-1" draftKey={draftKey} onSubmit={onSubmit}
+    annotationComposer={slot?.composer} onEditAnnotation={slot?.editAnnotation} />;
+}
+
+// The docked thread composer renders outside the comment card, so the card
+// publishes its annotation editor slot for it while the inline reply box is
+// hidden. "Add to reply" must open the editor there instead of doing nothing.
+describe("docked thread composer — selection reply", () => {
+  it("opens the annotation editor in the docked composer when the inline reply box is hidden", async () => {
+    Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1024 });
+    Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 768 });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 600, 400));
+    Range.prototype.getBoundingClientRect = vi.fn(() => new DOMRect(20, 30, 120, 20));
+    Range.prototype.getClientRects = vi.fn(() => [] as unknown as DOMRectList);
+    const draftKey = "reply:issue-1:comment-1" as const;
+    const onReply = vi.fn().mockResolvedValue("published-reply");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = renderWithI18n(
+      <QueryClientProvider client={qc}>
+        <CommentCard issueId="issue-1" entry={entry} replies={[]} currentUserId="user-1"
+          onReply={onReply} onEdit={vi.fn()} onDelete={vi.fn()} onToggleReaction={vi.fn()}
+          hideReplyComposer />
+        <DockedThreadComposer draftKey={draftKey} onSubmit={onReply} />
+      </QueryClientProvider>,
+    );
+    const source = container.querySelector<HTMLElement>('[data-comment-content="comment-1"]')!;
+    fireEvent.pointerDown(source);
+    const range = document.createRange();
+    range.selectNodeContents(source);
+    act(() => { window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range); });
+    fireEvent.pointerUp(source);
+    fireEvent.click(await screen.findByRole("button", { name: "Add to reply" }));
+
+    // The editor opens in the docked composer, with its send controls.
+    const input = await screen.findByRole("textbox", { name: "Comment" });
+    const popup = within(input.closest("[data-reply-annotation-overlay]")! as HTMLElement);
+    expect(popup.getByRole("button", { name: "Add annotation" })).toBeDisabled();
+    fireEvent.change(input, { target: { value: "Docked note" } });
+    fireEvent.click(popup.getByRole("button", { name: "Add annotation" }));
+
+    await waitFor(() => expect(useCommentDraftStore.getState().getAnnotations(draftKey)).toHaveLength(1));
+    expect(within(container).getByRole("button", { name: "1 annotation" })).toBeInTheDocument();
+    fireEvent.click(within(container).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(onReply).toHaveBeenCalledWith("> Original body\n\nDocked note", undefined, undefined, undefined));
   });
 });
