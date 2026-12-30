@@ -369,8 +369,10 @@ it("creates a group robot recipient group with a WeLink webhook", async () => {
   await userEvent.click(screen.getByTestId("welink-group-new"));
   await userEvent.type(screen.getByTestId("welink-group-name-input"), "告警群机器人");
   await userEvent.click(screen.getByTestId("welink-group-mode-webhook"));
+  const webhookInput = screen.getByTestId("welink-group-webhook-input");
+  expect(webhookInput.getAttribute("placeholder")).toBeNull();
   await userEvent.type(
-    screen.getByTestId("welink-group-webhook-input"),
+    webhookInput,
     "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=group-token&channel=standard",
   );
   await userEvent.click(screen.getByTestId("welink-group-submit"));

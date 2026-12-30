@@ -72,7 +72,6 @@
     "mode_members": "Members",
     "mode_webhook": "Group robot",
     "webhook_label": "Group robot webhook",
-    "webhook_placeholder": "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=…",
     "webhook_hint": "Paste the WeLink group assistant webhook URL; notifications are delivered directly to that group.",
     "webhook_required": "Enter the group robot webhook URL",
     "webhook_invalid": "Enter a valid WeLink group robot webhook URL (it must include the token parameter)",
