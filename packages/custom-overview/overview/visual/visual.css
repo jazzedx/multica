@@ -917,11 +917,10 @@
   }
 }
 
-/* The project table sits inside the overview panel: flat, scrollable, and
-   capped so a long project list does not stretch the whole plot. These live in
-   the utilities layer so they beat the table's own border/overflow classes. */
+/* The project table sits inside the overview panel: flat and laid out in
+   full so every project fills the right canvas instead of scrolling inside a
+   capped box. These live in the utilities layer so they beat the table's own
+   border/overflow classes. */
 @layer utilities {
-  .viz-work-projects [data-delivery-table] { max-height: 600px; overflow-y: auto; border: 0; border-radius: 0; background: transparent; }
-  .viz-work-projects [data-delivery-table] > :first-child { position: sticky; top: 0; z-index: 2; background: var(--viz-bg); }
-  .viz-frame[data-expanded] .viz-work-projects [data-delivery-table] { max-height: none; }
+  .viz-work-projects [data-delivery-table] { border: 0; border-radius: 0; background: transparent; overflow: visible; }
 }
