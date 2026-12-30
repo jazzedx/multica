@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@multica/ui/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
@@ -29,6 +29,8 @@ export type GanttRow = {
   id: string;
   label: ReactNode;
   segments: readonly GanttSegment[];
+  /** Fixed column on the right of the timeline (for example a total). */
+  right?: ReactNode;
   ariaLabel?: string;
   onActivate?: () => void;
 };
@@ -45,6 +47,8 @@ export function GanttChart({
   ticks,
   rows,
   leftWidth = 320,
+  rightWidth = 0,
+  rightHeader,
   rowHeight = 44,
   headerHeight = 32,
   leftHeader,
@@ -53,14 +57,19 @@ export function GanttChart({
   empty,
   surfaceClassName = "bg-card",
   scrollToToday = false,
+  fitWidth = false,
+  segmentGap = 2,
   className,
 }: {
   range: GanttRange;
-  /** Pixels per millisecond; the caller owns the zoom level. */
+  /** Minimum pixels per millisecond; `fitWidth` can stretch the timeline past it. */
   pxPerMs: number;
   ticks: readonly GanttTick[];
   rows: readonly GanttRow[];
   leftWidth?: number;
+  /** Width of the optional sticky column right of the timeline. */
+  rightWidth?: number;
+  rightHeader?: ReactNode;
   rowHeight?: number;
   headerHeight?: number;
   leftHeader?: ReactNode;
@@ -68,26 +77,44 @@ export function GanttChart({
   today?: number;
   ariaLabel?: string;
   empty?: ReactNode;
-  /** Background of the sticky header and label column; match the surface it sits on. */
+  /** Background of the sticky header and label columns; match the surface it sits on. */
   surfaceClassName?: string;
   /** On mount and range changes, bring "today" near the right edge. */
   scrollToToday?: boolean;
+  /** Stretch the timeline to the available width so wide screens leave no blank tail. */
+  fitWidth?: boolean;
+  /** Pixels between adjacent segments, so stage boundaries stay visible. */
+  segmentGap?: number;
   className?: string;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
   const span = Math.max(1, range.end - range.start);
-  const timelineWidth = Math.max(1, Math.ceil(span * pxPerMs));
-  const xOf = (at: number) => (at - range.start) * pxPerMs;
+  const availableTimeline = Math.max(0, viewportWidth - leftWidth - rightWidth);
+  const effectivePxPerMs = fitWidth && availableTimeline > 0 ? Math.max(pxPerMs, availableTimeline / span) : pxPerMs;
+  const timelineWidth = Math.max(1, Math.floor(span * effectivePxPerMs));
+  const xOf = (at: number) => (at - range.start) * effectivePxPerMs;
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const measure = () => setViewportWidth(scroller.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     if (!scrollToToday || today == null) return;
     const scroller = scrollRef.current;
     if (!scroller) return;
-    const visible = scroller.clientWidth - leftWidth;
+    const visible = scroller.clientWidth - leftWidth - rightWidth;
     if (visible <= 0) return;
-    const todayX = (today - range.start) * pxPerMs;
+    const todayX = (today - range.start) * effectivePxPerMs;
     scroller.scrollLeft = Math.max(0, Math.min(timelineWidth - visible, todayX - visible * 0.7));
-  }, [leftWidth, pxPerMs, range.start, scrollToToday, timelineWidth, today]);
+  }, [effectivePxPerMs, leftWidth, range.start, rightWidth, scrollToToday, timelineWidth, today]);
 
   if (rows.length === 0) {
     return (
@@ -98,6 +125,16 @@ export function GanttChart({
   }
 
   const visibleTicks = ticks.filter((tick) => tick.at >= range.start && tick.at <= range.end);
+  const labelByPosition = new Map<number, string>();
+  let lastLabelX = Number.NEGATIVE_INFINITY;
+  visibleTicks.forEach((tick, position) => {
+    if (!tick.label) return;
+    const x = xOf(tick.at);
+    if (position === 0 || x - lastLabelX >= 32) {
+      labelByPosition.set(position, tick.label);
+      lastLabelX = x;
+    }
+  });
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", className)}>
@@ -106,7 +143,7 @@ export function GanttChart({
         className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
         aria-label={ariaLabel}
       >
-        <div style={{ minWidth: leftWidth + timelineWidth }}>
+        <div style={{ minWidth: leftWidth + timelineWidth + rightWidth }}>
           <div
             className="sticky top-0 z-chrome flex border-b border-border"
             style={{ height: headerHeight }}
@@ -126,6 +163,7 @@ export function GanttChart({
             >
               {visibleTicks.map((tick, position) => {
                 const x = xOf(tick.at);
+                const label = labelByPosition.get(position);
                 return (
                   <div
                     key={`${tick.at}-${position}`}
@@ -136,7 +174,7 @@ export function GanttChart({
                     )}
                     style={{ left: x }}
                   >
-                    {tick.label ? (
+                    {label ? (
                       <span
                         className={cn(
                           "absolute top-1/2 whitespace-nowrap px-1 text-micro tabular-nums",
@@ -153,7 +191,7 @@ export function GanttChart({
                                 : "translate(-50%, -50%)",
                         }}
                       >
-                        {tick.label}
+                        {label}
                       </span>
                     ) : null}
                   </div>
@@ -168,6 +206,17 @@ export function GanttChart({
                 />
               ) : null}
             </div>
+            {rightWidth > 0 ? (
+              <div
+                className={cn(
+                  "sticky right-0 z-chrome flex shrink-0 items-center justify-end border-l border-border px-3 text-caption text-muted-foreground",
+                  surfaceClassName,
+                )}
+                style={{ width: rightWidth }}
+              >
+                {rightHeader}
+              </div>
+            ) : null}
           </div>
 
           <div className="relative">
@@ -237,9 +286,22 @@ export function GanttChart({
                             segment={segment}
                             xOf={xOf}
                             timelineWidth={timelineWidth}
+                            gap={segmentGap}
                           />
                         ))}
                       </div>
+                      {rightWidth > 0 ? (
+                        <div
+                          className={cn(
+                            "sticky right-0 z-sticky flex shrink-0 items-center justify-end border-l border-border px-3",
+                            surfaceClassName,
+                            row.onActivate && "group-hover:bg-surface-hover",
+                          )}
+                          style={{ width: rightWidth }}
+                        >
+                          {row.right}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 );
@@ -256,17 +318,22 @@ function GanttSegmentBar({
   segment,
   xOf,
   timelineWidth,
+  gap,
 }: {
   segment: GanttSegment;
   xOf: (at: number) => number;
   timelineWidth: number;
+  gap: number;
 }) {
-  const left = Math.max(0, xOf(segment.start));
-  const right = Math.min(timelineWidth, xOf(segment.end));
-  if (right <= 0 || left >= timelineWidth) return null;
-  const width = Math.max(1, right - left);
+  const rawLeft = Math.max(0, xOf(segment.start));
+  const rawRight = Math.min(timelineWidth, xOf(segment.end));
+  if (rawRight <= 0 || rawLeft >= timelineWidth) return null;
+  const rawWidth = Math.max(1, rawRight - rawLeft);
+  const inset = Math.min(gap, Math.max(0, rawWidth - 1));
+  const left = rawLeft + inset / 2;
+  const width = Math.max(1, rawWidth - inset);
   const className = cn(
-    "absolute top-1/2 h-5 -translate-y-1/2 rounded-sm transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
+    "absolute top-1/2 h-5 -translate-y-1/2 rounded-xs transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
     segment.tone,
     segment.inProgress && "ring-1 ring-foreground/30",
     segment.dimmed && "opacity-20",
