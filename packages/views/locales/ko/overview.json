@@ -623,7 +623,7 @@
   "mission_depth_distribution": "분해 단계 분포",
   "mission_owner_distribution": "담당자 분포",
   "mission_depth_layers": "{{depth}}단계",
-  "mission_forest_hint": "작업에 마우스를 올리면 연결된 체인이 강조되며, 확대하면 작업 상세가 표시됩니다. 클릭하면 상세 패널이 열립니다.",
+  "mission_forest_hint": "스크롤로 이동하고, 작업에 마우스를 올리면 연결된 체인이 강조되며, 확대하면 작업 상세가 표시됩니다. 클릭하면 상세 패널이 열립니다.",
   "mission_aside_title": "분해 개요",
   "mission_detail": "작업 분해 상세",
   "mission_path": "분해 경로",

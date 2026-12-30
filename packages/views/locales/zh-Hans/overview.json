@@ -623,7 +623,7 @@
   "mission_depth_distribution": "主任务拆解深度",
   "mission_owner_distribution": "负责人分布",
   "mission_depth_layers": "{{depth}} 层",
-  "mission_forest_hint": "悬停任务高亮整条关联链路；放大画布查看任务详情，点击任务打开详情面板。",
+  "mission_forest_hint": "滚轮上下浏览，悬停任务高亮整条关联链路；放大查看任务详情，点击任务打开详情面板。",
   "mission_aside_title": "拆解概览",
   "mission_detail": "任务拆解详情",
   "mission_path": "拆解路径",

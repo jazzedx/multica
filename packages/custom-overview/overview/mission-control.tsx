@@ -15,13 +15,15 @@ export function MissionControl({ issues, agents }: MissionControlProps) {
   const selectedId = search.params.get(MISSION_SEARCH);
   const setSelectedId = (id: string | null) => search.update({ [MISSION_SEARCH]: id }, "replace");
   return (
-    <div className="@container/mission">
-      <MissionForest
-        issues={issues}
-        agents={agents}
-        selectedId={selectedId}
-        onSelect={setSelectedId}
-      />
+    <div className="viz-fill-host flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="viz-fill-slot">
+        <MissionForest
+          issues={issues}
+          agents={agents}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+        />
+      </div>
     </div>
   );
 }

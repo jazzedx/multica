@@ -97,6 +97,7 @@ export function OverviewPage() {
     { key: "missions", label: t(($) => $.view_missions), icon: Workflow },
   ];
   const collabBoard = view === "agents" || view === "squads" || view === "tasks";
+  const fullHeight = collabBoard || view === "missions";
   const needsGraph = view === "overview" || view === "missions";
   const needsSquads = needsGraph || view === "usage";
   const issuesQuery = useQuery({ ...workspaceOverviewIssuesOptions(wsId), enabled: !!wsId && needsGraph });
@@ -165,7 +166,7 @@ export function OverviewPage() {
       </PageHeader>
       <PageIntro feature={overviewBoardFeature(view === "overview" ? null : view)} />
 
-      <div className={cn("min-h-0 flex-1 bg-page-canvas", collabBoard ? "overflow-hidden" : "overflow-y-auto")}>
+      <div className={cn("min-h-0 flex-1 bg-page-canvas", fullHeight ? "overflow-hidden" : "overflow-y-auto")}>
           {collabBoard ? (
             <div className={cn("flex h-full min-h-0 flex-col py-3", PAGE_GUTTER)}>
               {view === "agents" ? (
@@ -177,7 +178,14 @@ export function OverviewPage() {
               )}
             </div>
           ) : (
-            <div className={cn("@container/overview py-4 md:py-6", PAGE_GUTTER)}>
+            <div
+              className={cn(
+                view === "missions"
+                  ? "flex h-full min-h-0 flex-col py-3"
+                  : "@container/overview py-4 md:py-6",
+                PAGE_GUTTER,
+              )}
+            >
               {needsGraph && issuesQuery.data?.partial && (
                 <p role="status" className="mb-3 text-label text-warning">
                   {t(($) => $.overview_partial, { loaded: issuesQuery.data.issues.length, total: issuesQuery.data.total })}
