@@ -193,30 +193,8 @@
     gap: 12px;
     min-width: 0;
     min-height: 0;
-    /* The project table uses app tokens; point them at this frame's palette
-       so it follows the day/night toggle like the rest of the plot. */
-    --background: var(--viz-bg);
-    --foreground: var(--viz-ink);
-    --card: var(--viz-bg);
-    --surface: var(--viz-bg);
-    --surface-hover: var(--viz-tint);
-    --surface-selected: var(--viz-active);
-    --muted: var(--viz-tint);
-    --muted-foreground: var(--viz-muted);
-    --border: var(--viz-line);
-    --input: var(--viz-line);
-    --ring: var(--viz-blue);
-    --brand: var(--viz-blue);
-    --brand-foreground: var(--viz-bg);
-    --destructive: var(--viz-red);
-    --warning: var(--viz-amber);
-    --success: var(--viz-green);
-    --info: var(--viz-blue);
   }
   .viz-work-projects > * { min-width: 0; }
-  .viz-work-projects [data-delivery-table] { max-height: 520px; overflow-y: auto; border: 0; border-radius: 0; background: transparent; }
-  .viz-work-projects [data-delivery-table] > :first-child { position: sticky; top: 0; z-index: 2; background: var(--viz-bg); }
-  .viz-frame[data-expanded] .viz-work-projects [data-delivery-table] { max-height: none; }
   .viz-work-legend { display:flex; align-items:center; gap:3px; flex-wrap:wrap; min-width:0; }
   .viz-work-legend button { display:flex; align-items:center; gap:6px; color:var(--viz-muted); font-size:var(--text-caption); border-radius:var(--radius-md); padding:4px 7px; }
   .viz-lanes { flex:1; display:grid; grid-auto-rows:minmax(44px,1fr); overflow:auto; max-height:310px; min-height:135px; scrollbar-width:thin; margin-inline:-5px; padding:4px; align-items:center; }
@@ -663,4 +641,13 @@
     .viz-frame[data-fill] .viz-aside .viz-roster { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
     .viz-frame[data-fill] .viz-aside .viz-feed { flex:1; min-height:0; padding-bottom:12px; }
   }
+}
+
+/* The project table sits inside the overview panel: flat, scrollable, and
+   capped so a long project list does not stretch the whole plot. These live in
+   the utilities layer so they beat the table's own border/overflow classes. */
+@layer utilities {
+  .viz-work-projects [data-delivery-table] { max-height: 600px; overflow-y: auto; border: 0; border-radius: 0; background: transparent; }
+  .viz-work-projects [data-delivery-table] > :first-child { position: sticky; top: 0; z-index: 2; background: var(--viz-bg); }
+  .viz-frame[data-expanded] .viz-work-projects [data-delivery-table] { max-height: none; }
 }
