@@ -149,12 +149,13 @@ type AiDeliveryWorkItem struct {
 }
 
 type AiDeliveryWorkGroup struct {
-	Key      string               `json:"key"`
-	Title    string               `json:"title"`
-	Subtitle string               `json:"subtitle"`
-	Tone     string               `json:"tone"`
-	Status   string               `json:"status"`
-	Items    []AiDeliveryWorkItem `json:"items"`
+	Key        string               `json:"key"`
+	Title      string               `json:"title"`
+	Subtitle   string               `json:"subtitle"`
+	Tone       string               `json:"tone"`
+	Status     string               `json:"status"`
+	AgentCount string               `json:"agentCount"`
+	Items      []AiDeliveryWorkItem `json:"items"`
 }
 
 type AiDeliveryGateCheck struct {
@@ -222,6 +223,7 @@ type AiDeliveryDeliveryStage struct {
 	RecentMerges  []AiDeliveryRecentMerge   `json:"recentMerges"`
 	Progress      int                       `json:"progress"`
 	ProgressLabel string                    `json:"progressLabel"`
+	AgentCount    string                    `json:"agentCount"`
 }
 
 type AiDeliveryClosureSide struct {
@@ -266,6 +268,7 @@ type AiDeliveryWorkspaceOption struct {
 type AiDeliverySnapshot struct {
 	GeneratedAt    string                      `json:"generatedAt"`
 	Workspace      string                      `json:"workspace"`
+	Period         string                      `json:"period"`
 	Workspaces     []AiDeliveryWorkspaceOption `json:"workspaces"`
 	Summary        string                      `json:"summary"`
 	WorkspaceTotal int64                       `json:"workspaceTotal"`
@@ -431,21 +434,138 @@ func agentMatches(name string, keywords []string) bool {
 
 func classifyAgent(name string) string {
 	switch {
-	case agentMatches(name, []string{"总调度", "交付队长", "合并", "merger", "leader", "负责人"}):
+	case agentMatches(name, []string{"总调度", "交付队长", "合并", "merger", "leader", "负责人", "文档", "docs"}):
 		return "deliver"
 	case agentMatches(name, []string{"测试", "验收", "验证", "test", "走查", "质量"}):
 		return "test"
 	case agentMatches(name, []string{"修复", "排查", "bug", "故障", "运维", "巡检", "审查", "审计", "reviewer"}):
 		return "fix"
-	case agentMatches(name, []string{"方案", "架构", "设计", "ux", "ui"}):
+	case agentMatches(name, []string{"方案", "架构", "设计", "ux", "ui", "cad", "三维", "图形", "机械", "电子"}):
 		return "design"
 	case agentMatches(name, []string{"需求", "产品", "规划", "分析", "竞品"}):
 		return "req"
-	case agentMatches(name, []string{"开发", "前端", "后端", "全栈", "dev", "developer", "编码", "研发"}):
+	case agentMatches(name, []string{"开发", "前端", "后端", "全栈", "dev", "developer", "编码", "研发", "数据库", "脚本", "性能", "重构", "codex", "trae", "搭建", "s04", "s05"}):
 		return "dev"
 	default:
 		return "other"
 	}
+}
+
+type aiDeliveryAgentRoleCounts struct {
+	Req     int64
+	Design  int64
+	Dev     int64
+	Fix     int64
+	Test    int64
+	Deliver int64
+}
+
+// readAiDeliveryAgentRoleCounts counts every agent in the same scope as the
+// KPI total. Name keywords assign most agents; unclassified agents fall back to
+// their most frequent recent task stage, then to development.
+func (h *Handler) readAiDeliveryAgentRoleCounts(ctx context.Context, issueIDs []pgtype.UUID) (aiDeliveryAgentRoleCounts, error) {
+	var counts aiDeliveryAgentRoleCounts
+	rows, err := h.DB.Query(ctx, `
+SELECT a.id, a.name
+FROM agent a
+WHERE a.kind = 'user' AND a.archived_at IS NULL
+  AND ($1::uuid[] IS NULL OR EXISTS (
+    SELECT 1 FROM agent_task_queue t WHERE t.agent_id = a.id AND t.issue_id = ANY($1)
+  ))`, issueIDs)
+	if err != nil {
+		return counts, err
+	}
+	type agentRow struct {
+		id   string
+		name string
+	}
+	agents := make([]agentRow, 0)
+	otherIDs := make([]pgtype.UUID, 0)
+	for rows.Next() {
+		var id pgtype.UUID
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return counts, err
+		}
+		agents = append(agents, agentRow{id: uuidToString(id), name: name})
+		if classifyAgent(name) == "other" {
+			otherIDs = append(otherIDs, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return counts, err
+	}
+	activity := map[string]string{}
+	if len(otherIDs) > 0 {
+		actRows, err := h.DB.Query(ctx, `
+SELECT t.agent_id::text,
+       count(*) FILTER (WHERE i.status IN ('backlog', 'todo', 'started_2'))::bigint AS req,
+       count(*) FILTER (WHERE i.status IN ('started_3', 'design'))::bigint AS design,
+       count(*) FILTER (WHERE i.status IN ('in_progress', 'started_4', 'started_7'))::bigint AS dev,
+       count(*) FILTER (WHERE i.status = 'blocked' OR t.status = 'failed')::bigint AS fix,
+       count(*) FILTER (WHERE i.status IN ('in_review', 'started_5', 'verify'))::bigint AS test,
+       count(*) FILTER (WHERE i.status = 'done')::bigint AS deliver
+FROM agent_task_queue t
+JOIN issue i ON i.id = t.issue_id
+WHERE t.agent_id = ANY($1)
+  AND ($2::uuid[] IS NULL OR t.issue_id = ANY($2))
+GROUP BY 1`, otherIDs, issueIDs)
+		if err != nil {
+			return counts, err
+		}
+		for actRows.Next() {
+			var id string
+			var req, design, dev, fix, test, deliver int64
+			if err := actRows.Scan(&id, &req, &design, &dev, &fix, &test, &deliver); err != nil {
+				actRows.Close()
+				return counts, err
+			}
+			bestStage := ""
+			bestCount := int64(0)
+			for stage, n := range map[string]int64{
+				"req": req, "design": design, "dev": dev, "fix": fix, "test": test, "deliver": deliver,
+			} {
+				if n > bestCount {
+					bestStage = stage
+					bestCount = n
+				}
+			}
+			if bestStage != "" {
+				activity[id] = bestStage
+			}
+		}
+		actRows.Close()
+		if err := actRows.Err(); err != nil {
+			return counts, err
+		}
+	}
+	for _, a := range agents {
+		role := classifyAgent(a.name)
+		if role == "other" {
+			if stage, ok := activity[a.id]; ok {
+				role = stage
+			} else {
+				role = "dev"
+			}
+		}
+		switch role {
+		case "req":
+			counts.Req++
+		case "design":
+			counts.Design++
+		case "dev":
+			counts.Dev++
+		case "fix":
+			counts.Fix++
+		case "test":
+			counts.Test++
+		case "deliver":
+			counts.Deliver++
+		}
+	}
+	return counts, nil
 }
 
 func (h *Handler) readAiDeliveryAgents(ctx context.Context, since, today, until time.Time, issueIDs []pgtype.UUID) ([]aiDeliveryAgentStat, error) {
@@ -567,22 +687,26 @@ FROM commits`, workspaceIDs, today, until)
 	return todayLines, todayCommits, totalLines, totalCommits, rows.Err()
 }
 
-func (h *Handler) readAiDeliveryMergedPRs(ctx context.Context, today, until time.Time, tz string, workspaceIDs []pgtype.UUID) (todayMerged, totalMerged int64, spark []int64, err error) {
+func (h *Handler) readAiDeliveryMergedPRs(ctx context.Context, since, until time.Time, tz string, workspaceIDs []pgtype.UUID, periodDays int) (todayMerged, totalMerged int64, spark []int64, err error) {
 	if err := h.DB.QueryRow(ctx, `
 SELECT count(*) FILTER (WHERE state = 'merged' AND pr_updated_at >= $1 AND pr_updated_at < $2)::bigint,
        count(*) FILTER (WHERE state = 'merged')::bigint
 FROM vcs_pull_request
-WHERE ($3::uuid[] IS NULL OR workspace_id = ANY($3))`, today, until, workspaceIDs).Scan(&todayMerged, &totalMerged); err != nil {
+WHERE ($3::uuid[] IS NULL OR workspace_id = ANY($3))`, since, until, workspaceIDs).Scan(&todayMerged, &totalMerged); err != nil {
 		return 0, 0, nil, err
 	}
 	loc := loadViewingLocation(tz)
-	since7 := sinceFromDays(until, 6, loc)
+	sparkDays := periodDays
+	if sparkDays < 7 {
+		sparkDays = 7
+	}
+	sparkStart := sinceFromDays(until, sparkDays-1, loc)
 	rows, err := h.DB.Query(ctx, `
 SELECT to_char(pr_updated_at AT TIME ZONE $1::text, 'YYYY-MM-DD')::text AS day, count(*)::bigint
 FROM vcs_pull_request
 WHERE state = 'merged' AND pr_updated_at >= $2 AND pr_updated_at < $3
   AND ($4::uuid[] IS NULL OR workspace_id = ANY($4))
-GROUP BY 1`, tz, since7, until, workspaceIDs)
+GROUP BY 1`, tz, sparkStart, until, workspaceIDs)
 	if err != nil {
 		return todayMerged, totalMerged, nil, err
 	}
@@ -600,9 +724,13 @@ GROUP BY 1`, tz, since7, until, workspaceIDs)
 		return todayMerged, totalMerged, nil, err
 	}
 	spark = make([]int64, 7)
-	for i := 0; i < 7; i++ {
-		day := until.In(loc).AddDate(0, 0, -(6 - i)).Format("2006-01-02")
-		spark[i] = byDay[day]
+	for i := 0; i < sparkDays; i++ {
+		day := sparkStart.In(loc).AddDate(0, 0, i).Format("2006-01-02")
+		bucket := i * 7 / sparkDays
+		if bucket > 6 {
+			bucket = 6
+		}
+		spark[bucket] += byDay[day]
 	}
 	return todayMerged, totalMerged, spark, nil
 }
@@ -617,14 +745,15 @@ WHERE ($3::uuid[] IS NULL OR c.workspace_id = ANY($3))`, today, until, workspace
 	return passed, failed, err
 }
 
-func (h *Handler) readAiDeliveryRecentCI(ctx context.Context, loc *time.Location, now time.Time, limit int, workspaceIDs []pgtype.UUID) ([]AiDeliveryGateRecent, error) {
+func (h *Handler) readAiDeliveryRecentCI(ctx context.Context, loc *time.Location, now time.Time, limit int, workspaceIDs []pgtype.UUID, since time.Time) ([]AiDeliveryGateRecent, error) {
 	rows, err := h.DB.Query(ctx, `
 SELECT s.sha, s.state, s.updated_at
 FROM vcs_commit_status s
 JOIN vcs_connection c ON c.id = s.connection_id
 WHERE ($2::uuid[] IS NULL OR c.workspace_id = ANY($2))
+  AND s.updated_at >= $3 AND s.updated_at < $4
 ORDER BY s.updated_at DESC
-LIMIT $1`, limit, workspaceIDs)
+LIMIT $1`, limit, workspaceIDs, since, now)
 	if err != nil {
 		return nil, err
 	}
@@ -804,14 +933,15 @@ ORDER BY SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_toke
 	return out, rows.Err()
 }
 
-func (h *Handler) readAiDeliveryRecentMerges(ctx context.Context, loc *time.Location, now time.Time, limit int, workspaceIDs []pgtype.UUID) ([]AiDeliveryRecentMerge, error) {
+func (h *Handler) readAiDeliveryRecentMerges(ctx context.Context, loc *time.Location, now time.Time, limit int, workspaceIDs []pgtype.UUID, since time.Time) ([]AiDeliveryRecentMerge, error) {
 	rows, err := h.DB.Query(ctx, `
 SELECT pr_number, title, pr_updated_at
 FROM vcs_pull_request
 WHERE state = 'merged'
   AND ($2::uuid[] IS NULL OR workspace_id = ANY($2))
+  AND pr_updated_at >= $3 AND pr_updated_at < $4
 ORDER BY pr_updated_at DESC
-LIMIT $1`, limit, workspaceIDs)
+LIMIT $1`, limit, workspaceIDs, since, now)
 	if err != nil {
 		return nil, err
 	}
@@ -838,7 +968,7 @@ LIMIT $1`, limit, workspaceIDs)
 	return out, rows.Err()
 }
 
-func (h *Handler) readAiDeliveryEvents(ctx context.Context, loc *time.Location, limit int, issueIDs []pgtype.UUID) ([]AiDeliveryEvent, error) {
+func (h *Handler) readAiDeliveryEvents(ctx context.Context, loc *time.Location, now time.Time, limit int, issueIDs []pgtype.UUID, since time.Time) ([]AiDeliveryEvent, error) {
 	rows, err := h.DB.Query(ctx, `
 SELECT a.created_at, a.action, a.actor_type,
        COALESCE(ag.name, u.name, '') AS actor_name,
@@ -849,8 +979,9 @@ LEFT JOIN "user" u ON a.actor_type = 'member' AND u.id = a.actor_id
 LEFT JOIN issue i ON i.id = a.issue_id
 WHERE a.action IN ('status_changed', 'task_completed', 'issue_reviewed', 'created', 'task_rerun', 'assignee_changed')
   AND ($2::uuid[] IS NULL OR a.issue_id = ANY($2))
+  AND a.created_at >= $3 AND a.created_at < $4
 ORDER BY a.created_at DESC
-LIMIT $1`, limit, issueIDs)
+LIMIT $1`, limit, issueIDs, since, now)
 	if err != nil {
 		return nil, err
 	}
@@ -920,9 +1051,13 @@ LIMIT $1`, limit, issueIDs)
 		default:
 			continue
 		}
+		stamp := createdAt.In(loc).Format("15:04:05")
+		if createdAt.In(loc).Format("2006-01-02") != now.In(loc).Format("2006-01-02") {
+			stamp = createdAt.In(loc).Format("01-02 15:04")
+		}
 		candidates = append(candidates, candidate{
 			event: AiDeliveryEvent{
-				Time:  createdAt.In(loc).Format("15:04:05"),
+				Time:  stamp,
 				Actor: actor,
 				Text:  text,
 				Tag:   tag,
@@ -995,12 +1130,12 @@ func pickAiDeliveryAgents(pool []aiDeliveryAgentStat, stage string, count int, u
 	return out
 }
 
-func aiDeliveryStageAgents(list []aiDeliveryAgentStat) []AiDeliveryStageAgent {
+func aiDeliveryStageAgents(list []aiDeliveryAgentStat, rangeLabel string) []AiDeliveryStageAgent {
 	out := make([]AiDeliveryStageAgent, 0, len(list))
 	for _, a := range list {
 		out = append(out, AiDeliveryStageAgent{
 			AiDeliveryAgent: AiDeliveryAgent{ID: a.ID, Name: a.Name, AvatarURL: a.AvatarURL, Status: a.Status},
-			Desc:            fmt.Sprintf("近 7 日 %d 次运行", a.Runs),
+			Desc:            fmt.Sprintf("%s %d 次运行", rangeLabel, a.Runs),
 			Done:            a.RunsToday > 0,
 		})
 	}
@@ -1154,6 +1289,30 @@ func (h *Handler) buildAiDeliveryFilter(ctx context.Context, workspaceID string,
 	return filter, nil
 }
 
+type aiDeliveryPeriod struct {
+	Key        string
+	Days       int
+	Start      time.Time
+	Label      string
+	RangeLabel string
+	SparkLabel string
+}
+
+func parseAiDeliveryPeriod(raw string, now time.Time, loc *time.Location) (aiDeliveryPeriod, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "today", "1d", "1":
+		return aiDeliveryPeriod{Key: "today", Days: 1, Start: sinceFromDays(now, 0, loc), Label: "今日", RangeLabel: "今日", SparkLabel: "近 7 日趋势"}, nil
+	case "7d", "7":
+		return aiDeliveryPeriod{Key: "7d", Days: 7, Start: sinceFromDays(now, 6, loc), Label: "7天", RangeLabel: "近 7 日", SparkLabel: "近 7 日趋势"}, nil
+	case "30d", "30":
+		return aiDeliveryPeriod{Key: "30d", Days: 30, Start: sinceFromDays(now, 29, loc), Label: "30天", RangeLabel: "近 30 日", SparkLabel: "近 30 日趋势"}, nil
+	case "90d", "90":
+		return aiDeliveryPeriod{Key: "90d", Days: 90, Start: sinceFromDays(now, 89, loc), Label: "90天", RangeLabel: "近 90 日", SparkLabel: "近 90 日趋势"}, nil
+	default:
+		return aiDeliveryPeriod{}, fmt.Errorf("unknown period: %s", raw)
+	}
+}
+
 func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	_, _, available, err := h.platformAdminViewer(r)
 	if err != nil {
@@ -1170,9 +1329,12 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	tz := h.resolveViewingTZ(r)
 	loc := loadViewingLocation(tz)
 	now := dayWindowNow()
-	today := sinceFromDays(now, 0, loc)
-	since7 := sinceFromDays(now, 6, loc)
 	allTime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	period, periodErr := parseAiDeliveryPeriod(r.URL.Query().Get("period"), now, loc)
+	if periodErr != nil {
+		writeError(w, http.StatusBadRequest, "unknown period")
+		return
+	}
 
 	workspaces, err := h.Queries.ListCompanyWorkspaces(ctx)
 	if err != nil {
@@ -1201,7 +1363,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		workspaceTotal = int64(len(filter.WorkspaceIDs))
 	}
 
-	agents, err := h.readAiDeliveryAgents(ctx, since7, today, now, filter.IssueIDs)
+	agents, err := h.readAiDeliveryAgents(ctx, period.Start, period.Start, now, filter.IssueIDs)
 	if err != nil {
 		slog.Warn("ai delivery agents unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
@@ -1213,37 +1375,43 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	issues, err := h.readAiDeliveryIssueCounts(ctx, today, now, filter.IssueIDs)
+	roleCounts, err := h.readAiDeliveryAgentRoleCounts(ctx, filter.IssueIDs)
+	if err != nil {
+		slog.Warn("ai delivery agent role counts unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
+		return
+	}
+	issues, err := h.readAiDeliveryIssueCounts(ctx, period.Start, now, filter.IssueIDs)
 	if err != nil {
 		slog.Warn("ai delivery issues unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	tasks, err := h.readAiDeliveryTaskCounts(ctx, today, now, filter.IssueIDs)
+	tasks, err := h.readAiDeliveryTaskCounts(ctx, period.Start, now, filter.IssueIDs)
 	if err != nil {
 		slog.Warn("ai delivery tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	todayLines, todayCommits, totalLines, _, err := h.readAiDeliveryCodeStats(ctx, workspaceIDs, today, now)
+	todayLines, todayCommits, totalLines, _, err := h.readAiDeliveryCodeStats(ctx, workspaceIDs, period.Start, now)
 	if err != nil {
 		slog.Warn("ai delivery code unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	todayMerged, totalMerged, spark, err := h.readAiDeliveryMergedPRs(ctx, today, now, tz, filter.WorkspaceIDs)
+	todayMerged, totalMerged, spark, err := h.readAiDeliveryMergedPRs(ctx, period.Start, now, tz, filter.WorkspaceIDs, period.Days)
 	if err != nil {
 		slog.Warn("ai delivery merge requests unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	ciPassed, ciFailed, err := h.readAiDeliveryCI(ctx, today, now, filter.WorkspaceIDs)
+	ciPassed, ciFailed, err := h.readAiDeliveryCI(ctx, period.Start, now, filter.WorkspaceIDs)
 	if err != nil {
 		slog.Warn("ai delivery CI unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	ciRecent, err := h.readAiDeliveryRecentCI(ctx, loc, now, 4, filter.WorkspaceIDs)
+	ciRecent, err := h.readAiDeliveryRecentCI(ctx, loc, now, 4, filter.WorkspaceIDs, period.Start)
 	if err != nil {
 		slog.Warn("ai delivery recent CI unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		ciRecent = []AiDeliveryGateRecent{}
@@ -1254,7 +1422,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	failedTasks, err := h.readAiDeliveryFailedTasks(ctx, today, now, 12, filter.IssueIDs)
+	failedTasks, err := h.readAiDeliveryFailedTasks(ctx, period.Start, now, 12, filter.IssueIDs)
 	if err != nil {
 		slog.Warn("ai delivery failed tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
@@ -1272,7 +1440,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	modelsToday, err := h.readAiDeliveryModels(ctx, today, now, filter.WorkspaceIDs)
+	modelsToday, err := h.readAiDeliveryModels(ctx, period.Start, now, filter.WorkspaceIDs)
 	if err != nil {
 		slog.Warn("ai delivery models today unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
@@ -1284,13 +1452,13 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	events, err := h.readAiDeliveryEvents(ctx, loc, 5, filter.IssueIDs)
+	events, err := h.readAiDeliveryEvents(ctx, loc, now, 5, filter.IssueIDs, period.Start)
 	if err != nil {
 		slog.Warn("ai delivery events unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	recentMerges, err := h.readAiDeliveryRecentMerges(ctx, loc, now, 4, filter.WorkspaceIDs)
+	recentMerges, err := h.readAiDeliveryRecentMerges(ctx, loc, now, 4, filter.WorkspaceIDs, period.Start)
 	if err != nil {
 		slog.Warn("ai delivery recent merges unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		recentMerges = []AiDeliveryRecentMerge{}
@@ -1360,7 +1528,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 			Side: []AiDeliveryKpiSide{{Label: "运行中", Value: strconv.FormatInt(working, 10), Tone: "green"}, {Label: "空闲", Value: strconv.FormatInt(idle, 10)}},
 		},
 		{
-			Key: "today-output", Label: "今日代码", Value: todayValue, Unit: todayUnit, Icon: "code", Tone: "green",
+			Key: "today-output", Label: fmt.Sprintf("%s代码", period.Label), Value: todayValue, Unit: todayUnit, Icon: "code", Tone: "green",
 			Side: []AiDeliveryKpiSide{{Label: "提交", Value: fmt.Sprintf("%d 次", todayCommits)}, {Label: "完成", Value: fmt.Sprintf("%d 个", issues.DoneToday)}},
 		},
 		{
@@ -1368,12 +1536,12 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 			Side: []AiDeliveryKpiSide{{Label: "合并请求", Value: fmt.Sprintf("%d 个", totalMerged)}, {Label: "任务", Value: fmt.Sprintf("%d 个", issues.Total)}},
 		},
 		{
-			Key: "today-merge", Label: "今日合入", Value: formatInt(todayMerged), Unit: "个", Icon: "merge", Tone: "teal",
-			Side: []AiDeliveryKpiSide{{Label: "近 7 日趋势", Tone: "spark"}}, Spark: spark,
+			Key: "today-merge", Label: fmt.Sprintf("%s合入", period.Label), Value: formatInt(todayMerged), Unit: "个", Icon: "merge", Tone: "teal",
+			Side: []AiDeliveryKpiSide{{Label: period.SparkLabel, Tone: "spark"}}, Spark: spark,
 		},
 		{
 			Key: "cost", Label: "成本费用", Value: "—", Unit: "元", Icon: "cost", Tone: "red",
-			Side: []AiDeliveryKpiSide{{Label: "今日", Value: "—"}, {Label: "单次合入", Value: "—"}},
+			Side: []AiDeliveryKpiSide{{Label: period.Label, Value: "—"}, {Label: "单次合入", Value: "—"}},
 		},
 		{
 			Key: "progress", Label: "交付进度", Value: strconv.Itoa(progress), Unit: "%", Icon: "target", Tone: "purple", Ring: &ring,
@@ -1407,13 +1575,13 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 
 	requirement := AiDeliveryStage{
 		Key: "01", Title: "需求分析", Subtitle: "需求输入 → 需求文档", Tone: "green",
-		AgentCount: fmt.Sprintf("智能体 %d", len(reqAgents)), Status: "在线", InputsTitle: "输入",
+		AgentCount: fmt.Sprintf("智能体 %d", roleCounts.Req), Status: "在线", InputsTitle: "输入",
 		Inputs: []AiDeliveryStageInput{
 			{Name: "待办", Count: fmt.Sprintf("%d 条", issues.BacklogTodo), Tone: "green"},
 			{Name: "分析中", Count: fmt.Sprintf("%d 项", issues.ReqAnalysis), Tone: "green"},
 			{Name: "阻塞", Count: fmt.Sprintf("%d 项", issues.Blocked), Tone: "amber"},
 		},
-		Agents: aiDeliveryStageAgents(reqAgents),
+		Agents: aiDeliveryStageAgents(reqAgents, period.RangeLabel),
 		Output: AiDeliveryStageOutput{
 			Title: "需求文档", Meta: filter.WorkspaceName,
 			Checks: []string{fmt.Sprintf("待办 %d", issues.BacklogTodo), fmt.Sprintf("分析中 %d", issues.ReqAnalysis), fmt.Sprintf("阻塞 %d", issues.Blocked)},
@@ -1427,13 +1595,13 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	design := AiDeliveryStage{
 		Key: "02", Title: "方案设计", Subtitle: "方案输入 → 设计规格", Tone: "amber",
-		AgentCount: fmt.Sprintf("智能体 %d", len(designAgents)), Status: "在线", InputsTitle: "输入",
+		AgentCount: fmt.Sprintf("智能体 %d", roleCounts.Design), Status: "在线", InputsTitle: "输入",
 		Inputs: []AiDeliveryStageInput{
 			{Name: "方案设计", Count: fmt.Sprintf("%d 项", issues.Design), Tone: "amber"},
 			{Name: "代码仓", Count: fmt.Sprintf("%d 个", repos), Tone: "amber"},
 			{Name: "平台文档", Count: fmt.Sprintf("%d 篇", docs), Tone: "amber"},
 		},
-		Agents: aiDeliveryStageAgents(designAgents),
+		Agents: aiDeliveryStageAgents(designAgents, period.RangeLabel),
 		Output: AiDeliveryStageOutput{
 			Title: "设计规格", Meta: filter.WorkspaceName,
 			Checks: []string{fmt.Sprintf("方案 %d", issues.Design), fmt.Sprintf("开发中 %d", issues.Dev), fmt.Sprintf("阻塞 %d", issues.Blocked)},
@@ -1444,7 +1612,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		Title: "调度中心", Subtitle: "任务拆分 · 分派 · 隔离执行",
 		AutoPull: "自动拉取 · 30 秒", QueueTitle: "待处理任务",
 		Stats: []AiDeliveryHubStat{{Value: strconv.FormatInt(activeCount, 10), Label: "进行中"}, {Value: strconv.FormatInt(issues.Blocked, 10), Label: "阻塞"}},
-		Meta:  fmt.Sprintf("今日完成 %d · 失败 %d · 成功率 %.1f%%", tasks.CompletedToday, tasks.FailedToday, successRate),
+		Meta:  fmt.Sprintf("%s完成 %d · 失败 %d · 成功率 %.1f%%", period.Label, tasks.CompletedToday, tasks.FailedToday, successRate),
 		Queue: queueIssues,
 	}
 	if hubAgent != nil {
@@ -1457,7 +1625,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	devItems := aiDeliveryTaskItems(dedupeAiDeliveryTasks(activeTasks, 3), "开发", false)
 	fixItems := aiDeliveryTaskItems(dedupeAiDeliveryTasks(failedTasks, 2), "修复", true)
 	ciChecks := []AiDeliveryGateCheck{
-		{Name: "流水线", Desc: fmt.Sprintf("今日 %d 次", ciPassed+ciFailed)},
+		{Name: "流水线", Desc: fmt.Sprintf("%s %d 次", period.Label, ciPassed+ciFailed)},
 		{Name: "通过", Desc: fmt.Sprintf("%d 次", ciPassed)},
 		{Name: "失败", Desc: fmt.Sprintf("%d 次", ciFailed)},
 	}
@@ -1472,7 +1640,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	testStage := AiDeliveryTestStage{
 		Key: "05", Title: "测试验证", Subtitle: "功能 · 集成测试", Tone: "cyan",
-		AgentCount: fmt.Sprintf("智能体 %d", len(testAgentItems)), Status: "在线",
+		AgentCount: fmt.Sprintf("智能体 %d", roleCounts.Test), Status: "在线",
 		Agents: testAgentItems,
 		Coverage: []AiDeliveryCoverage{
 			{Value: float64(int(passRate*10)) / 10, Label: "流水线通过率"},
@@ -1483,25 +1651,27 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	deliveryStage := AiDeliveryDeliveryStage{
 		Key: "06", Title: "成果交付", Subtitle: "已合入", Tone: "green", Status: "在线",
 		Counts: []AiDeliveryDeliveryCount{
-			{Value: formatInt(todayMerged), Label: "今日合入"},
+			{Value: formatInt(todayMerged), Label: fmt.Sprintf("%s合入", period.Label)},
 			{Value: formatInt(totalMerged), Label: "累计合入"},
 		},
-		SummaryTitle: fmt.Sprintf("累计合入 %s · 今日 %s", formatInt(totalMerged), formatInt(todayMerged)),
+		SummaryTitle: fmt.Sprintf("累计合入 %s · %s %s", formatInt(totalMerged), period.Label, formatInt(todayMerged)),
 		SummaryChecks: []string{
 			fmt.Sprintf("已合并请求 %d 个", totalMerged),
-			fmt.Sprintf("今日合并 %d 个", todayMerged),
+			fmt.Sprintf("%s合并 %d 个", period.Label, todayMerged),
 			fmt.Sprintf("已交付任务 %d 个", issues.Done),
 		},
 		RecentMerges:  recentMerges,
 		Progress:      progress,
 		ProgressLabel: fmt.Sprintf("已交付 %d / %d 项", issues.Done, issues.Total-issues.Cancelled),
+		AgentCount:    fmt.Sprintf("智能体 %d", roleCounts.Deliver),
 	}
 
 	snapshot := AiDeliverySnapshot{
 		GeneratedAt:    now.UTC().Format(time.RFC3339),
 		Workspace:      filter.Workspace,
 		Workspaces:     filter.Workspaces,
-		Summary:        fmt.Sprintf("今日合入 %d · 交付进度 %d%% · 待审核 %d · 阻塞 %d", todayMerged, progress, issues.Test, issues.Blocked),
+		Period:         period.Key,
+		Summary:        fmt.Sprintf("%s合入 %d · 交付进度 %d%% · 待审核 %d · 阻塞 %d", period.Label, todayMerged, progress, issues.Test, issues.Blocked),
 		WorkspaceTotal: workspaceTotal,
 		KPIs:           kpis,
 		StageNav:       stageNav,
@@ -1510,9 +1680,9 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 			Requirement: requirement,
 			Design:      design,
 			Hub:         hub,
-			Dev:         AiDeliveryWorkGroup{Key: "03", Title: "开发实现", Subtitle: "编码 · 评审 · 单测", Tone: "blue", Status: "在线", Items: devItems},
-			Fix:         AiDeliveryWorkGroup{Key: "04", Title: "问题修复", Subtitle: "定位 · 修复 · 回归", Tone: "red", Status: "在线", Items: fixItems},
-			CI:          AiDeliveryGate{Title: "门禁检查", Subtitle: "提交触发", Checks: ciChecks, Footer: fmt.Sprintf("今日通过率 %.1f%%", passRate), Recent: ciRecent},
+			Dev:         AiDeliveryWorkGroup{Key: "03", Title: "开发实现", Subtitle: "编码 · 评审 · 单测", Tone: "blue", Status: "在线", AgentCount: fmt.Sprintf("智能体 %d", roleCounts.Dev), Items: devItems},
+			Fix:         AiDeliveryWorkGroup{Key: "04", Title: "问题修复", Subtitle: "定位 · 修复 · 回归", Tone: "red", Status: "在线", AgentCount: fmt.Sprintf("智能体 %d", roleCounts.Fix), Items: fixItems},
+			CI:          AiDeliveryGate{Title: "门禁检查", Subtitle: "提交触发", Checks: ciChecks, Footer: fmt.Sprintf("%s通过率 %.1f%%", period.Label, passRate), Recent: ciRecent},
 			Test:        testStage,
 			Delivery:    deliveryStage,
 			ClosureRule: AiDeliveryClosureRule{

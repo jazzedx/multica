@@ -104,9 +104,7 @@ export function useFeedbackSceneCatalog(): {
         label: boardsSection(tFeatureMap(($) => $.sections.boards_engineering)),
         items: [
           { key: "boards.collab.pipeline", label: tBoards(($) => $.nav.pipeline) },
-          { key: "repositories.hub", label: t(($) => $.nav.repositories) },
           { key: "boards.collab.ops", label: tBoards(($) => $.nav.ops) },
-          { key: "servers.hub", label: t(($) => $.nav.servers) },
         ],
       },
       {
@@ -188,8 +186,8 @@ function sceneKeyFromLocation(
   if (pathname.startsWith(p.usage())) return "team.usage";
   if (pathname.startsWith(p.docs())) return "docs.hub";
   if (pathname.startsWith(p.chat())) return "chat.hub";
-  if (pathname.startsWith(p.repositories())) return "repositories.hub";
-  if (pathname.startsWith(p.servers())) return "servers.hub";
+  if (pathname.startsWith(p.repositories())) return "boards.collab.pipeline";
+  if (pathname.startsWith(p.servers())) return "boards.collab.ops";
   if (pathname.startsWith(p.autopilots())) return "autopilots.hub";
   if (pathname.startsWith(p.settings())) return "settings.hub";
   return null;

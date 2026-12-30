@@ -26,7 +26,7 @@
     "idle": "空闲"
   },
   "kpi_aria": "核心指标",
-  "agents_label": "智能体",
+  "agents_label": "智能体 · 前 3",
   "output_label": "产出物",
   "coverage_title": "测试覆盖率",
   "nav_mr_test": "MR → 测试",
@@ -43,5 +43,11 @@
   "recent_merges_title": "最近合入",
   "workspace_label": "工作区",
   "workspace_all": "全部工作区",
-  "workspace_scope_line": "当前工作区 · {{name}}"
+  "workspace_scope_line": "当前工作区 · {{name}}",
+  "test_agents_label": "智能体 · 前 2",
+  "period_label": "时间段",
+  "period_today": "今日",
+  "period_7": "7天",
+  "period_30": "30天",
+  "period_90": "90天"
 }

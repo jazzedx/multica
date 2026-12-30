@@ -96,20 +96,12 @@
       "keywords": "task breakdown, parent tasks, missions, sub-tasks, owner distribution, breakdown depth, level axis, chain highlight"
     },
     "boards_pipeline": {
-      "purpose": "Where each merge request is stuck, and whether builds and deployments succeeded.",
-      "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests"
-    },
-    "boards_code_activity": {
-      "purpose": "Commits, contributors and daily activity of each repository. Repositories are connected in Settings → Code repositories.",
-      "keywords": "code activity, repositories, repos, git, commits"
+      "purpose": "View commit history, contributors and build / deployment information. Repositories are connected in Settings → Code repositories.",
+      "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests, code activity, repositories, repos, commits"
     },
     "boards_ops": {
-      "purpose": "Which servers or services have a problem and what to handle first: alerts and health scores.",
-      "keywords": "ops board, operations, monitoring, health"
-    },
-    "boards_servers": {
-      "purpose": "Each server's CPU, memory, disk and services, one by one. Servers are connected in Settings → Server connections.",
-      "keywords": "servers, hosts, machines"
+      "purpose": "Which servers or services have a problem and what to handle first: alerts, health scores and each server's CPU, memory, disk and services. Servers are connected in Settings → Server connections.",
+      "keywords": "ops board, operations, monitoring, health, servers, hosts, machines"
     },
     "boards_usage": {
       "purpose": "How many tokens agents used and what that cost, by agent and over time.",

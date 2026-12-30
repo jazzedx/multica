@@ -39,8 +39,6 @@ describe("page intro features", () => {
       ...BOARD_VIEWS.map(boardViewFeature),
       overviewBoardFeature(null),
       ...OVERVIEW_BOARD_KEYS.map(overviewBoardFeature),
-      "boards_code_activity",
-      "boards_servers",
       "chat_history",
     ] as const;
     for (const id of ids) {

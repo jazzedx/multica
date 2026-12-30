@@ -14,6 +14,7 @@ import { PipelineSummaryStrip } from "./pipeline-summary-strip";
 import { PipelineMergeTable, type PipelineMergeTab } from "./pipeline-merge-table";
 import { PipelineBoardHeader } from "./pipeline-board-header";
 import { PipelineDailyChart } from "./pipeline-daily-chart";
+import { PipelineContributors } from "./pipeline-contributors";
 import { PipelineCommitTable } from "./pipeline-commit-table";
 import { PipelineCicdPanel, liveBuild } from "./pipeline-cicd-panel";
 import { TablePager } from "../../common/table-pager";
@@ -205,7 +206,7 @@ export function PipelineBoardView({
         repositoryId={activity.repositoryId}
         onRepositoryChange={(id) => filters.update({ repository: id })}
         period={filters.period}
-        onPeriodChange={(days) => filters.update({ days })}
+        onPeriodChange={(days) => filters.update({ days, since: null, until: null })}
         unconfiguredCount={unconfiguredCount}
       />
 
@@ -257,6 +258,8 @@ export function PipelineBoardView({
       />
 
       <PipelineDailyChart buckets={activity.buckets} loading={reposPending} />
+
+      <PipelineContributors rows={activity.repoRows} loading={reposPending} />
 
       <PipelineCommitTable
         loading={reposPending}

@@ -607,7 +607,10 @@
     "cicd_pending_deploy": "{{count}} 个提交尚未部署",
     "cicd_pending_deploy_none": "所有提交已部署",
     "cicd_pending_deploy_tip": "统计主干上晚于最近一次成功部署的提交，不含合并提交",
-    "cicd_pending_deploy_caveat": "部署过程中落地的提交可能被计入，下次部署后自动更新"
+    "cicd_pending_deploy_caveat": "部署过程中落地的提交可能被计入，下次部署后自动更新",
+    "range_custom": "自定义范围",
+    "range_start": "开始日期",
+    "range_end": "结束日期"
   },
   "ops": {
     "drawer_server_detail": "服务器详情",
@@ -785,7 +788,15 @@
     "col_service": "服务",
     "col_state": "状态",
     "service_active": "运行中",
-    "service_failed": "失败"
+    "service_failed": "失败",
+    "drawer_containers": "容器",
+    "drawer_containers_empty": "未上报容器。",
+    "drawer_containers_unavailable": "本次采样未采集容器列表。",
+    "drawer_all_services": "全部服务（{{count}}）",
+    "drawer_services_empty": "未上报服务。",
+    "drawer_services_unavailable": "本次采样未采集服务列表。",
+    "drawer_last_success": "最近一次成功采样 {{time}}",
+    "drawer_agent_access": "智能体访问"
   },
   "delivery": {
     "title": "项目交付",

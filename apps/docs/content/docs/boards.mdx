@@ -1,6 +1,6 @@
 ---
 title: Boards
-description: The Boards panel groups every board, plus Code activity and Servers, into five sections; the Boards page holds five views over the same issues.
+description: The Boards panel groups every board into five sections; the Boards page holds five views over the same issues.
 ---
 
 **Boards** in the rail opens a panel with five sections:
@@ -10,18 +10,18 @@ description: The Boards panel groups every board, plus Code activity and Servers
 | Overview | Overview, My workbench |
 | Delivery | Project delivery, Delivery efficiency, Task breakdown |
 | Collaboration | Agent collaboration, Squad activity, Task timeline (see [Squads](/squads#collaboration-boards)) |
-| Engineering & ops | Code pipeline, Code activity, Ops board, Servers |
+| Engineering & ops | Code pipeline, Ops board |
 | Usage | Usage & cost |
 
-**Code activity** (`/repositories`) and **Servers** (`/servers`) no longer have their own rail entries; they live in the **Engineering & ops** section, at the same addresses.
+Code activity now lives on the **Code pipeline** board and Servers on the **Ops board**; neither has its own sidebar row. The old addresses `/repositories` and `/servers` redirect to the matching board, while repository change details (`/repositories/<id>/activity/<sha>`) and server details (`/servers/<id>`) stay reachable from the boards and Settings.
 
 The **Boards** page holds five views over the same workspace:
 
 - **My workbench** — your own queue: issues waiting on you and what your agents are doing.
 - **Project delivery** — one row per project with its risks and blockers, for reviewing a whole delivery rather than one task. The overview pairs the team's workload on the left (tasks created and completed, agent runs, tokens and reference cost, code) with the project list on the right; below it are priority-weighted contribution, trends and split-screen comparison.
 - **Delivery efficiency** (formerly the task board) — the workspace's issues as columns by status, with the queue, a list view, and run statistics. Its stats show delivery KPIs, a daily run trend, and time per stage (summary and single-task views) with a stage-by-reason split for the selected workflow and period (7 days, 30 days, or all time). With all time, the run trend still draws the last 30 days. **Completed tasks** and **Avg delivery cycle** count a task when it was completed inside the period, and cover only tasks with agent activity in that period. In the stage-by-reason split, each cell is a share of the stage's whole duration: overlapping runs count once, a run comes before waiting for review, and **Other / idle** is the time that neither explains, including runs from before the period.
-- **Code pipeline** (formerly the pipeline board) — activity on the linked repositories: a top strip with the current deployed version and the share of commits produced through Multica agents, CI/CD build and deployment records, daily commits by source, the commit list (filter by source and member, roll up by member), and merged and waiting merge requests. It opens as soon as one repository has answered and says how many are loaded; the figures keep growing until the rest arrive.
-- **Ops board** — health of the connected servers: reachability, peak CPU, memory and disk, and the alerts that need attention (servers are connected in **Settings → Server connections**).
+- **Code pipeline** (formerly the pipeline board) — activity on the linked repositories: a top strip with the current deployed version and the share of commits produced through Multica agents, CI/CD build and deployment records, daily commits by source, contributors (commits, merges and line changes by author, with admin platform-user binding), the commit list (filter by source and member, roll up by member; a commit opens its changed files), and merged and waiting merge requests. The range covers today, 3, 7 and 30 days plus a custom range; a single selected repository can set up watch alerts. It opens as soon as one repository has answered and says how many are loaded; the figures keep growing until the rest arrive.
+- **Ops board** — health of the connected servers: reachability, peak CPU, memory and disk, and the alerts that need attention. Opening a server shows load, disks, containers, services, ports, agent access and failure reasons; admins can manage connections in **Settings → Server connections** (where servers are connected).
 
 Each view has its own address, so a link you send opens the same one: `/boards?view=delivery`. Switching views leaves the rest of the query string alone, and `/boards` with no `view` opens **Delivery efficiency**. Each board refreshes on its own — the delivery board polls about once a minute — and the sync line in the header refreshes immediately when you click it.
 
@@ -89,7 +89,7 @@ The workload board shows tasks and trends while it loads code contributions. Exp
 
 ## Repository contributions
 
-The **Code activity** page counts each commit once within the selected dates. Pull requests are listed separately. When an administrator registers upstream history, the author table separates team and upstream commits by revision ID. Both count toward the total.
+The **Code pipeline** board counts each commit once within the selected dates. Pull requests are listed separately. When an administrator registers upstream history, the author table separates team and upstream commits by revision ID. Both count toward the total.
 
 For a standalone SSH repository, an administrator can share read-only commit statistics with workspace members. If the report is missing or more than 15 minutes old, the board marks coverage as incomplete. These reports omit file changes and pull requests.
 
@@ -115,4 +115,4 @@ The rows show the state (building with a pulse, queued, merged, failed), an **Ex
 
 ## Task breakdown
 
-**Task breakdown** (`/overview?board=missions`) stacks every task in the workspace top to bottom on one shared level axis: X is the breakdown level (level 1, 2, 3, ...), each tree branches left to right, and tasks that were never broken down follow in their own section. The canvas opens zoomed out with tasks drawn as colored dots so the branching structure reads at a glance; zoom in and each task becomes a card with its title, status and owner. Hover any task to highlight its whole linked chain. Click a task or branch to inspect its path, direct subtasks and subtree in the side panel, or to focus that branch. The header counts parent tasks, subtasks, tasks not broken down, the deepest level and owners; the side panel summarizes breakdown depth and owner distribution.
+**Task breakdown** (`/overview?board=missions`) stacks every task in the workspace top to bottom on one shared level axis: X is the breakdown level (level 1, 2, 3, ...), each tree branches left to right, and tasks that were never broken down follow in their own section. The canvas opens zoomed out with tasks drawn as colored dots so the branching structure reads at a glance; zoom in and each task becomes a card with its title, status and owner. Hover any task to highlight its whole linked chain. Click a task or branch to inspect its path, direct subtasks and subtree in the side panel, or to focus that branch. The header counts parent tasks, subtasks, tasks not broken down, the deepest level and owners; the side panel summarizes breakdown depth and owner distribution. Drag or scroll to pan, Ctrl+scroll to zoom.

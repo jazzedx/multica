@@ -478,6 +478,7 @@ export function MissionForest({
   return (
     <PlotFrame
       id="missions"
+      fill
       icon={<ListTree />}
       title={t(($) => $.mission_forest_title)}
       caption={
@@ -589,6 +590,7 @@ export function MissionForest({
           minZoom={FOCUS_FLOOR}
           maxZoom={1.8}
           onClear={clear}
+          wheelPan
           overlay={(camera) => (
             <div className="viz-forest-sticky-axis" aria-hidden="true">
               {layout.axis.map((item) => {

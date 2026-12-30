@@ -113,6 +113,8 @@ export type PipelineMergeRow = {
   title: string;
   createdAt: string | null;
   mergedAt: string;
+  /** Merge commit SHA when the code host reports one; opens the change detail. */
+  sha?: string | null;
   /** Git author name; for agent merges this is the member the agent worked through. */
   author: string;
   origin: PipelineOrigin | null;
@@ -148,6 +150,7 @@ export type PipelineOpenRow = {
   key: string;
   number: number;
   title: string;
+  sha?: string | null;
   author: string;
   origin: PipelineOrigin | null;
   createdAt: string;
@@ -155,6 +158,7 @@ export type PipelineOpenRow = {
   taskId: string | null;
   additions: number | null;
   deletions: number | null;
+  repositoryId?: string;
   repositoryName?: string;
   repositoryProvider?: string;
 };
@@ -222,6 +226,7 @@ export function mapMergeRow(merge: MergeRecord, prefix?: string | null): Pipelin
     title: merge.title,
     createdAt,
     mergedAt,
+    sha: merge.sha ?? null,
     author: merge.author,
     origin: normalizeOrigin(merge.origin),
     additions: merge.additions ?? null,
@@ -352,6 +357,7 @@ export function openRowsFromActivity(
       key: `open-${merge.number}`,
       number: merge.number,
       title: merge.title,
+      sha: merge.sha ?? null,
       author: merge.author,
       origin: normalizeOrigin(merge.origin),
       createdAt,
@@ -359,6 +365,7 @@ export function openRowsFromActivity(
       taskId: resolveTaskId(merge, prefix),
       additions: merge.additions ?? null,
       deletions: merge.deletions ?? null,
+      repositoryId: repository?.id,
       repositoryName: repository?.name,
       repositoryProvider: repository?.provider,
     });

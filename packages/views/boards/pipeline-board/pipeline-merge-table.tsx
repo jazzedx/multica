@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { Button } from "@multica/ui/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@multica/ui/components/ui/tabs";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
+import { useWorkspacePaths } from "@multica/core/paths";
+import { AppLink } from "../../navigation";
 import { cn } from "@multica/ui/lib/utils";
 import type { CollaborationIndex } from "../boards-model";
 import {
@@ -73,9 +75,13 @@ export function PipelineMergeTable({
 }) {
   const { t } = useBoardsT();
   const locale = useLocale();
+  const paths = useWorkspacePaths();
 
   const renderRow = (row: Row) => {
     const at = "mergedAt" in row ? row.mergedAt : row.createdAt;
+    const href = row.repositoryId && row.sha
+      ? paths.repositoryActivity(row.repositoryId, row.sha)
+      : null;
     const day = calendarDateInTz(at, tz);
     const clock = formatActivityClock(at, locale, tz);
     const waiting = "mergedAt" in row ? null : row.waitHours;
@@ -110,10 +116,20 @@ export function PipelineMergeTable({
         ) : null}
         <td className="px-3 py-2">
           <TruncatedTooltip content={`#${row.number} ${row.title}`}>
-            <span className="block min-w-0 truncate">
-              <span className="font-mono font-medium">#{row.number}</span>{" "}
-              <span>{row.title}</span>
-            </span>
+            {href ? (
+              <AppLink
+                href={href}
+                className="block min-w-0 truncate hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="font-mono font-medium">#{row.number}</span>{" "}
+                <span>{row.title}</span>
+              </AppLink>
+            ) : (
+              <span className="block min-w-0 truncate">
+                <span className="font-mono font-medium">#{row.number}</span>{" "}
+                <span>{row.title}</span>
+              </span>
+            )}
           </TruncatedTooltip>
         </td>
         <td className="px-3 py-2">

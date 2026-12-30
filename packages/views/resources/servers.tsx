@@ -1,13 +1,11 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useCurrentMember } from "@multica/core/permissions";
 import {
-  sampleOptions,
-  serverListOptions,
   serverOptions,
   useServerSample,
   type ResourcePort,
@@ -21,10 +19,8 @@ import {
   Cpu,
   HardDrive,
   Layers,
-  Server,
   type IconComponent,
 } from "@multica/ui/icons";
-import { buttonVariants } from "@multica/ui/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -35,9 +31,7 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import { ConnectionModeName } from "../settings/components/relay-access";
 import { ServerAgentAccessLabel } from "./server-agent-access";
-import { AppLink } from "../navigation";
-import { useT } from "../i18n";
-import { TeachingEmptyState } from "../explain";
+import { useBoardsT } from "../boards/i18n";
 import {
   panel,
   QueryState,
@@ -62,10 +56,6 @@ const memoryRate = (sample: ServerSample) =>
   sample.memory
     ? rate(sample.memory.used_bytes, sample.memory.total_bytes)
     : null;
-function mean(values: (number | null)[]) {
-  const known = values.filter((n): n is number => n !== null);
-  return known.length ? known.reduce((s, n) => s + n, 0) / known.length : null;
-}
 function bytes(n: number) {
   if (n < 1024) return `${n} B`;
   const units = ["KiB", "MiB", "GiB", "TiB", "PiB"];
@@ -134,167 +124,12 @@ function Timestamp({ value }: { value?: string | null }) {
     <>—</>
   );
 }
-export function ServersPage() {
-  const ws = useWorkspaceId();
-  const paths = useWorkspacePaths();
-  const t = useResourceText();
-  const { t: settingsText } = useT("settings");
-  const { role } = useCurrentMember(ws);
-  const manage = role === "admin" || role === "owner";
-  // The list carries each server's stored sample, kept fresh by the backend
-  // sampler, so only servers without one need a sample request of their own.
-  const list = useQuery({ ...serverListOptions(ws, true), refetchInterval: 60_000 });
-  const servers = list.data ?? [];
-  const missing = servers.filter((s) => !s.sample);
-  const fetched = useQueries({
-    queries: missing.map((s) => ({
-      ...sampleOptions(ws, s.id),
-      // The list never carries some samples (too large, or past the
-      // response budget), so keep polling a row that already has one; the
-      // server answers from its stored sample. A row whose sample failed is
-      // read again only when it remounts or the user retries.
-      refetchInterval: (query: { state: { data?: unknown } }) =>
-        query.state.data ? 60_000 : (false as const),
-    })),
-  });
-  const fetchedById = new Map(missing.map((s, i) => [s.id, fetched[i]!]));
-  const rows = servers.map((s) => ({
-    server: s,
-    sample: s.sample ?? fetchedById.get(s.id)?.data,
-    query: fetchedById.get(s.id),
-  }));
-  const samples = rows.flatMap(({ sample }) =>
-    sample &&
-    (sample.status === "available" || sample.status === "partial") &&
-    sample.capabilities?.system !== false
-      ? [sample]
-      : [],
-  );
-  const cpu = mean(samples.map((s) => s.cpu_percent));
-  const mem = mean(samples.map(memoryRate));
-  const disk = mean(samples.map(diskRate));
-  const sampledServices = samples.filter(
-    (s) => s.services_available ?? s.services.length > 0,
-  );
-  const services = sampledServices.flatMap((s) => s.services);
-  const hasServices = sampledServices.length > 0;
-  const firstRun = list.data?.length === 0;
-  return (
-    <ResourcePage
-      title={t("servers")}
-      intro="boards_servers"
-      actions={
-        manage && !firstRun && (
-          <AppLink
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-            href={`${paths.settings()}?tab=servers`}
-          >
-            {t("manage_connections")}
-          </AppLink>
-        )
-      }
-    >
-      {firstRun ? (
-        <TeachingEmptyState
-          icon={Server}
-          title={t("empty_servers_title")}
-          description={t("empty_servers_desc")}
-          adminAction={
-            <AppLink
-              className={buttonVariants({ size: "sm" })}
-              href={`${paths.settings()}?tab=servers`}
-            >
-              {t("empty_servers_action")}
-            </AppLink>
-          }
-          memberNote={t("empty_servers_member")}
-        />
-      ) : (
-        <QueryState
-          loading={list.isPending}
-          error={list.error}
-          retry={list.refetch}
-        >
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Metric
-              title={t("avg_cpu")}
-              icon={Cpu}
-              value={percent(cpu)}
-              usage={cpu}
-            />
-            <Metric
-              title={t("avg_memory")}
-              icon={Layers}
-              value={percent(mem)}
-              usage={mem}
-            />
-            <Metric
-              title={t("avg_disk")}
-              icon={HardDrive}
-              value={percent(disk)}
-              usage={disk}
-            />
-            <Metric
-              title={t("healthy_services")}
-              icon={Activity}
-              value={
-                hasServices
-                  ? `${services.filter((s) => s.health === "healthy").length}/${services.length}`
-                  : "—"
-              }
-            />
-          </div>
-          {servers.length > 0 && (
-            <p className="text-caption text-muted-foreground">
-              {settingsText(($) => $.resources.averages_basis, {
-                used: samples.length,
-                total: servers.length,
-              })}
-            </p>
-          )}
-          <Section title={t("hosts")}>
-            <div className={cn(panel, "divide-y overflow-hidden")}>
-              {rows.map(({ server: s, sample, query: q }) => {
-                return (
-                  <div key={s.id}>
-                    <AppLink className={rowClass} href={paths.serverDetail(s.id)}>
-                      <Server className="size-8 shrink-0 rounded-md bg-info/10 p-1.5 text-info" />
-                      <div className="min-w-0 flex-1">
-                        <strong className="block truncate text-body">
-                          {s.name}
-                        </strong>
-                        <span className="text-caption text-muted-foreground">
-                          {s.protocol.toUpperCase()} · {s.host}:{s.port}
-                          {manage && <> · <ConnectionModeName mode={s.connection_mode ?? (s.relay_id ? "relay" : "direct")} /></>}
-                        </span>
-                      </div>
-                      {sample && (
-                        <div className="text-right">
-                          <SampleStatus sample={sample} />
-                          <div className="text-caption text-muted-foreground">
-                            <Timestamp value={sample.sampled_at} />
-                          </div>
-                        </div>
-                      )}
-                      {q?.isPending && <small>{t("loading")}</small>}
-                      <ChevronRight className="size-4" />
-                    </AppLink>
-                    {q?.error && <QueryState error={q.error} retry={q.refetch} />}
-                  </div>
-                );
-              })}
-            </div>
-          </Section>
-        </QueryState>
-      )}
-    </ResourcePage>
-  );
-}
 export function ServerDetailPage({ connectionId }: { connectionId: string }) {
   const ws = useWorkspaceId();
   const { role } = useCurrentMember(ws);
   const paths = useWorkspacePaths();
   const t = useResourceText();
+  const { t: tBoards } = useBoardsT();
   const server = useQuery(serverOptions(ws, connectionId));
   const sample = useServerSample(ws, connectionId);
   const data = sample.data;
@@ -302,7 +137,10 @@ export function ServerDetailPage({ connectionId }: { connectionId: string }) {
     <ResourcePage
       title={server.data?.name || t("servers")}
       breadcrumb={t("servers")}
-      back={{ href: paths.servers(), label: t("servers") }}
+      back={{
+        href: `${paths.boards()}?view=ops`,
+        label: tBoards(($) => $.nav.ops),
+      }}
       actions={data && <SampleStatus sample={data} />}
     >
       <QueryState

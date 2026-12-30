@@ -96,20 +96,12 @@
       "keywords": "任務拆解, 主任務, 子任務, 負責人分布, 拆解深度, 層級, 關聯鏈路"
     },
     "boards_pipeline": {
-      "purpose": "Where each merge request is stuck, and whether builds and deployments succeeded.",
-      "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests"
-    },
-    "boards_code_activity": {
-      "purpose": "Commits, contributors and daily activity of each repository. Repositories are connected in Settings → Code repositories.",
-      "keywords": "code activity, repositories, repos, git, commits"
+      "purpose": "查看提交記錄、貢獻者、程式碼活動與建置部署資訊。程式碼倉庫在「設定 → 程式碼倉庫」裡連接。",
+      "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests, code activity, repositories, repos, commits"
     },
     "boards_ops": {
-      "purpose": "Which servers or services have a problem and what to handle first: alerts and health scores.",
-      "keywords": "ops board, operations, monitoring, health"
-    },
-    "boards_servers": {
-      "purpose": "Each server's CPU, memory, disk and services, one by one. Servers are connected in Settings → Server connections.",
-      "keywords": "servers, hosts, machines"
+      "purpose": "哪些伺服器或服務出了問題、需要先處理什麼：告警、健康評分與伺服器 CPU、記憶體、磁碟和服務明細。伺服器在「設定 → 伺服器連線」裡接入。",
+      "keywords": "ops board, operations, monitoring, health, servers, hosts, machines"
     },
     "boards_usage": {
       "purpose": "How many tokens agents used and what that cost, by agent and over time.",

@@ -236,7 +236,7 @@ export function BoardsPage({ platformView, aiDeliveryView, siliconView }: { plat
             <WorkbenchView key={wsId} onHeaderSync={onHeaderSync} />
           </div>
         ) : boardView === "delivery" ? (
-          <div className="mx-auto max-w-400 p-5">
+          <div className="@container/board p-5">
             <DeliveryBoardView key={wsId} onHeaderSync={onHeaderSync} />
           </div>
         ) : (

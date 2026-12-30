@@ -624,7 +624,7 @@
   "mission_depth_distribution": "Breakdown depth",
   "mission_owner_distribution": "Owner distribution",
   "mission_depth_layers": "{{depth}} levels",
-  "mission_forest_hint": "Hover a task to highlight its chain; zoom in for task details, click a task to open its detail panel.",
+  "mission_forest_hint": "Scroll to browse, hover a task to highlight its chain; zoom in for task details, click a task to open its detail panel.",
   "mission_aside_title": "Breakdown overview",
   "mission_detail": "Task breakdown detail",
   "mission_path": "Breakdown path",

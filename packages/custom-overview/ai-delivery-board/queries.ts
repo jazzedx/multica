@@ -12,6 +12,7 @@ import {
 export interface AiDeliveryBoardQuery {
   tz: string;
   workspace?: string;
+  period?: string;
 }
 
 const text = z.string().catch("");
@@ -153,6 +154,7 @@ const workGroupSchema = z
     subtitle: text,
     tone: z.enum(["blue", "red"]).catch("blue"),
     status: text,
+    agentCount: z.string().optional(),
     items: z.array(workItemSchema).catch([]),
   })
   .loose();
@@ -196,6 +198,7 @@ const deliveryStageSchema = z
       .catch([]),
     progress: count.optional(),
     progressLabel: z.string().optional(),
+    agentCount: z.string().optional(),
   })
   .loose();
 const closureSchema = z
@@ -231,6 +234,7 @@ const snapshotSchema = z
   .object({
     generatedAt: text,
     workspace: text,
+    period: text,
     workspaces: z
       .array(z.object({ id: text, name: text }).loose())
       .catch([]),
@@ -264,6 +268,7 @@ function enrichAiDeliveryBoard(snapshot: AiDeliverySnapshot): AiDeliverySnapshot
   const todayMerged = snapshot.todayMerged ?? 0;
   const kpis = snapshot.kpis.map((kpi) => {
     if (kpi.key !== "cost") return kpi;
+    const periodLabel = kpi.side[0]?.label ?? "今日";
     const todayText = todayCost == null ? "—" : formatMoneyShort(todayCost);
     const totalMoney = totalCost == null ? { value: "—", unit: "元" } : formatMoney(totalCost);
     const perMerge =
@@ -273,7 +278,7 @@ function enrichAiDeliveryBoard(snapshot: AiDeliverySnapshot): AiDeliverySnapshot
       value: totalMoney.value,
       unit: totalMoney.unit,
       side: [
-        { label: "今日", value: todayText },
+        { label: periodLabel, value: todayText },
         { label: "单次合入", value: perMerge },
       ],
     };
@@ -284,6 +289,7 @@ function enrichAiDeliveryBoard(snapshot: AiDeliverySnapshot): AiDeliverySnapshot
 export async function getAiDeliveryBoard(query: AiDeliveryBoardQuery): Promise<AiDeliverySnapshot> {
   const search = new URLSearchParams({ tz: query.tz });
   if (query.workspace && query.workspace !== "all") search.set("workspace", query.workspace);
+  if (query.period && query.period !== "today") search.set("period", query.period);
   const raw = await api.request(`/api/company/ai-delivery-board?${search}`);
   const data = parseWithFallback<AiDeliverySnapshot | null>(
     raw,
@@ -295,10 +301,15 @@ export async function getAiDeliveryBoard(query: AiDeliveryBoardQuery): Promise<A
   return enrichAiDeliveryBoard(data);
 }
 
-export function aiDeliveryBoardOptions(wsId: string, tz: string, workspace = "all") {
+export function aiDeliveryBoardOptions(
+  wsId: string,
+  tz: string,
+  workspace = "all",
+  period = "today",
+) {
   return queryOptions({
-    queryKey: ["ai-delivery-board", wsId, tz, workspace] as const,
-    queryFn: () => getAiDeliveryBoard({ tz, workspace }),
+    queryKey: ["ai-delivery-board", wsId, tz, workspace, period] as const,
+    queryFn: () => getAiDeliveryBoard({ tz, workspace, period }),
     enabled: !!wsId,
     staleTime: AI_DELIVERY_AUTO_REFRESH_MS,
     retry: false,

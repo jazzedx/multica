@@ -99,6 +99,9 @@ function WorkGroupCard({ group }: { group: AiDeliveryWorkGroup }) {
           <h3>{group.title}</h3>
           <p>{group.subtitle}</p>
         </div>
+        {group.agentCount ? (
+          <span className={`pill pill-tone-${group.tone}`}>{group.agentCount}</span>
+        ) : null}
         <span className="status-online">
           <span className="dot" />
           {group.status}
