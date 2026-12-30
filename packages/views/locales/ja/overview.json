@@ -623,7 +623,7 @@
   "mission_depth_distribution": "分解の深さ",
   "mission_owner_distribution": "担当者分布",
   "mission_depth_layers": "{{depth}} 階層",
-  "mission_forest_hint": "タスクにポインターを合わせると関連する連鎖を強調し、ズームで詳細を表示します。クリックで詳細パネルを開きます。",
+  "mission_forest_hint": "スクロールで移動、タスクにポインターを合わせると関連チェーンを強調し、ズームで詳細を表示します。クリックで詳細パネルを開きます。",
   "mission_aside_title": "分解の概要",
   "mission_detail": "タスク分解の詳細",
   "mission_path": "分解の経路",

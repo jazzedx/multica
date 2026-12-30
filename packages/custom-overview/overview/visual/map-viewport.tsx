@@ -49,6 +49,7 @@ type ViewProps = {
   initialMaxScale?: number;
   initialScale?: number;
   initialWidthFit?: boolean;
+  wheelPan?: boolean;
   overlay?: (camera: Camera) => ReactNode;
 };
 
@@ -70,6 +71,7 @@ export function MapViewport({
   initialMaxScale,
   initialScale,
   initialWidthFit,
+  wheelPan,
   overlay,
 }: ViewProps) {
   const { t } = useT("overview");
@@ -187,20 +189,35 @@ export function MapViewport({
     const el = ref.current;
     if (!el) return;
     const wheel = (event: WheelEvent) => {
-      // Ordinary scrolling still belongs to the board, even when the cursor is over the diagram.
-      if (!event.ctrlKey && !event.metaKey) return;
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        const rect = el.getBoundingClientRect();
+        const center = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+        const factor = Math.exp(-limit(event.deltaY, -160, 160) * 0.006);
+        setManual((prev) => {
+          const current = prev ? constrain(prev, scene, box, floor, ceil) : initial;
+          return zoomCamera(current, current.scale * factor, center, scene, box, floor, ceil);
+        });
+        return;
+      }
+      if (!wheelPan) return;
       event.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const center = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-      const factor = Math.exp(-limit(event.deltaY, -160, 160) * 0.006);
+      const dx = event.shiftKey ? event.deltaY : event.deltaX;
+      const dy = event.shiftKey ? 0 : event.deltaY;
       setManual((prev) => {
         const current = prev ? constrain(prev, scene, box, floor, ceil) : initial;
-        return zoomCamera(current, current.scale * factor, center, scene, box, floor, ceil);
+        return constrain(
+          { x: current.x - dx, y: current.y - dy, scale: current.scale },
+          scene,
+          box,
+          floor,
+          ceil,
+        );
       });
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
-  }, [ref, scene, box, initial, floor, ceil]);
+  }, [ref, scene, box, initial, floor, ceil, wheelPan]);
   const finish = (e: PointerEvent) => {
     if (e.pointerId !== drag.current?.pointer) return;
     drag.current = null;

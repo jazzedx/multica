@@ -648,6 +648,7 @@
    zoomed in; hovering highlights the whole chain around a task. */
 @layer components {
   .viz-mission-stage { --stage-height: clamp(540px, min(60cqw, 100dvh - 280px), 780px); grid-template-columns: minmax(0, 1fr) clamp(260px, 25%, 330px); }
+  .viz-frame[data-fill][data-viz="missions"] .viz-aside { overflow-y: auto; overscroll-behavior: contain; }
   .viz-forest-search { width: 200px; flex: 0 1 200px; }
   .viz-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
   .viz-forest-sticky-axis {
