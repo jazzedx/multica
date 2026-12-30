@@ -2032,3 +2032,16 @@ passkeys are available with the upstream email-code and Google sign-in flow.
 - `server/internal/handler/code_host_pull.go` connects typed merge requests to the verified project and existing authenticated transport (high-risk dispatch seam).
 - `server/internal/handler/gitlab_task_integration_test.go` exercises the handler with a synthetic squad retry and a private GitLab fixture.
 - `server/cmd/multica/cmd_repo_api.go` describes the verified numeric project forms in command help.
+
+## server/internal/custom/feedbackattachment
+
+The feedback hub grants access per file. Reviewers can recover eligible legacy
+inline images. Hub tasks require explicit source bindings and use CLI metadata.
+Run the package tests and the handler tests matching `TestFeedbackHub`.
+
+| Integration point | Rationale |
+| --- | --- |
+| `server/internal/handler/experience_feedback_hub.go` | Check viewer and workspace eligibility before applying the shared file policy to web and task requests. |
+| `server/internal/handler/experience_feedback_detail.go` | Recover legacy references and emit cross-workspace web links only for eligible reviewers. |
+| `server/internal/handler/experience_feedback.go` | Reuse the same unrelated-binding check during upload replay cleanup. |
+| `server/internal/handler/experience_feedback_attachment_access_test.go` | Exercise real detail, download and metadata handlers with mixed evidence and different credentials. |

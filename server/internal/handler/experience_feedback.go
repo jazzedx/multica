@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/custom/feedbackattachment"
 	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -1244,14 +1245,6 @@ func queryIntDefault(r *http.Request, key string, def int) int {
 	return n
 }
 
-// feedbackAttachmentHasOtherBinding reports whether an attachment already
-// belongs to another record (issue, comment, chat, task or captured source
-// context). Such a row must never be treated as a retry duplicate.
-func feedbackAttachmentHasOtherBinding(a db.Attachment) bool {
-	return a.IssueID.Valid || a.CommentID.Valid || a.ChatSessionID.Valid ||
-		a.ChatMessageID.Valid || a.TaskID.Valid || a.SourceContextID.Valid
-}
-
 // feedbackActorOwnsAttachment reports whether the acting member or agent
 // uploaded this attachment. Cleanup only ever removes the retry's own upload.
 func feedbackActorOwnsAttachment(a db.Attachment, actor feedbackActor) bool {
@@ -1313,7 +1306,7 @@ func (h *Handler) reconcileReplayAttachments(
 			writeError(w, http.StatusBadRequest, "attachment not found")
 			return nil, false
 		}
-		if feedbackAttachmentHasOtherBinding(att) {
+		if feedbackattachment.HasOtherBinding(att) {
 			writeError(w, http.StatusBadRequest, "attachment not found")
 			return nil, false
 		}
