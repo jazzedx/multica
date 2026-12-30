@@ -117,18 +117,19 @@ function renderTable(props: Partial<React.ComponentProps<typeof DeliveryTable>> 
 }
 
 describe("DeliveryTable", () => {
-  it("puts risks, owners, real task totals and next actions first", () => {
+  it("puts the project, its risks and its real task totals first", () => {
     renderTable();
-    for (const label of ["Project", "Risks & blockers", "Owner / due date", "Tasks completed", "Next step"]) {
+    for (const label of ["Project", "Risks & blockers", "Tasks completed"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
+    expect(screen.queryByText("Owner / due date")).not.toBeInTheDocument();
+    expect(screen.queryByText("Next step")).not.toBeInTheDocument();
     expect(screen.getByText("1/4 done")).toBeInTheDocument();
     expect(screen.queryByText("Deliverable")).not.toBeInTheDocument();
-    expect(screen.getByText("2026-12-20")).toBeInTheDocument();
   });
 
-  it("opens the exact task from the next step, without expanding the project", async () => {
-    const { onOpenIssue, onToggle } = renderTable({
+  it("leaves the project lead and the next step out of the row", () => {
+    renderTable({
       rows: [
         row({
           health: {
@@ -146,9 +147,9 @@ describe("DeliveryTable", () => {
         }),
       ],
     });
-    await userEvent.click(screen.getByText("Accept the result"));
-    expect(onOpenIssue).toHaveBeenCalledWith("id-51");
-    expect(onToggle).not.toHaveBeenCalled();
+    expect(screen.queryByText("Ada Lovelace")).not.toBeInTheDocument();
+    expect(screen.queryByText("Accept the result")).not.toBeInTheDocument();
+    expect(screen.queryByText("2026-12-20")).not.toBeInTheDocument();
   });
 
   it("reveals the delivery fields on expansion", () => {
@@ -216,9 +217,9 @@ describe("DeliveryTable", () => {
     expect(screen.queryByText(/days late/)).not.toBeInTheDocument();
   });
 
-  it("renders the owner from the project's lead", () => {
+  it("does not render the project's lead", () => {
     renderTable();
-    expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
+    expect(screen.queryByText("Ada Lovelace")).not.toBeInTheDocument();
   });
 
   it("toggles a row from its expand button", async () => {
@@ -424,10 +425,11 @@ describe("DeliveryTable", () => {
     expect(screen.getByText("Loading risk tasks…")).toBeInTheDocument();
   });
 
-  it("keeps a project with no lead readable", () => {
+  it("keeps a project with no lead readable without an owner cell", () => {
     renderTable({
       rows: [row({ project: project({ lead_type: null, lead_id: null }) })],
     });
-    expect(screen.getByText("Unassigned")).toBeInTheDocument();
+    expect(screen.queryByText("Unassigned")).not.toBeInTheDocument();
+    expect(screen.getByText("交付包")).toBeInTheDocument();
   });
 });

@@ -1,18 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { motion } from "motion/react";
-import { useReducedMotion } from "@multica/core/appearance";
+import { useState, type ReactNode } from "react";
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
+import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { ArrowUpRight, Bot, CheckCheck, Coins, Gauge, GitBranch, Layers, Pin, Users, X } from "@multica/ui/icons";
 import type { DashboardWorkloadCodeStatus } from "@multica/core/types";
-import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { useT, useLocale } from "../../../i18n";
 import { formatTokenCount } from "../../../common/format-token-count";
 import {
-  activeWorkloadRows,
   referenceCost,
-  sortWorkloadRows,
   workloadCodeNote,
   workloadCodeVisible,
   workloadCompletedHint,
@@ -22,15 +18,11 @@ import {
 } from "./workload-model";
 import { PlotFrame, PlotButton, PlotJump } from "../../../common/plot-frame";
 import { MetricDefinition, useMetricDefinition } from "./metric-definition";
-import { ratios, workSegments, type WorkloadMode } from "./workload-series";
+import { ratios, type WorkloadMode } from "./workload-series";
 
 const colors = {
   aqua: "var(--chart-1)",
-  blue: "var(--chart-2)",
   iris: "var(--chart-3)",
-  muted: "var(--muted-foreground)",
-  red: "var(--destructive)",
-  green: "var(--success)",
   amber: "var(--chart-4)",
 };
 const gaugeKeys = ["issues_created", "runs", "tokens"] as const;
@@ -175,6 +167,8 @@ export function WorkloadPlot({
   selected,
   onSelect,
   onDetails,
+  projects,
+  loading = false,
 }: {
   rows: WorkloadRow[];
   summary: WorkloadSummary;
@@ -184,42 +178,17 @@ export function WorkloadPlot({
   selected: WorkloadRow | undefined;
   onSelect: (id: string | null) => void;
   onDetails: (row: WorkloadRow) => void;
+  /** The project delivery section, shown beside the gauge in place of the member lanes. */
+  projects?: ReactNode;
+  /** Show the frame's loading placeholders while the project section stays live. */
+  loading?: boolean;
 }) {
   const { t } = useT("overview");
   const locale = useLocale();
-  const reduced = useReducedMotion();
-  const [hover, setHover] = useState<string | null>(null);
   const [mode, setMode] = useState<WorkloadMode>("issues_created");
-  const ranked = useMemo(() => sortWorkloadRows(activeWorkloadRows(rows), mode), [rows, mode]);
-  const max = ranked[0]?.[mode] || 1;
-  const person = selected ?? (hover ? ranked.find((d) => d.member_id === hover) : undefined);
+  const person = selected;
   const target = person ?? summary;
-  const legends: Record<WorkloadMode, Array<[string, string]>> = {
-    issues_created: [
-      [t(($) => $.wl_status_done), colors.aqua],
-      [t(($) => $.wl_status_active), colors.blue],
-      [t(($) => $.wl_status_closed), colors.muted],
-    ],
-    issues_completed: [
-      [t(($) => $.viz_in_window), colors.green],
-      [t(($) => $.viz_earlier), colors.blue],
-    ],
-    runs: [
-      [t(($) => $.viz_succeeded), colors.iris],
-      [t(($) => $.viz_failed), colors.red],
-      [t(($) => $.viz_remaining), colors.muted],
-    ],
-    tokens: [
-      [t(($) => $.viz_token_rest), colors.amber],
-      [t(($) => $.viz_include_failed), colors.red],
-    ],
-  };
-  const [highlight, setHighlight] = useState<number | null>(null);
-  const segments = workSegments(target, mode);
-  const choose = (next: WorkloadMode) => {
-    setMode(next);
-    setHighlight(null);
-  };
+  const choose = (next: WorkloadMode) => setMode(next);
   const indicators = [
     {
       key: "issues_created",
@@ -248,25 +217,8 @@ export function WorkloadPlot({
       hint: t(($) => $.wl_reference_cost) + " " + referenceCost(summary),
     },
   ] as const;
-  const current = indicators.find((i) => i.key === mode)!;
   const currentDefinition = useMetricDefinition(mode);
-  const value = (v: number | undefined) =>
-    v === undefined ? "—" : mode === "tokens" ? formatTokenCount(v) : v.toLocaleString(locale);
   const name = person?.name ?? t(($) => $.wl_report_all);
-  const outcome = (row: WorkloadSummary | WorkloadRow) =>
-    row.runs > 0 &&
-    row.runs_succeeded !== undefined &&
-    row.runs_cancelled !== undefined &&
-    row.runs_running !== undefined &&
-    row.runs_queued !== undefined
-      ? t(($) => $.wl_run_mix, {
-          succeeded: row.runs_succeeded,
-          failed: row.runs_failed,
-          cancelledCount: row.runs_cancelled,
-          running: row.runs_running,
-          queued: row.runs_queued,
-        })
-      : null;
   const codeVisible = workloadCodeVisible(rows, codeStatus);
   const codeNoteKey = workloadCodeNote(rows, codeStatus, codeCoverage, codeProjectScoped);
   const coverage = codeCoverage && codeCoverage.connected > 0 ? codeCoverage : null;
@@ -297,216 +249,141 @@ export function WorkloadPlot({
         ) : null
       }
     >
-      <div className="viz-kpis viz-kpis-workload">
-        <MetricDefinition
-          metric="people"
-          render={<div className="viz-kpi" role="group" tabIndex={0} aria-label={t(($) => $.wl_people)} />}
-        >
-          <span>
-            <Users />
-            {t(($) => $.wl_people)}
-          </span>
-          <b>
-            <NumberFlow value={summary.activeMembers} locales={locale} />
-          </b>
-          <small>{t(($) => $.wl_of_members, { total: summary.members })}</small>
-        </MetricDefinition>
-        {indicators.map(({ key, title, icon, hint }) => (
-          <MetricDefinition
-            key={key}
-            metric={key}
-            render={
-              <button
-                type="button"
-                className="viz-kpi"
-                onClick={() => choose(key)}
-                aria-pressed={mode === key}
-                aria-label={title}
-              />
-            }
-          >
-            <span>
-              {icon}
-              {title}
-            </span>
-            <b>
-              {key === "tokens" ? (
-                formatTokenCount(summary.tokens)
-              ) : summary[key] === undefined ? (
-                "—"
+      {loading ? (
+        <>
+          <div className="viz-kpis viz-kpis-workload" aria-hidden="true">
+            {Array.from({ length: 6 }, (_, index) => (
+              <div key={index} className="viz-kpi">
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="my-1 h-7 w-24" />
+                <Skeleton className="h-3 w-28" />
+              </div>
+            ))}
+          </div>
+          <div className="viz-work-body">
+            <div className="viz-work-rings" aria-hidden="true">
+              <Skeleton className="mx-auto h-64 w-64 max-w-full rounded-full" />
+            </div>
+            <div className="viz-work-projects">{projects}</div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="viz-kpis viz-kpis-workload">
+            <MetricDefinition
+              metric="people"
+              render={<div className="viz-kpi" role="group" tabIndex={0} aria-label={t(($) => $.wl_people)} />}
+            >
+              <span>
+                <Users />
+                {t(($) => $.wl_people)}
+              </span>
+              <b>
+                <NumberFlow value={summary.activeMembers} locales={locale} />
+              </b>
+              <small>{t(($) => $.wl_of_members, { total: summary.members })}</small>
+            </MetricDefinition>
+            {indicators.map(({ key, title, icon, hint }) => (
+              <MetricDefinition
+                key={key}
+                metric={key}
+                render={
+                  <button
+                    type="button"
+                    className="viz-kpi"
+                    onClick={() => choose(key)}
+                    aria-pressed={mode === key}
+                    aria-label={title}
+                  />
+                }
+              >
+                <span>
+                  {icon}
+                  {title}
+                </span>
+                <b>
+                  {key === "tokens" ? (
+                    formatTokenCount(summary.tokens)
+                  ) : summary[key] === undefined ? (
+                    "—"
+                  ) : (
+                    <NumberFlow value={summary[key]} locales={locale} />
+                  )}
+                </b>
+                <small>{hint}</small>
+              </MetricDefinition>
+            ))}
+            {/* Repository code volume is a workspace total (it comes from connected
+                repositories, not from task-linked pull requests), so it reads as
+                one more headline card rather than a per-member column. */}
+            <MetricDefinition
+              metric="code"
+              render={
+                <div className="viz-kpi viz-kpi-code" role="group" tabIndex={0} aria-label={t(($) => $.wl_code_title)} />
+              }
+              detail={codeVisible
+                ? t(($) => $.wl_code_title) + " · "
+                  + t(($) => $.wl_commits) + " " + (summary.commits ?? 0) + " · "
+                  + t(($) => $.wl_code_merges) + " " + (summary.code_merges ?? 0) + " · "
+                  + t(($) => $.wl_code) + " +" + (summary.code_additions ?? 0) + " −" + (summary.code_deletions ?? 0)
+                  + (coverageNote ? " · " + coverageNote : "")
+                  + (codeNote ? " · " + codeNote : "")
+                : codeNote ?? undefined}
+            >
+              <span>
+                <GitBranch />
+                {t(($) => $.wl_code_title)}
+              </span>
+              {codeVisible ? (
+                <>
+                  <b className="viz-code-volume">
+                    <span>+{(summary.code_additions ?? 0).toLocaleString(locale)}</span>
+                    <span>−{(summary.code_deletions ?? 0).toLocaleString(locale)}</span>
+                  </b>
+                  <small>
+                    {t(($) => $.wl_commits)} <b className="font-medium text-foreground tabular-nums">{summary.commits ?? 0}</b>
+                    {" · "}
+                    {t(($) => $.wl_code_merges)} <b className="font-medium text-foreground tabular-nums">{summary.code_merges ?? 0}</b>
+                    {coverageNote ? " · " + coverageNote : null}
+                  </small>
+                </>
               ) : (
-                <NumberFlow value={summary[key]} locales={locale} />
+                <>
+                  <b>—</b>
+                  <small>
+                    {coverageNote}
+                    {coverageNote && codeNote ? " · " : null}
+                    {codeNote}
+                  </small>
+                </>
               )}
-            </b>
-            <small>{hint}</small>
-          </MetricDefinition>
-        ))}
-        {/* Repository code volume is a workspace total (it comes from connected
-            repositories, not from task-linked pull requests), so it reads as
-            one more headline card rather than a per-member column. */}
-        <MetricDefinition
-          metric="code"
-          render={
-            <div className="viz-kpi viz-kpi-code" role="group" tabIndex={0} aria-label={t(($) => $.wl_code_title)} />
-          }
-          detail={codeVisible
-            ? t(($) => $.wl_code_title) + " · "
-              + t(($) => $.wl_commits) + " " + (summary.commits ?? 0) + " · "
-              + t(($) => $.wl_code_merges) + " " + (summary.code_merges ?? 0) + " · "
-              + t(($) => $.wl_code) + " +" + (summary.code_additions ?? 0) + " −" + (summary.code_deletions ?? 0)
-              + (coverageNote ? " · " + coverageNote : "")
-              + (codeNote ? " · " + codeNote : "")
-            : codeNote ?? undefined}
-        >
-          <span>
-            <GitBranch />
-            {t(($) => $.wl_code_title)}
-          </span>
-          {codeVisible ? (
-            <>
-              <b className="viz-code-volume">
-                <span>+{(summary.code_additions ?? 0).toLocaleString(locale)}</span>
-                <span>−{(summary.code_deletions ?? 0).toLocaleString(locale)}</span>
-              </b>
-              <small>
-                {t(($) => $.wl_commits)} <b className="font-medium text-foreground tabular-nums">{summary.commits ?? 0}</b>
-                {" · "}
-                {t(($) => $.wl_code_merges)} <b className="font-medium text-foreground tabular-nums">{summary.code_merges ?? 0}</b>
-                {coverageNote ? " · " + coverageNote : null}
-              </small>
-            </>
-          ) : (
-            <>
-              <b>—</b>
-              <small>
-                {coverageNote}
-                {coverageNote && codeNote ? " · " : null}
-                {codeNote}
-              </small>
-            </>
-          )}
-        </MetricDefinition>
-      </div>
-      <div className="viz-work-body">
-        <div className="viz-work-rings">
-          <div className="viz-row justify-center gap-1.5">
-            {selected && <Pin className="size-3.5" />}
-            <strong className="truncate font-medium" title={name}>
-              {name}
-            </strong>
+            </MetricDefinition>
           </div>
-          <WorkGauges baseline={person ? summary : undefined} subject={target} mode={mode} choose={choose} />
-        </div>
-        <div className="viz-work-bars">
-          <div className="viz-row flex-wrap justify-between gap-2">
-            <h3 className="font-medium">{current.title}</h3>
-            <div className="viz-work-legend">
-              {legends[mode].map(([label, color], index) => (
-                <button
-                  key={index}
-                  type="button"
-                  aria-pressed={highlight === index}
-                  disabled={!segments}
-                  onClick={() => setHighlight(highlight === index ? null : index)}
-                >
-                  <span className="viz-swatch" style={{ color }} />
-                  {label}
-                  <b>{value(segments?.[index])}</b>
-                </button>
-              ))}
-            </div>
-          </div>
-          {/* Tooltips need a pointer or a keyboard, and stay behind a full-screen
-              plot; the selected metric is also explained in place. */}
-          <p className="viz-note">{currentDefinition}</p>
-          <div className="viz-lanes" role="group" aria-label={current.title}>
-            {!ranked.length && <p className="viz-muted self-center text-center">{t(($) => $.wl_empty)}</p>}
-            {ranked.map((row, i) => {
-              const id = row.member_id;
-              const series = workSegments(row, mode);
-              const total = row[mode];
-              const focused = person?.member_id === id;
-              const caption = series
-                ?.map((n, index) => legends[mode][index]![0] + " " + n.toLocaleString(locale))
-                .join(" · ");
-              return (
-                <motion.button
-                  type="button"
-                  key={id}
-                  className="viz-lane"
-                  layout={reduced || ranked.length > 80 ? false : "position"}
-                  transition={{ duration: UI_MOTION_DURATION.standard, ease: UI_EASE_OUT }}
-                  data-focus={focused || undefined}
-                  aria-pressed={selected?.member_id === id}
-                  aria-label={row.name + " · " + current.title + " " + value(total)}
-                  title={[row.name, caption].filter(Boolean).join(" · ")}
-                  onPointerEnter={(e) => {
-                    if (e.pointerType !== "touch") setHover(id);
-                  }}
-                  onPointerLeave={() => setHover(null)}
-                  onFocus={() => setHover(id)}
-                  onBlur={() => setHover(null)}
-                  onClick={() => {
-                    onSelect(selected?.member_id === id ? null : id);
-                    setHover(null);
-                  }}
-                >
-                  <span className="viz-lane-name">
-                    <span
-                      className="viz-initial"
-                      style={{ color: [colors.aqua, colors.blue, colors.iris, colors.amber][i % 4] }}
-                    >
-                      {selected?.member_id === id ? <Pin className="size-3.5" /> : Array.from(row.name)[0]}
-                    </span>
-                    <span className="truncate">{row.name}</span>
-                  </span>
-                  <span className="viz-lane-stack">
-                    {(series ?? [total ?? 0]).map((n, i) => {
-                      const color = series ? legends[mode][i]![1] : colors.muted;
-                      return (
-                        <span
-                          key={i}
-                          style={{
-                            width: (100 * n) / max + "%",
-                            color,
-                            opacity: highlight === null || highlight === i ? 1 : 0.2,
-                          }}
-                        />
-                      );
-                    })}
-                  </span>
-                  <b>{value(highlight === null ? total : series?.[highlight])}</b>
-                </motion.button>
-              );
-            })}
-          </div>
-          <div className="viz-work-detail">
-            <div className="viz-work-detail-line">
-              <b className="truncate" title={name}>
-                {name}
-              </b>
-              <span>
-                {t(($) => $.wl_completed)} <b>{target.issues_completed ?? "—"}</b>
-              </span>
-              <span>
-                {t(($) => $.wl_tokens)} <b>{formatTokenCount(target.tokens)}</b>
-              </span>
-              <span>
-                {t(($) => $.wl_reference_cost)} {referenceCost(target)}
-              </span>
-            </div>
-            <div className="viz-row justify-between flex-wrap gap-1.5">
-              <span className="viz-note">{outcome(target) ?? t(($) => $.wl_no_result)}</span>
+          <div className="viz-work-body">
+            <div className="viz-work-rings">
+              <div className="viz-row justify-center gap-1.5">
+                {selected && <Pin className="size-3.5" />}
+                <strong className="truncate font-medium" title={name}>
+                  {name}
+                </strong>
+              </div>
+              <WorkGauges baseline={person ? summary : undefined} subject={target} mode={mode} choose={choose} />
+              {/* Tooltips need a pointer or a keyboard, and stay behind a full-screen
+                  plot; the selected metric is also explained in place. */}
+              <p className="viz-note text-center">{currentDefinition}</p>
               {selected && (
-                <PlotJump title={t(($) => $.viz_inspect)} onJump={() => onDetails(selected)}>
-                  {t(($) => $.viz_inspect)}
-                  <ArrowUpRight />
-                </PlotJump>
+                <div className="viz-row justify-center">
+                  <PlotJump title={t(($) => $.viz_inspect)} onJump={() => onDetails(selected)}>
+                    {t(($) => $.viz_inspect)}
+                    <ArrowUpRight />
+                  </PlotJump>
+                </div>
               )}
             </div>
+            <div className="viz-work-projects">{projects}</div>
           </div>
-        </div>
-      </div>
+        </>
+      )}
     </PlotFrame>
   );
 }
