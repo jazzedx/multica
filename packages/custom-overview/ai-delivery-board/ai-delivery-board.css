@@ -1223,6 +1223,10 @@
   font-size: var(--text-caption);
 }
 
+.ai-delivery-board .coverage-item .progress-ring-value {
+  font-size: var(--text-body);
+}
+
 .ai-delivery-board .coverage-label {
   font-size: var(--text-caption);
   color: var(--muted-foreground);

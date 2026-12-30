@@ -44,7 +44,7 @@ function KpiCell({ kpi }: { kpi: AiDeliveryKpi }) {
           <span className="kpi-unit text-caption font-normal text-muted-foreground">{kpi.unit}</span>
         ) : null}
         {ring != null ? (
-          <ProgressRing value={ring} size={44} className="ml-auto self-center" />
+          <ProgressRing value={ring} size={48} className="ml-auto self-center" />
         ) : null}
       </dd>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
