@@ -2,11 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, Brain, CheckCircle2, Clock, Coins, GitBranch, Layers, MessageSquare, Wrench, X } from "@multica/ui/icons";
+import { Activity, Brain, CalendarDays, CheckCircle2, Clock, Coins, GitBranch, Layers, MessageSquare, Wrench, X } from "@multica/ui/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@multica/ui/components/ui/avatar";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card } from "@multica/ui/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@multica/ui/components/ui/select";
 import { issueRouteRef, paths } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useViewingTimezone } from "@multica/views/common/use-viewing-timezone";
@@ -21,6 +28,7 @@ import {
   type SiliconStageKey,
   type SiliconTask,
   type SiliconTrajectoryItem,
+  type SiliconWorkspaceOption,
 } from "./silicon-board-model";
 import { createSiliconScene } from "./silicon-board-scene";
 import { siliconAgentDetailOptions } from "./queries";
@@ -79,7 +87,23 @@ function taskStatusVariant(status: string): "success" | "info" | "warning" | "de
   }
 }
 
-export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
+const PERIOD_OPTIONS = [1, 7, 30, 90] as const;
+
+export function SiliconBoardView({
+  view,
+  workspace,
+  days,
+  workspaces,
+  onWorkspaceChange,
+  onDaysChange,
+}: {
+  view: SiliconBoardViewModel;
+  workspace: string;
+  days: number;
+  workspaces: SiliconWorkspaceOption[];
+  onWorkspaceChange: (value: string) => void;
+  onDaysChange: (value: number) => void;
+}) {
   const { t } = useSiliconBoardT();
   const navigation = useNavigation();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -93,7 +117,7 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
   const [selectedStage, setSelectedStage] = useState<SiliconStageKey | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const detailQuery = useQuery({
-    ...siliconAgentDetailOptions(wsId, selectedAgent?.id ?? "", tz),
+    ...siliconAgentDetailOptions(wsId, selectedAgent?.id ?? "", tz, days),
     enabled: !!selectedAgent && !!wsId,
   });
   const selectedDetail = detailQuery.data ?? selectedAgent;
@@ -311,6 +335,88 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
   return (
     <>
       <div className="silicon-board">
+        <div className="silicon-controls">
+          <Select
+            value={workspace}
+            onValueChange={(next) => {
+              if (next) onWorkspaceChange(next);
+            }}
+            items={[
+              { value: "all", label: t(($) => $.workspace_all) },
+              ...workspaces.map((item) => ({ value: item.id, label: item.name || item.id })),
+            ]}
+          >
+            <SelectTrigger size="sm" className="h-8 min-w-0 max-w-72 gap-1.5" aria-label={t(($) => $.workspace_label)}>
+              <Layers aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="shrink-0 text-muted-foreground">{t(($) => $.workspace_label)}</span>
+              <SelectValue className="min-w-0">
+                {(selected) => (
+                  <span className="min-w-0 truncate font-medium text-foreground">
+                    {selected === "all"
+                      ? t(($) => $.workspace_all)
+                      : workspaces.find((item) => item.id === selected)?.name ?? selected}
+                  </span>
+                )}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent align="start" alignItemWithTrigger={false} side="bottom" width="content">
+              <SelectItem value="all">{t(($) => $.workspace_all)}</SelectItem>
+              {workspaces.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.name || item.id}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={String(days)}
+            onValueChange={(next) => {
+              if (next) onDaysChange(Number(next));
+            }}
+            items={PERIOD_OPTIONS.map((value) => ({
+              value: String(value),
+              label:
+                value === 1
+                  ? t(($) => $.period.today)
+                  : value === 7
+                    ? t(($) => $.period.d7)
+                    : value === 30
+                      ? t(($) => $.period.d30)
+                      : t(($) => $.period.d90),
+            }))}
+          >
+            <SelectTrigger size="sm" className="h-8 min-w-0 gap-1.5" aria-label={t(($) => $.period_label)}>
+              <CalendarDays aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="shrink-0 text-muted-foreground">{t(($) => $.period_label)}</span>
+              <SelectValue>
+                {(selected) => (
+                  <span className="font-medium text-foreground">
+                    {selected === "1"
+                      ? t(($) => $.period.today)
+                      : selected === "7"
+                        ? t(($) => $.period.d7)
+                        : selected === "30"
+                          ? t(($) => $.period.d30)
+                          : t(($) => $.period.d90)}
+                  </span>
+                )}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent align="start" alignItemWithTrigger={false} side="bottom" width="content">
+              {PERIOD_OPTIONS.map((value) => (
+                <SelectItem key={value} value={String(value)}>
+                  {value === 1
+                    ? t(($) => $.period.today)
+                    : value === 7
+                      ? t(($) => $.period.d7)
+                      : value === 30
+                        ? t(($) => $.period.d30)
+                        : t(($) => $.period.d90)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <section className="silicon-stats" aria-label={t(($) => $.title)}>
           {view.kpis.map((kpi) => {
             const Icon = KPI_ICONS[kpi.id];
@@ -318,7 +424,7 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
               kpi.id === "runs"
                 ? t(($) => $.kpi.failed, { n: view.failedToday })
                 : kpi.id === "tokens"
-                  ? t(($) => $.kpi.today)
+                  ? t(($) => (view.days === 7 ? $.period.d7 : view.days === 30 ? $.period.d30 : view.days === 90 ? $.period.d90 : $.period.today))
                   : kpi.id === "cost"
                     ? t(($) => $.kpi.official, { cost: formatUsd(view.officialCost) })
                     : null;

@@ -95,18 +95,6 @@
       "purpose": "由上而下查看工作區所有任務的拆解樹：X 軸為拆解層級，預設以點展示分叉結構，放大查看任務詳情，懸停高亮整條關聯鏈路。",
       "keywords": "任務拆解, 主任務, 子任務, 負責人分布, 拆解深度, 層級, 關聯鏈路"
     },
-    "boards_agents": {
-      "purpose": "Which agents hand work to each other, and how often.",
-      "keywords": "agent collaboration, agent relationships, handoffs"
-    },
-    "boards_squads": {
-      "purpose": "What each squad has been doing lately, run by run.",
-      "keywords": "squad activity, squad view, squads"
-    },
-    "boards_tasks": {
-      "purpose": "A timeline of task runs, so you can see what happened and when.",
-      "keywords": "task timeline, task view, timeline"
-    },
     "boards_pipeline": {
       "purpose": "Where each merge request is stuck, and whether builds and deployments succeeded.",
       "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests"
@@ -268,8 +256,8 @@
       "keywords": "AI 協同交付看板, AI 流水線, 協同交付, 多智慧體, 平台管理員, 跨工作區, AI delivery board"
     },
     "boards_silicon": {
-      "purpose": "跨工作区的硅基人实时 3D 看板：小队 × 工作流阶段、在岗智能体、运行任务、复核队列、token 与费用。",
-      "keywords": "硅基人看板, 硅基人, 小队, 智能体, 3D, 等复核, token, silicon board"
+      "purpose": "跨工作區的矽基人協作看板：全部智慧體、研發階段、在崗與休眠、協作連線、任務詳情與執行軌跡；支援工作區與時間段篩選。",
+      "keywords": "矽基人協作看板, 矽基人, 智慧體協作, 小隊動態, 任務時間線, 協作看板, silicon collaboration board"
     }
   }
 }

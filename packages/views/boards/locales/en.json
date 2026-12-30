@@ -9,7 +9,7 @@
     "workbench": "My workbench",
     "platform": "Platform admin",
     "ai_delivery": "AI delivery board",
-    "silicon": "Silicon board"
+    "silicon": "Silicon collaboration board"
   },
   "sidebar": {
     "issue_sort_scope": "Projects use their own shared order. This setting applies to built-in views and No project."
@@ -1118,7 +1118,7 @@
     "sync_auto_hint": "Refreshes about every {{minutes}} minutes; click to refresh now"
   },
   "silicon": {
-    "title": "Silicon board",
+    "title": "Silicon collaboration board",
     "sync_just_now": "Updated just now",
     "sync_ago": "Updated {{time}} min ago",
     "sync_at": "Updated {{time}}",

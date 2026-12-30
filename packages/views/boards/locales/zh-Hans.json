@@ -9,7 +9,7 @@
     "workbench": "个人工作台",
     "platform": "平台管理",
     "ai_delivery": "AI 协同交付看板",
-    "silicon": "硅基人看板"
+    "silicon": "硅基人协作看板"
   },
   "sidebar": {
     "issue_sort_scope": "项目使用成员共用的顺序，这里的排序只作用于内置视图和\"无项目\""
@@ -1118,7 +1118,7 @@
     "sync_auto_hint": "每 {{minutes}} 分钟自动刷新；点按可立即刷新"
   },
   "silicon": {
-    "title": "硅基人看板",
+    "title": "硅基人协作看板",
     "sync_just_now": "刚刚更新",
     "sync_ago": "{{time}} 分钟前更新",
     "sync_at": "{{time}} 更新",

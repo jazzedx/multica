@@ -76,8 +76,17 @@ export interface SiliconKpi {
   click?: "review";
 }
 
+export interface SiliconWorkspaceOption {
+  id: string;
+  name: string;
+}
+
 export interface SiliconBoardViewModel {
   generatedAt: string;
+  workspace: string;
+  workspaceName: string;
+  days: number;
+  workspaces: SiliconWorkspaceOption[];
   workspaceTotal: number;
   workingAgents: number;
   totalAgents: number;
@@ -102,6 +111,10 @@ export interface SiliconBoardViewModel {
 
 export interface SiliconBoardSnapshot {
   generatedAt: string;
+  workspace: string;
+  workspaceName: string;
+  days: number;
+  workspaces: SiliconWorkspaceOption[];
   workspaceTotal: number;
   workingAgents: number;
   totalAgents: number;
@@ -190,7 +203,7 @@ export function buildSiliconBoardView(snapshot: SiliconBoardSnapshot): SiliconBo
     {
       id: "runs",
       value: formatInt(snapshot.completedToday),
-      label: "今日运行",
+      label: "运行",
       sub: `失败 ${formatInt(snapshot.failedToday)} 次`,
       danger: true,
     },
@@ -210,6 +223,10 @@ export function buildSiliconBoardView(snapshot: SiliconBoardSnapshot): SiliconBo
 
   return {
     generatedAt: snapshot.generatedAt,
+    workspace: snapshot.workspace ?? "all",
+    workspaceName: snapshot.workspaceName ?? "",
+    days: snapshot.days ?? 1,
+    workspaces: snapshot.workspaces ?? [],
     workspaceTotal: snapshot.workspaceTotal,
     workingAgents: snapshot.workingAgents,
     totalAgents: snapshot.totalAgents,

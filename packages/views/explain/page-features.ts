@@ -20,6 +20,8 @@ export function boardViewFeature(view: BoardView): FeatureId {
 
 /** `null` is the overview itself (no `?board=`). */
 export function overviewBoardFeature(board: OverviewBoardKey | null): FeatureId {
+  // The agent/squad/task collaboration views moved into the silicon board.
+  if (board === "agents" || board === "squads" || board === "tasks") return "boards_silicon";
   const entry = FEATURE_ENTRIES.find(
     (item) => item.target.kind === "overview" && item.target.board === board,
   );

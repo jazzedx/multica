@@ -3,6 +3,10 @@ import { buildSiliconBoardView, formatTokens, formatUsd, type SiliconBoardSnapsh
 
 const snapshot: SiliconBoardSnapshot = {
   generatedAt: "2026-12-31T00:00:00+08:00",
+  workspace: "all",
+  workspaceName: "全部工作区",
+  days: 1,
+  workspaces: [],
   workspaceTotal: 12,
   workingAgents: 5,
   totalAgents: 900,

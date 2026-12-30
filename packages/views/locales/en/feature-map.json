@@ -95,18 +95,6 @@
       "purpose": "See every task in the workspace top to bottom on a shared level axis: branches run left to right by level, dots show the structure at a glance, zoom in for task details, and hover to highlight a chain.",
       "keywords": "task breakdown, parent tasks, missions, sub-tasks, owner distribution, breakdown depth, level axis, chain highlight"
     },
-    "boards_agents": {
-      "purpose": "Which agents hand work to each other, and how often.",
-      "keywords": "agent collaboration, agent relationships, handoffs"
-    },
-    "boards_squads": {
-      "purpose": "What each squad has been doing lately, run by run.",
-      "keywords": "squad activity, squad view, squads"
-    },
-    "boards_tasks": {
-      "purpose": "A timeline of task runs, so you can see what happened and when.",
-      "keywords": "task timeline, task view, timeline"
-    },
     "boards_pipeline": {
       "purpose": "View commit history and build / deployment information.",
       "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests"
@@ -268,8 +256,8 @@
       "keywords": "AI delivery board, AI pipeline, collaborative delivery, multi-agent, platform admin, cross-workspace, AI 协同交付看板"
     },
     "boards_silicon": {
-      "purpose": "Live 3D view of squads and workflow stages: agents, running tasks, review queue, tokens and cost.",
-      "keywords": "silicon board, squads, agents, 3D, review queue, tokens, 硅基人看板"
+      "purpose": "Cross-workspace silicon collaboration board: all agents, R&D stages, working and resting states, collaboration links, task details and execution trajectories, with workspace and time-range filters.",
+      "keywords": "silicon collaboration board, silicon board, agents, collaboration, squads, task timeline, 硅基人协作看板"
     }
   }
 }
