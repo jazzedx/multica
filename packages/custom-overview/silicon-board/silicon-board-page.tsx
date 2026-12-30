@@ -127,7 +127,7 @@ export function SiliconBoardPage() {
     );
   } else if (query.isError || !view) {
     body = <CollectionPageState icon={Shield} title={t(($) => $.forbidden_title)} description={t(($) => $.forbidden_description)} />;
-  } else if (view.teams.length === 0) {
+  } else if (view.agents.length === 0) {
     body = <CollectionPageState icon={Bot} title={t(($) => $.empty_title)} description={t(($) => $.empty_description)} />;
   } else {
     body = <SiliconBoardView view={view} />;

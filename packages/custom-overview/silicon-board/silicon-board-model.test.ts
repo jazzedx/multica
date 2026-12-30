@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSiliconBoardView, formatTokens, formatUsd, longestReviewWait, type SiliconBoardSnapshot } from "./silicon-board-model";
+import { buildSiliconBoardView, formatTokens, formatUsd, type SiliconBoardSnapshot } from "./silicon-board-model";
 
 const snapshot: SiliconBoardSnapshot = {
   generatedAt: "2026-12-31T00:00:00+08:00",
@@ -7,6 +7,7 @@ const snapshot: SiliconBoardSnapshot = {
   workingAgents: 5,
   totalAgents: 900,
   idleAgents: 760,
+  offlineAgents: 135,
   reviewIssues: 248,
   inReviewIssues: 241,
   devIssues: 150,
@@ -32,40 +33,65 @@ const snapshot: SiliconBoardSnapshot = {
     },
   ],
   modelsTotal: [],
-  teams: [
+  stages: [
+    { key: "requirement", name: "需求设计", agentCount: 4, workingCount: 1 },
+    { key: "dev", name: "代码开发", agentCount: 6, workingCount: 2 },
+  ],
+  agents: [
     {
-      id: "t1",
-      name: "PLM-AI 研发小队",
-      workspace: "PLM-AI",
+      id: "a1",
+      name: "PLM-AI 总调度",
+      avatarUrl: null,
+      status: "working",
+      rawStatus: "working",
+      stage: "dev",
+      role: "调度开发",
+      workspaceName: "PLM-AI",
       workspaceSlug: "plm-ai",
-      agentCount: 14,
-      openCount: 216,
-      activeCount: 205,
-      deliveredToday: 10,
-      agents: [{ id: "a1", name: "PLM-AI 总调度", avatarUrl: null, status: "online" }],
-      clusters: [
-        { key: "in_review", name: "等复核", count: 91, state: "review", waitMinutes: 120 },
-        { key: "todo", name: "待办", count: 0, state: "idle" },
-      ],
+      task: {
+        id: "t1",
+        status: "running",
+        issueId: "i1",
+        issueIdentifier: "PLM-1",
+        issueTitle: "实现看板",
+        issueStatus: "in_progress",
+        durationMinutes: 30,
+        attempt: 1,
+        createdAt: "2026-12-31T00:00:00+08:00",
+      },
+      runsToday: 3,
+      runsSucceededToday: 2,
+      runsFailedToday: 1,
+    },
+    {
+      id: "a2",
+      name: "测试智能体",
+      avatarUrl: null,
+      status: "idle",
+      rawStatus: "idle",
+      stage: "dev",
+      role: "验证",
+      workspaceName: "PLM-AI",
+      workspaceSlug: "plm-ai",
+      task: null,
+      runsToday: 0,
+      runsSucceededToday: 0,
+      runsFailedToday: 0,
     },
   ],
-  heart: { key: "write-code", name: "写代码", count: 150, state: "work", agent: null },
-  idle: { key: "idle", name: "空闲智能体", count: 760, state: "idle" },
-  queue: { writing: 8, merging: 241, done: 12 },
-  review: [
-    { id: "i1", identifier: "PLM-1", number: 1, title: "等待复核", workspace: "PLM-AI", workspaceSlug: "plm-ai", squad: "PLM-AI 研发小队", waitMinutes: 120 },
+  edges: [
+    { from: "a1", to: "a2", kind: "handoff" },
+    { from: "a1", to: "missing", kind: "squad" },
   ],
 };
 
 describe("buildSiliconBoardView", () => {
-  it("maps squads, clusters and review rows and drops empty clusters", () => {
+  it("keeps agents and only edges between known agents", () => {
     const view = buildSiliconBoardView(snapshot);
-    expect(view.teams).toHaveLength(1);
-    expect(view.teams[0]?.clusters).toHaveLength(1);
-    expect(view.teams[0]?.clusters[0]?.agent?.name).toBe("PLM-AI 总调度");
-    expect(view.teams[0]?.clusters[0]?.id).toBe("t1:in_review");
-    expect(view.review).toHaveLength(1);
-    expect(longestReviewWait(view)).toBe(120);
+    expect(view.agents).toHaveLength(2);
+    expect(view.agents[0]?.task?.trajectory).toEqual([]);
+    expect(view.edges).toEqual([{ from: "a1", to: "a2", kind: "handoff" }]);
+    expect(view.stages).toHaveLength(2);
   });
 
   it("builds the five KPIs from the snapshot", () => {

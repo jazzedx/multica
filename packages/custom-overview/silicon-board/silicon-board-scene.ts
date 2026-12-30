@@ -1,38 +1,30 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
-// @ts-nocheck -- real-time three.js scene ported from the reviewed prototype.
+// @ts-nocheck -- real-time three.js scene for the silicon board's agent map.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { prefersReducedMotion } from "@multica/core/appearance";
-import {
-  minionGeo,
-  robotGeo,
-  bigRobotDefs,
-  queueDefs,
-  gateGeo,
-  crateGeo,
-  slabGeo,
-} from "./silicon-board-models";
-import { shortDur } from "./silicon-board-model";
+import { minionGeo, robotGeo, bigRobotDefs } from "./silicon-board-models";
 
-const PITCH = 0.78;
+const PITCH = 0.74;
 const SP = Math.sin(PITCH);
 const CP = Math.cos(PITCH);
 const still = prefersReducedMotion();
 
-const STATE_EYE = {
-  work: "#eafff6",
-  review: "#ffb27a",
-  blocked: "#ff7a5a",
-  idle: "#c3c8dc",
+const STAGE_POS = {
+  requirement: [-12.5, 4.0],
+  design: [-12.5, 10.0],
+  dev: [0, 4.0],
+  test: [0, 10.0],
+  fix: [12.5, 4.0],
+  delivery: [12.5, 10.0],
 };
 
+const STAGE_ORDER = ["requirement", "design", "dev", "test", "fix", "delivery"];
 const ROBOT_VARIANTS = ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12"];
+const EDGE_COLORS = { handoff: "#4a67ee", issue: "#0d9488", squad: "#94a3b8" };
 
 const BOUNDS = {
-  all: { x0: -19.4, x1: 19.4, z0: -0.9, z1: 29.2, h: 3.2 },
-  review: { x0: -19.2, x1: 7.0, z0: -0.8, z1: 23.2, h: 3.0 },
-  done: { x0: -19.2, x1: 19.2, z0: 24.4, z1: 29.2, h: 2.6 },
-  heart: { x0: 7.4, x1: 19.2, z0: 3.2, z1: 23.4, h: 3.0 },
+  all: { x0: -19.2, x1: 19.2, z0: -0.8, z1: 13.6, h: 3.4 },
 };
 
 function hash(s) {
@@ -44,46 +36,13 @@ function hash(s) {
   return h >>> 0;
 }
 
-function gridPositions(n, x0, x1, z0, z1) {
-  if (n <= 0) return [];
-  const rows = n <= 2 ? 1 : n <= 4 ? 2 : n <= 6 ? 2 : n <= 10 ? 2 : 3;
-  const cols = Math.ceil(n / rows);
-  const xs = [];
-  for (let c = 0; c < cols; c++) xs.push(x0 + ((c + 0.5) * (x1 - x0)) / cols);
-  const zs = rows === 1 ? [(z0 + z1) / 2] : rows === 2 ? [z0 + (z1 - z0) * 0.28, z0 + (z1 - z0) * 0.72] : [z0 + (z1 - z0) * 0.2, (z0 + z1) / 2, z0 + (z1 - z0) * 0.8];
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const row = Math.floor(i / cols);
-    const col = i % cols;
-    const inRow = row === rows - 1 ? n - row * cols : cols;
-    const offset = (cols - inRow) / 2;
-    out.push([x0 + ((col + offset + 0.5) * (x1 - x0)) / cols, zs[row] ?? zs[0]]);
-  }
-  return out;
+function truncateName(name) {
+  const runes = [...name];
+  if (runes.length <= 6) return name;
+  return runes.slice(0, 6).join("") + "…";
 }
 
-function columnPositions(n, x, z0, z1) {
-  if (n <= 0) return [];
-  if (n <= 4) {
-    const fixed = [3.0, 8.0, 13.0, 18.0];
-    return Array.from({ length: n }, (_, i) => [x, fixed[i] ?? 12]);
-  }
-  const span = Math.min(z1 - z0, n * 3.4);
-  const start = (z0 + z1) / 2 - span / 2;
-  return Array.from({ length: n }, (_, i) => [x, start + ((i + 0.5) * span) / n]);
-}
-
-export function createSiliconScene({
-  host,
-  canvas,
-  labels,
-  panels,
-  view,
-  onCluster,
-  onTeam,
-  onReview,
-  onDone,
-}) {
+export function createSiliconScene({ host, canvas, labels, view, onAgent, onStage }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
@@ -94,7 +53,7 @@ export function createSiliconScene({
   const scene = new THREE.Scene();
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.62;
+  scene.environmentIntensity = 0.6;
 
   const sun = new THREE.DirectionalLight("#fff4e4", 2.1);
   sun.position.set(-12, 30, 16);
@@ -112,7 +71,7 @@ export function createSiliconScene({
 
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(120, 120),
-    new THREE.ShadowMaterial({ color: "#30387f", opacity: 0.18 })
+    new THREE.ShadowMaterial({ color: "#30387f", opacity: 0.14 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.45;
@@ -120,38 +79,38 @@ export function createSiliconScene({
   scene.add(floor);
 
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0 });
-  const addMesh = (geo, parent = scene) => {
-    const m = new THREE.Mesh(geo, mat);
+  const sleepMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, color: "#9aa2b1" });
+  const addMesh = (geo, material = mat) => {
+    const m = new THREE.Mesh(geo, material);
     m.castShadow = m.receiveShadow = true;
-    parent.add(m);
+    scene.add(m);
     return m;
   };
 
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 220);
   let W = 1;
   let H = 1;
-  const viewState = { x: 0, z: 12, ppu: 42, sx: 0, sy: 0 };
+  const viewState = { x: 0, z: 6, ppu: 42, sx: 0, sy: 0 };
   let goal = { ...viewState };
   let focus = { kind: "all" };
-  let selected = null;
+  let selectedId = null;
+  let hoveredId = null;
   let panelOpen = false;
-  let tourOpen = false;
 
   const tags = [];
   const v = new THREE.Vector3();
   const clickables = [];
-  const minionGroups = [];
-  const robots = [];
-  const queueBots = [];
-  const cratePieces = [];
-  let beacon = null;
+  const agents = [];
+  const minionBuckets = {};
+  const edgeObjects = [];
+  const stageLabels = [];
+  const zzzLabels = [];
 
   const safe = (s) => {
     const n = document.createElement("i");
     n.textContent = s;
     return n.innerHTML;
   };
-
   function tag(el, x, y, z, ax, ay, minPpu = 0) {
     labels.appendChild(el);
     tags.push({ el, p: new THREE.Vector3(x, y, z), ax, ay, minPpu });
@@ -166,241 +125,162 @@ export function createSiliconScene({
     return b;
   };
 
-  const centerTeam = view.teams[0] ?? null;
-  const leftTeam = view.teams[1] ?? null;
-  const centerX0 = leftTeam ? -12.4 : -18.8;
-  const centerX1 = 6.8;
-
-  const panelEls = {};
-  function makePanel(id) {
-    const d = document.createElement("div");
-    d.className = "silicon-group-panel";
-    panels.appendChild(d);
-    panelEls[id] = d;
-  }
-  if (leftTeam) makePanel("left");
-  if (centerTeam) makePanel("center");
-
-  const posByCluster = new Map();
-  const boundsForTeam = {
-    center: { x0: centerX0, x1: 7.0, z0: -0.8, z1: 23.2, h: 3.0 },
-    left: { x0: -19.2, x1: -12.8, z0: -0.8, z1: 23.2, h: 3.0 },
-  };
-
-  /* ---------- minions (instanced) ---------- */
-  const MINION_VARIANTS = {
-    front: { back: false, blue: false, wave: false },
-    back: { back: true, blue: false, wave: false },
-    wave: { back: false, blue: false, wave: true },
-    blueFront: { back: false, blue: true, wave: false },
-    blueBack: { back: true, blue: true, wave: false },
-  };
-  const minionBuckets = Object.fromEntries(Object.keys(MINION_VARIANTS).map((k) => [k, []]));
-  let minionSeed = 17;
-  function rnd() {
-    minionSeed = (minionSeed * 1664525 + 1013904223) >>> 0;
-    return minionSeed / 4294967296;
-  }
-  function addMinion(x, z, { calm = false, y = 0 } = {}) {
-    const r = rnd();
-    const variant = r < 0.06 ? "wave" : r < 0.3 ? "back" : r < 0.38 ? (rnd() < 0.5 ? "blueFront" : "blueBack") : "front";
-    minionBuckets[variant].push({ x, z, y, phase: rnd() * Math.PI * 2, amp: calm ? 0.015 : 0.06, rot: (rnd() - 0.5) * 0.5 });
+  /* ---------- flow path through the six stages ---------- */
+  {
+    const pts = STAGE_ORDER.map((key) => {
+      const [x, z] = STAGE_POS[key];
+      return new THREE.Vector3(x, 0.02, z);
+    });
+    const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.35);
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 160, 0.045, 8, false),
+      new THREE.MeshBasicMaterial({ color: "#8b95a8", transparent: true, opacity: 0.16 })
+    );
+    scene.add(tube);
   }
 
+  /* ---------- stage labels ---------- */
+  for (const stage of view.stages) {
+    const pos = STAGE_POS[stage.key];
+    if (!pos) continue;
+    const [x, z] = pos;
+    const el = btn(
+      "silicon-stage",
+      `<b>${safe(stage.name)}</b><span>${stage.agentCount} 位 · ${stage.workingCount} 在岗</span>`,
+      () => onStage(stage.key)
+    );
+    tag(el, x - 3.8, 0.2, z - 0.4, -1, 0, 12);
+    stageLabels.push(el);
+  }
+
+  /* ---------- agents ---------- */
   const defs = bigRobotDefs();
-  function addLeadRobot(cluster, x, z, scale = 1, variantOverride = null) {
-    const variant = variantOverride ?? ROBOT_VARIANTS[hash(`${cluster.key}:${cluster.name}`) % ROBOT_VARIANTS.length];
-    const def = defs[variant] ?? defs.v1;
-    const geo = robotGeo({ ...def, eyeColor: STATE_EYE[cluster.state] ?? STATE_EYE.work, state: cluster.state });
-    const mesh = addMesh(geo);
-    mesh.position.set(x, 0, z);
-    mesh.rotation.y = ((hash(cluster.id ?? cluster.name) % 7) - 3) * 0.05;
-    mesh.userData.cluster = cluster;
-    clickables.push(mesh);
-    robots.push({ mesh, x, z, phase: rnd() * 6, baseRot: mesh.rotation.y, state: cluster.state, scale, kind: "cluster", data: cluster });
-    return mesh;
+  const agentsByStage = new Map();
+  for (const agent of view.agents) {
+    if (!agentsByStage.has(agent.stage)) agentsByStage.set(agent.stage, []);
+    agentsByStage.get(agent.stage).push(agent);
   }
 
-  function addCluster(cluster, x, z) {
-    posByCluster.set(cluster.id, [x, z]);
-    addLeadRobot(cluster, x, z, 1);
-    const slots = [];
-    for (let r = 0; r < 6; r++) {
-      for (let q = 0; q < 3; q++) {
-        for (const side of [-1, 1]) {
-          const hx = side * (0.94 + q * 0.36 + (r % 2) * 0.08);
-          const hz = 0.45 - r * 0.4;
-          slots.push([hx, hz, Math.hypot(hx, hz * 0.85 + 0.35)]);
+  function addMinion(x, z, phase) {
+    const r = Math.random();
+    const variant = r < 0.06 ? "wave" : r < 0.3 ? "back" : "front";
+    if (!minionBuckets[variant]) minionBuckets[variant] = [];
+    minionBuckets[variant].push({ x, z, phase, rot: (Math.random() - 0.5) * 0.6 });
+  }
+
+  for (const [stageKey, list] of agentsByStage) {
+    const pos = STAGE_POS[stageKey];
+    if (!pos) continue;
+    const [ax, az] = pos;
+    const n = list.length;
+    const cols = Math.min(n, 3);
+    const rows = Math.ceil(n / cols);
+    list.forEach((agent, index) => {
+      const row = Math.floor(index / cols);
+      const col = index % cols;
+      const inRow = row === rows - 1 ? n - row * cols : cols;
+      const offset = (cols - inRow) / 2;
+      const jitter = ((hash(agent.id) % 100) / 100 - 0.5) * 0.24;
+      const x = ax + (col + offset - (cols - 1) / 2) * 2.5 + jitter;
+      const z = az + (row - (rows - 1) / 2) * 2.0 + jitter * 0.5;
+      const working = agent.status === "working";
+      const variant = ROBOT_VARIANTS[hash(agent.id) % ROBOT_VARIANTS.length];
+      const def = defs[variant] ?? defs.v1;
+      const eyeColor = working ? (agent.status === "working" ? "#9ff0d2" : "#c3c8dc") : "#b9bfcc";
+      const mesh = addMesh(robotGeo({ ...def, eyeColor, state: working ? "work" : "idle" }), working ? mat : sleepMat);
+      mesh.position.set(x, 0, z);
+      mesh.rotation.y = ((hash(agent.id) % 9) - 4) * 0.05;
+      mesh.scale.setScalar(working ? 1.1 : 1.0);
+      mesh.userData.agent = agent;
+      clickables.push(mesh);
+      const entry = {
+        agent,
+        mesh,
+        x,
+        z,
+        working,
+        phase: (hash(agent.id) % 628) / 100,
+        baseRot: mesh.rotation.y,
+        orbit: null,
+        baseScale: working ? 1.1 : 1.0,
+      };
+      if (working) {
+        // A small orbiting spark and a few helpers show the agent at work.
+        const orbit = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 16, 16),
+          new THREE.MeshStandardMaterial({ color: "#ffd43b", emissive: "#ffd43b", emissiveIntensity: 0.35, roughness: 0.3 })
+        );
+        orbit.castShadow = true;
+        scene.add(orbit);
+        entry.orbit = orbit;
+        for (let i = 0; i < 4; i++) {
+          const angle = (i / 4) * Math.PI * 2 + entry.phase;
+          addMinion(x + Math.cos(angle) * 1.05, z + Math.sin(angle) * 0.8 + 0.25, entry.phase + i);
         }
       }
-    }
-    slots.sort((a, b) => a[2] - b[2]);
-    const visible = Math.min(cluster.count, slots.length);
-    for (let j = 0; j < visible; j++) {
-      const [hx, hz] = slots[j];
-      addMinion(x + hx, z + hz, { calm: cluster.state === "review" || cluster.state === "blocked" });
-    }
-    const note =
-      cluster.state === "review"
-        ? `<em>等复核 ${shortDur(cluster.waitMinutes)}</em>`
-        : cluster.state === "blocked"
-          ? `<em>阻塞 ${shortDur(cluster.waitMinutes)}</em>`
-          : "";
-    const label = tag(
-      btn(`silicon-seat ${cluster.state}`, `<b>${safe(cluster.name)}</b><i>${cluster.count}</i>${note}`, () => onCluster(cluster)),
-      x, 0.1, z + 0.72, -0.5, 0, 17
-    );
-    cluster._label = label;
-  }
+      agents.push(entry);
 
-  if (centerTeam) {
-    const positions = gridPositions(centerTeam.clusters.length, centerX0 + 0.6, centerX1 - 0.6, 1.8, 21.6);
-    centerTeam.clusters.forEach((cluster, i) => addCluster(cluster, positions[i][0], positions[i][1]));
-    tag(
-      btn(
-        "silicon-team",
-        `<b>${safe(centerTeam.name)}</b><span>${centerTeam.agentCount} 位硅基人 · ${centerTeam.openCount} 件未完成</span>`,
-        () => onTeam(centerTeam.id)
-      ),
-      (centerX0 + centerX1) / 2, 0.2, -0.68, -0.5, 0, 16
-    );
-  }
-  if (leftTeam) {
-    const positions = columnPositions(leftTeam.clusters.length, -16.0, 2.0, 21.0);
-    leftTeam.clusters.forEach((cluster, i) => addCluster(cluster, positions[i][0], positions[i][1]));
-    tag(
-      btn(
-        "silicon-team",
-        `<b>${safe(leftTeam.name)}</b><span>${leftTeam.agentCount} 位硅基人 · ${leftTeam.openCount} 件未完成</span>`,
-        () => onTeam(leftTeam.id)
-      ),
-      -16.0, 0.2, -0.68, -0.5, 0, 16
-    );
-  }
+      const label = tag(
+        btn(
+          `silicon-agent ${agent.status}`,
+          `<span class="silicon-agent-dot"></span><b>${safe(truncateName(agent.name))}</b>`,
+          () => onAgent(agent)
+        ),
+        x,
+        0.1,
+        z + 0.95,
+        -0.5,
+        0,
+        14
+      );
+      label.dataset.agentId = agent.id;
+      agent._label = label;
 
-  /* ---------- heart swarm ---------- */
-  const HEART_CX = 13.2;
-  const HEART_CZ = 10.6;
-  const HEART_RX = 4.9;
-  const HEART_RY = 7.6;
-  const inHeart = (u, vv) => {
-    const a = u * u + vv * vv - 1;
-    return a * a * a - u * u * vv * vv * vv <= 0;
-  };
-  const heartPts = [];
-  {
-    const step = 0.75;
-    for (let z = -HEART_RY - 1; z <= HEART_RY + 1; z += step) {
-      for (let x = -HEART_RX - 1; x <= HEART_RX + 1; x += step) {
-        const u = x / HEART_RX;
-        const vv = -z / HEART_RY;
-        if (!inHeart(u, vv)) continue;
-        if (inHeart(u / 0.22, vv / 0.22)) continue;
-        if (z > 6.2 && Math.abs(x) < 1.1) continue;
-        heartPts.push([HEART_CX + x + (rnd() - 0.5) * 0.08, HEART_CZ + z + (rnd() - 0.5) * 0.08]);
+      if (!working) {
+        const zzz = document.createElement("span");
+        zzz.className = "silicon-zzz";
+        zzz.textContent = agent.status === "offline" ? "z" : "Zzz";
+        zzz.style.animationDelay = `${(hash(agent.id) % 20) / 10}s`;
+        labels.appendChild(zzz);
+        tags.push({ el: zzz, p: new THREE.Vector3(x + 0.55, 2.0, z + 0.08), ax: -0.2, ay: 0, minPpu: 0 });
+        zzzLabels.push({ el: zzz, agentId: agent.id });
       }
-    }
-    for (let i = heartPts.length - 1; i > 0; i--) {
-      const j = Math.floor(rnd() * (i + 1));
-      [heartPts[i], heartPts[j]] = [heartPts[j], heartPts[i]];
-    }
-  }
-  const heartVisible = Math.min(view.heart.count, heartPts.length, 240);
-  for (let i = 0; i < heartVisible; i++) addMinion(heartPts[i][0], heartPts[i][1], { calm: false });
-
-  const leadMesh = addMesh(robotGeo({ ...defs.lead, eyeColor: "#ff5a45", noPupil: true, state: "work" }));
-  leadMesh.position.set(HEART_CX, 0, 16.9);
-  leadMesh.rotation.y = 0.04;
-  leadMesh.userData.cluster = view.heart;
-  clickables.push(leadMesh);
-  robots.push({ mesh: leadMesh, x: HEART_CX, z: 16.9, phase: 1.2, baseRot: 0.04, state: "work", scale: 1.12, kind: "heart", data: view.heart });
-  tag(
-    btn("silicon-seat work", `<b>${safe(view.heart.name)}</b><i>${view.heart.count}</i>`, () => onCluster(view.heart)),
-    HEART_CX, 0.1, 17.95, -0.5, 0, 17
-  );
-
-  const idleMesh = addMesh(robotGeo({ ...defs.idle, eyeColor: STATE_EYE.idle, state: "idle" }));
-  idleMesh.position.set(HEART_CX, 0, 21.2);
-  idleMesh.rotation.y = -0.05;
-  idleMesh.userData.cluster = view.idle;
-  clickables.push(idleMesh);
-  robots.push({ mesh: idleMesh, x: HEART_CX, z: 21.2, phase: 2.1, baseRot: -0.05, state: "idle", scale: 0.92, kind: "idle", data: view.idle });
-  tag(
-    btn("silicon-seat idle", `<b>${safe(view.idle.name)}</b><i>${view.idle.count}</i><em>空闲</em>`, () => onCluster(view.idle)),
-    HEART_CX, 0.1, 22.15, -0.5, 0, 17
-  );
-
-  /* ---------- queue rows, gate, crate ---------- */
-  const queueGeos = queueDefs().map((d) => robotGeo({ ...d, eyeColor: "#eafff6" }, 0.55));
-  const queueRow = (count, x0, x1, z, seed) => {
-    const visible = Math.min(count, 24);
-    if (visible <= 0) return;
-    let s = seed;
-    const rr = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-    for (let i = 0; i < visible; i++) {
-      const g = queueGeos[Math.floor(rr() * queueGeos.length)];
-      const m = addMesh(g);
-      const x = visible === 1 ? (x0 + x1) / 2 : x0 + ((x1 - x0) * i) / (visible - 1);
-      m.position.set(x + (rr() - 0.5) * 0.16, 0, z + (rr() - 0.5) * 0.28);
-      m.rotation.y = (rr() - 0.5) * 0.5;
-      m.scale.setScalar(0.52);
-      queueBots.push({ mesh: m, phase: rr() * 6, baseRot: m.rotation.y });
-    }
-  };
-  queueRow(view.queue.writing, -18.0, -6.8, 26.7, 71);
-  queueRow(view.queue.merging, -5.6, 6.6, 26.7, 97);
-
-  const beltColor = document.documentElement.classList.contains("dark") ? "#3a4150" : "#d9deee";
-  addMesh(slabGeo(-18.6, -6.2, 26.1, 27.5, 0.45, 0.16, beltColor)).position.y = -0.32;
-  addMesh(slabGeo(-6.2, 7.2, 26.1, 27.5, 0.45, 0.16, beltColor)).position.y = -0.32;
-
-  const gate = addMesh(gateGeo());
-  gate.position.set(9.0, 0, 26.7);
-  gate.rotation.y = -0.32;
-  gate.scale.setScalar(1.0);
-  beacon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.09, 16, 16),
-    new THREE.MeshStandardMaterial({ color: "#ffd43b", emissive: "#ffd43b", emissiveIntensity: 0.8, roughness: 0.3 })
-  );
-  beacon.position.set(9.0, 2.12, 26.7);
-  scene.add(beacon);
-
-  const crate = addMesh(crateGeo());
-  crate.position.set(12.6, 0, 26.7);
-  crate.rotation.y = 0.4;
-  crate.scale.setScalar(1.05);
-  const pieceGeos = [
-    new THREE.BoxGeometry(0.24, 0.24, 0.24),
-    new THREE.SphereGeometry(0.15, 14, 12),
-    new THREE.ConeGeometry(0.15, 0.3, 14),
-  ];
-  const pieceMat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0 });
-  const palette = ["#4b8df8", "#ffd43b", "#ff9ac2", "#8ee06a", "#ff9a3c", "#6fd6e8", "#b28cf5", "#ff6b5e"];
-  const pieceCount = Math.min(view.queue.done, 38);
-  for (let i = 0; i < pieceCount; i++) {
-    const kind = i % 3;
-    const m = new THREE.Mesh(pieceGeos[kind], pieceMat.clone());
-    m.material.color.set(palette[i % palette.length]);
-    const col = i % 8;
-    const row = Math.floor(i / 8) % 5;
-    m.position.set(12.6 + (col - 3.5) * 0.2 + (rnd() - 0.5) * 0.1, 0.55 + row * 0.16, 26.7 + (rnd() - 0.5) * 0.55);
-    m.rotation.set(rnd() * 2, rnd() * 3, rnd() * 2);
-    m.castShadow = m.receiveShadow = true;
-    m.scale.setScalar(0.7 + rnd() * 0.4);
-    scene.add(m);
-    cratePieces.push({ mesh: m, phase: rnd() * 6, baseY: m.position.y });
+    });
   }
 
-  const flow = (cls, num, text, sub, x, z, fn) =>
-    tag(btn(`silicon-flow ${cls}`, `<b>${num}</b>${text}${sub ? `<span>${sub}</span>` : ""}`, fn), x, 0.1, z, 0, 0, 14);
-  flow("", view.queue.writing, "在写", "", -18.9, 27.9, () => onDone("writing"));
-  flow("", view.queue.merging, "等合入", "", -6.4, 27.9, () => onDone("merging"));
-  flow("wait", view.queue.done, "件", "今天做完", 15.6, 27.9, () => onDone("done"));
+  /* ---------- collaboration edges ---------- */
+  const agentPos = new Map(agents.map((entry) => [entry.agent.id, entry]));
+  for (const edge of view.edges) {
+    const from = agentPos.get(edge.from);
+    const to = agentPos.get(edge.to);
+    if (!from || !to) continue;
+    const start = new THREE.Vector3(from.x, 0.65, from.z);
+    const end = new THREE.Vector3(to.x, 0.65, to.z);
+    const mid = new THREE.Vector3(
+      (from.x + to.x) / 2,
+      1.5 + Math.min(2.2, start.distanceTo(end) * 0.12),
+      (from.z + to.z) / 2
+    );
+    const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+    const color = EDGE_COLORS[edge.kind] ?? EDGE_COLORS.squad;
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 28, edge.kind === "squad" ? 0.028 : 0.04, 6, false),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.34, depthWrite: false })
+    );
+    scene.add(tube);
+    const pulse = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 12, 12),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 })
+    );
+    scene.add(pulse);
+    edgeObjects.push({ edge, curve, tube, pulse, offset: (hash(edge.from + edge.to) % 100) / 100, speed: edge.kind === "handoff" ? 0.16 : 0.1 });
+  }
 
-  /* ---------- minion instanced meshes ---------- */
+  /* ---------- minions (instanced) ---------- */
+  const minionGroups = [];
   for (const [key, items] of Object.entries(minionBuckets)) {
     if (!items.length) continue;
-    const geo = minionGeo({ ...MINION_VARIANTS[key], q: 0.55 });
+    const geo = minionGeo({ back: key === "back", wave: key === "wave", blue: false, q: 0.55 });
     const mesh = new THREE.InstancedMesh(geo, mat, items.length);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
@@ -443,24 +323,22 @@ export function createSiliconScene({
   }
 
   function boundsForFocus() {
-    if (focus.kind === "cluster") {
-      const pos = posByCluster.get(focus.cluster.id);
+    if (focus.kind === "agent") {
+      const entry = agentPos.get(focus.agentId);
+      if (!entry) return BOUNDS.all;
+      return { x0: entry.x - 3.2, x1: entry.x + 3.2, z0: entry.z - 2.8, z1: entry.z + 3.2, h: 3.0 };
+    }
+    if (focus.kind === "stage") {
+      const pos = STAGE_POS[focus.stage];
       if (!pos) return BOUNDS.all;
-      return { x0: pos[0] - 2.5, x1: pos[0] + 2.5, z0: pos[1] - 2.2, z1: pos[1] + 2.9, h: 2.9 };
+      return { x0: pos[0] - 4.2, x1: pos[0] + 4.2, z0: pos[1] - 3.6, z1: pos[1] + 4.0, h: 3.0 };
     }
-    if (focus.kind === "team") {
-      if (focus.team === "center" && centerTeam) return boundsForTeam.center;
-      if (focus.team === "left" && leftTeam) return boundsForTeam.left;
-      return BOUNDS.all;
-    }
-    if (focus.kind === "area") return BOUNDS[focus.area] || BOUNDS.all;
     return BOUNDS.all;
   }
 
   function layout(snap) {
     const rect = { l: 18, t: 6, r: W - 18, b: H - 6 };
-    if (panelOpen) rect.r -= 388;
-    if (tourOpen) rect.b -= 76;
+    if (panelOpen) rect.r -= 420;
     fit(boundsForFocus(), rect, snap);
   }
 
@@ -481,8 +359,8 @@ export function createSiliconScene({
     return { x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H };
   }
   function updateOverlays() {
-    const fs = Math.max(11, Math.min(15, viewState.ppu * 0.36));
-    const ts = Math.max(12, Math.min(17, viewState.ppu * 0.4));
+    const fs = Math.max(10.5, Math.min(13, viewState.ppu * 0.3));
+    const ts = Math.max(12, Math.min(15, viewState.ppu * 0.34));
     labels.style.setProperty("--fs", fs.toFixed(1) + "px");
     labels.style.setProperty("--ts", ts.toFixed(1) + "px");
     for (const t of tags) {
@@ -492,18 +370,18 @@ export function createSiliconScene({
       v.copy(t.p).project(cam);
       t.el.style.transform = `translate(${(((v.x + 1) / 2) * W).toFixed(1)}px,${(((1 - v.y) / 2) * H).toFixed(1)}px) translate(${t.ax * 100}%,${t.ay * 100}%)`;
     }
-    const rects = {};
-    if (centerTeam) rects.center = [centerX0, centerX1, 0, 23.4];
-    if (leftTeam) rects.left = [-18.8, -13.2, 0, 23.4];
-    for (const [id, [x0, x1, z0, z1]] of Object.entries(rects)) {
-      const a = project(x0, 0, z0);
-      const b = project(x1, 0, z1);
-      const el = panelEls[id];
-      if (!el) continue;
-      el.style.left = a.x + "px";
-      el.style.top = a.y + "px";
-      el.style.width = Math.max(0, b.x - a.x) + "px";
-      el.style.height = Math.max(0, b.y - a.y) + "px";
+  }
+
+  function highlightEdges() {
+    const active = selectedId || hoveredId;
+    for (const obj of edgeObjects) {
+      const connected = active && (obj.edge.from === active || obj.edge.to === active);
+      obj.tube.material.opacity = active ? (connected ? 0.9 : 0.07) : 0.34;
+      obj.pulse.visible = !active || connected;
+    }
+    for (const entry of agents) {
+      const on = entry.agent.id === selectedId || entry.agent.id === hoveredId;
+      if (entry.agent._label) entry.agent._label.classList.toggle("on", on);
     }
   }
 
@@ -513,36 +391,42 @@ export function createSiliconScene({
     for (const group of minionGroups) {
       for (let i = 0; i < group.items.length; i++) {
         const h = group.items[i];
-        const hop = still ? 0 : Math.max(0, Math.sin(t * 4 + h.phase)) * h.amp;
-        dummy.position.set(h.x, h.y + hop, h.z);
+        const hop = still ? 0 : Math.max(0, Math.sin(t * 5 + h.phase)) * 0.07;
+        dummy.position.set(h.x, hop, h.z);
         dummy.rotation.set(0, h.rot, 0);
-        dummy.scale.setScalar(0.26);
+        dummy.scale.setScalar(0.22);
         dummy.updateMatrix();
         group.mesh.setMatrixAt(i, dummy.matrix);
       }
       group.mesh.instanceMatrix.needsUpdate = true;
     }
-    for (const r of robots) {
-      const q = still ? 0 : t + r.phase;
-      const lift = selected && selected.mesh === r.mesh ? 1.12 : 1;
-      const bob = r.state === "idle" ? Math.sin(q * 1.1) * 0.02 : Math.sin(q * 2.1) * 0.025;
-      r.mesh.position.y = bob;
-      r.mesh.rotation.y = r.baseRot + (r.state === "idle" ? 0 : Math.sin(q * 0.7) * 0.07);
-      const targetScale = r.scale * lift;
-      r.mesh.scale.x += (targetScale - r.mesh.scale.x) * 0.15;
-      r.mesh.scale.y = r.mesh.scale.z = r.mesh.scale.x;
+    for (const entry of agents) {
+      const q = still ? 0 : t + entry.phase;
+      if (entry.working) {
+        entry.mesh.position.y = Math.abs(Math.sin(q * 4.2)) * 0.07;
+        entry.mesh.rotation.y = entry.baseRot + Math.sin(q * 1.6) * 0.12;
+        entry.mesh.rotation.z = Math.sin(q * 3.1) * 0.025;
+        const target = entry.baseScale * (selectedId === entry.agent.id ? 1.12 : 1);
+        entry.mesh.scale.x += (target - entry.mesh.scale.x) * 0.16;
+        entry.mesh.scale.y = entry.mesh.scale.z = entry.mesh.scale.x;
+        if (entry.orbit) {
+          const a = q * 2.2;
+          entry.orbit.position.set(entry.x + Math.cos(a) * 0.95, 1.9 + Math.sin(q * 3) * 0.12, entry.z + Math.sin(a) * 0.7);
+          entry.orbit.visible = true;
+        }
+      } else {
+        // Sleeping: slow breathing, eyes dimmed, no orbiting spark.
+        const breathe = 1 + (still ? 0 : Math.sin(q * 0.9) * 0.018);
+        entry.mesh.position.y = 0;
+        entry.mesh.rotation.y = entry.baseRot + Math.sin(q * 0.35) * 0.04;
+        entry.mesh.rotation.z = 0.035;
+        entry.mesh.scale.set(entry.baseScale * (selectedId === entry.agent.id ? 1.1 : 1), entry.baseScale * breathe, entry.baseScale);
+        if (entry.orbit) entry.orbit.visible = false;
+      }
     }
-    for (const b of queueBots) {
-      const q = still ? 0 : t * 2.2 + b.phase;
-      b.mesh.position.y = Math.max(0, Math.sin(q)) * 0.05;
-      b.mesh.rotation.y = b.baseRot + Math.sin(q * 0.5) * 0.06;
-    }
-    for (const p of cratePieces) {
-      p.mesh.position.y = p.baseY + (still ? 0 : Math.sin(t * 1.6 + p.phase) * 0.02);
-    }
-    if (beacon) {
-      const s = 1 + (still ? 0 : Math.sin(t * 3.2) * 0.16);
-      beacon.scale.setScalar(s);
+    for (const obj of edgeObjects) {
+      const f = still ? 0.5 : (t * obj.speed + obj.offset) % 1;
+      obj.pulse.position.copy(obj.curve.getPointAt(f));
     }
   }
 
@@ -568,16 +452,21 @@ export function createSiliconScene({
   }
   canvas.addEventListener("click", (e) => {
     const obj = pick(e);
-    if (obj?.userData.cluster) onCluster(obj.userData.cluster);
+    if (obj?.userData.agent) onAgent(obj.userData.agent);
   });
   canvas.addEventListener("pointermove", (e) => {
     const obj = pick(e);
     canvas.style.cursor = obj ? "pointer" : "";
-    const id = obj?.userData.cluster?.id ?? null;
-    labels.querySelectorAll(".silicon-seat.on").forEach((n) => n.classList.remove("on"));
-    if (id) {
-      const c = obj.userData.cluster;
-      if (c._label) c._label.classList.add("on");
+    const next = obj?.userData.agent?.id ?? null;
+    if (next !== hoveredId) {
+      hoveredId = next;
+      highlightEdges();
+    }
+  });
+  canvas.addEventListener("pointerleave", () => {
+    if (hoveredId) {
+      hoveredId = null;
+      highlightEdges();
     }
   });
 
@@ -593,19 +482,9 @@ export function createSiliconScene({
       panelOpen = open;
       layout();
     },
-    setTour(open) {
-      tourOpen = open;
-      layout();
-    },
-    select(cluster) {
-      selected = cluster ? robots.find((r) => r.data.id === cluster.id) || null : null;
-      for (const r of robots) {
-        if (r.data._label) r.data._label.classList.toggle("on", !!cluster && r.data.id === cluster.id);
-      }
-    },
-    viewArea(area) {
-      focus = { kind: "area", area };
-      layout();
+    select(agentId) {
+      selectedId = agentId || null;
+      highlightEdges();
     },
     dispose() {
       renderer.setAnimationLoop(null);

@@ -8,33 +8,33 @@ import (
 
 func TestSiliconBoardHelpers(t *testing.T) {
 	cases := []struct {
-		status, name, want string
+		text, want string
 	}{
-		{"in_review", "In Review", "等复核"},
-		{"in_progress", "In Progress", "开发中"},
-		{"backlog", "Backlog", "待办"},
-		{"todo", "Todo", "待办"},
-		{"blocked", "Blocked", "阻塞"},
-		{"started_2", "待验证", "待验证"},
-		{"started_3", "", "方案设计"},
-		{"dai_ren_que_ren", "待人确认", "待人确认"},
+		{"方案设计智能体", "design"},
+		{"需求分析助手", "requirement"},
+		{"测试智能体2", "test"},
+		{"缺陷修复小组", "fix"},
+		{"开发二组·代码审查", "fix"},
+		{"PLM-AI代码合并智能体", "delivery"},
+		{"流水线开发智能体", "dev"},
+		{"未知助手", ""},
 	}
 	for _, tc := range cases {
-		if got := siliconStatusLabel(tc.status, tc.name); got != tc.want {
-			t.Fatalf("siliconStatusLabel(%q, %q) = %q, want %q", tc.status, tc.name, got, tc.want)
+		if got := siliconStageFromText(tc.text); got != tc.want {
+			t.Fatalf("siliconStageFromText(%q) = %q, want %q", tc.text, got, tc.want)
 		}
 	}
-	if got := siliconClusterState("in_review"); got != "review" {
-		t.Fatalf("siliconClusterState(in_review) = %q", got)
+	if got := siliconNormalizedStatus("working", false); got != "working" {
+		t.Fatalf("siliconNormalizedStatus(working) = %q", got)
 	}
-	if got := siliconClusterState("blocked"); got != "blocked" {
-		t.Fatalf("siliconClusterState(blocked) = %q", got)
+	if got := siliconNormalizedStatus("idle", true); got != "working" {
+		t.Fatalf("siliconNormalizedStatus(idle, active) = %q", got)
 	}
-	if got := siliconClusterState("backlog"); got != "idle" {
-		t.Fatalf("siliconClusterState(backlog) = %q", got)
+	if got := siliconNormalizedStatus("idle", false); got != "idle" {
+		t.Fatalf("siliconNormalizedStatus(idle) = %q", got)
 	}
-	if got := siliconClusterState("in_progress"); got != "work" {
-		t.Fatalf("siliconClusterState(in_progress) = %q", got)
+	if got := siliconNormalizedStatus("offline", false); got != "offline" {
+		t.Fatalf("siliconNormalizedStatus(offline) = %q", got)
 	}
 }
 
@@ -46,15 +46,15 @@ func TestGetSiliconBoardAccess(t *testing.T) {
 	}
 	var body struct {
 		TotalAgents int64           `json:"totalAgents"`
-		Teams       json.RawMessage `json:"teams"`
-		Heart       json.RawMessage `json:"heart"`
-		Queue       json.RawMessage `json:"queue"`
+		Stages      json.RawMessage `json:"stages"`
+		Agents      json.RawMessage `json:"agents"`
+		Edges       json.RawMessage `json:"edges"`
 	}
 	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if len(body.Teams) == 0 || len(body.Heart) == 0 || len(body.Queue) == 0 {
-		t.Fatalf("response is missing teams/heart/queue: %s", resp.Body.String())
+	if len(body.Stages) == 0 || len(body.Agents) == 0 || len(body.Edges) == 0 {
+		t.Fatalf("response is missing stages/agents/edges: %s", resp.Body.String())
 	}
 
 	resp = f.request(t, testHandler.GetSiliconBoard, f.member, f.adminID, "silicon-board")

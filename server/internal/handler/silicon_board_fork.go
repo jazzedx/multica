@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -14,81 +15,92 @@ import (
 )
 
 // Silicon board (VTX-562): the live 3D "硅基人看板" under Boards → Platform.
-// Every number is read from the same tables as the platform management and
-// AI delivery boards: squads × workflow stages for the scene, agents for the
-// leads, issues for the queues and agent_task_queue / task_usage_hourly for
-// the run, token and cost KPIs. Platform administrators only while the gate
-// is on, and the route refuses machine credentials.
+// It shows the real agents at work: which ones are busy, which are idle, how
+// their tasks hand off across the R&D stages, and each agent's latest task
+// with its execution trajectory. Platform administrators only while the gate
+// is on; the route refuses machine credentials.
 
-type SiliconBoardAgent struct {
-	ID        string  `json:"id"`
-	Name      string  `json:"name"`
-	AvatarURL *string `json:"avatarUrl"`
-	Status    string  `json:"status"`
-	RunsToday int64   `json:"runsToday,omitempty"`
+type SiliconBoardStage struct {
+	Key          string `json:"key"`
+	Name         string `json:"name"`
+	AgentCount   int    `json:"agentCount"`
+	WorkingCount int    `json:"workingCount"`
 }
 
-type SiliconBoardCluster struct {
-	Key         string             `json:"key"`
-	Name        string             `json:"name"`
-	Count       int64              `json:"count"`
-	State       string             `json:"state"`
-	WaitMinutes int64              `json:"waitMinutes,omitempty"`
-	Agent       *SiliconBoardAgent `json:"agent,omitempty"`
+type SiliconBoardTrajectoryItem struct {
+	Seq       int    `json:"seq"`
+	Type      string `json:"type"`
+	Tool      string `json:"tool"`
+	Content   string `json:"content"`
+	CreatedAt string `json:"createdAt"`
 }
 
-type SiliconBoardTeam struct {
-	ID             string                `json:"id"`
-	Name           string                `json:"name"`
-	Workspace      string                `json:"workspace"`
-	WorkspaceSlug  string                `json:"workspaceSlug"`
-	AgentCount     int                   `json:"agentCount"`
-	OpenCount      int64                 `json:"openCount"`
-	ActiveCount    int64                 `json:"activeCount"`
-	DeliveredToday int64                 `json:"deliveredToday"`
-	Agents         []SiliconBoardAgent   `json:"agents"`
-	Clusters       []SiliconBoardCluster `json:"clusters"`
+type SiliconBoardTask struct {
+	ID              string                       `json:"id"`
+	Status          string                       `json:"status"`
+	IssueID         string                       `json:"issueId,omitempty"`
+	IssueIdentifier string                       `json:"issueIdentifier,omitempty"`
+	IssueTitle      string                       `json:"issueTitle,omitempty"`
+	IssueStatus     string                       `json:"issueStatus,omitempty"`
+	TriggerSummary  string                       `json:"triggerSummary,omitempty"`
+	HandoffNote     string                       `json:"handoffNote,omitempty"`
+	StartedAt       string                       `json:"startedAt,omitempty"`
+	CreatedAt       string                       `json:"createdAt"`
+	CompletedAt     string                       `json:"completedAt,omitempty"`
+	DurationMinutes int64                        `json:"durationMinutes"`
+	Attempt         int                          `json:"attempt"`
+	Error           string                       `json:"error,omitempty"`
+	Trajectory      []SiliconBoardTrajectoryItem `json:"trajectory"`
 }
 
-type SiliconBoardQueue struct {
-	Writing int64 `json:"writing"`
-	Merging int64 `json:"merging"`
-	Done    int64 `json:"done"`
+type SiliconBoardAgentCard struct {
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	AvatarURL     *string           `json:"avatarUrl"`
+	Status        string            `json:"status"`
+	RawStatus     string            `json:"rawStatus"`
+	Stage         string            `json:"stage"`
+	Role          string            `json:"role"`
+	SquadID       string            `json:"squadId,omitempty"`
+	SquadName     string            `json:"squadName,omitempty"`
+	WorkspaceName string            `json:"workspaceName"`
+	WorkspaceSlug string            `json:"workspaceSlug"`
+	Model         string            `json:"model,omitempty"`
+	Task          *SiliconBoardTask `json:"task"`
+	RunsToday     int64             `json:"runsToday"`
+	RunsSucceeded int64             `json:"runsSucceededToday"`
+	RunsFailed    int64             `json:"runsFailedToday"`
+	LastActiveAt  string            `json:"lastActiveAt,omitempty"`
 }
 
-type SiliconBoardReviewIssue struct {
-	ID            string `json:"id"`
-	Identifier    string `json:"identifier"`
-	Number        int    `json:"number"`
-	Title         string `json:"title"`
-	Workspace     string `json:"workspace"`
-	WorkspaceSlug string `json:"workspaceSlug"`
-	Squad         string `json:"squad"`
-	WaitMinutes   int64  `json:"waitMinutes"`
+type SiliconBoardEdge struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Kind  string `json:"kind"`
+	Label string `json:"label,omitempty"`
 }
 
 type SiliconBoardSnapshot struct {
-	GeneratedAt    string                    `json:"generatedAt"`
-	WorkspaceTotal int64                     `json:"workspaceTotal"`
-	WorkingAgents  int64                     `json:"workingAgents"`
-	TotalAgents    int64                     `json:"totalAgents"`
-	IdleAgents     int64                     `json:"idleAgents"`
-	ReviewIssues   int64                     `json:"reviewIssues"`
-	InReviewIssues int64                     `json:"inReviewIssues"`
-	DevIssues      int64                     `json:"devIssues"`
-	DoneToday      int64                     `json:"doneToday"`
-	RunningTasks   int64                     `json:"runningTasks"`
-	QueuedTasks    int64                     `json:"queuedTasks"`
-	CompletedToday int64                     `json:"completedToday"`
-	FailedToday    int64                     `json:"failedToday"`
-	TokensToday    int64                     `json:"tokensToday"`
-	ModelsToday    []CompanyModelUsage       `json:"modelsToday"`
-	ModelsTotal    []CompanyModelUsage       `json:"modelsTotal"`
-	Teams          []SiliconBoardTeam        `json:"teams"`
-	Heart          SiliconBoardCluster       `json:"heart"`
-	Idle           SiliconBoardCluster       `json:"idle"`
-	Queue          SiliconBoardQueue         `json:"queue"`
-	Review         []SiliconBoardReviewIssue `json:"review"`
+	GeneratedAt    string                  `json:"generatedAt"`
+	WorkspaceTotal int64                   `json:"workspaceTotal"`
+	WorkingAgents  int64                   `json:"workingAgents"`
+	TotalAgents    int64                   `json:"totalAgents"`
+	IdleAgents     int64                   `json:"idleAgents"`
+	OfflineAgents  int64                   `json:"offlineAgents"`
+	ReviewIssues   int64                   `json:"reviewIssues"`
+	InReviewIssues int64                   `json:"inReviewIssues"`
+	DevIssues      int64                   `json:"devIssues"`
+	DoneToday      int64                   `json:"doneToday"`
+	RunningTasks   int64                   `json:"runningTasks"`
+	QueuedTasks    int64                   `json:"queuedTasks"`
+	CompletedToday int64                   `json:"completedToday"`
+	FailedToday    int64                   `json:"failedToday"`
+	TokensToday    int64                   `json:"tokensToday"`
+	ModelsToday    []CompanyModelUsage     `json:"modelsToday"`
+	ModelsTotal    []CompanyModelUsage     `json:"modelsTotal"`
+	Stages         []SiliconBoardStage     `json:"stages"`
+	Agents         []SiliconBoardAgentCard `json:"agents"`
+	Edges          []SiliconBoardEdge      `json:"edges"`
 }
 
 type siliconIssueCounts struct {
@@ -106,94 +118,111 @@ type siliconTaskCounts struct {
 	Failed    int64
 }
 
-type siliconSquadRow struct {
-	SquadID       string
-	SquadName     string
-	WorkspaceID   string
+type siliconAgentRow struct {
+	ID            string
+	Name          string
+	AvatarURL     *string
+	Status        string
+	Description   string
+	Model         string
 	WorkspaceName string
 	WorkspaceSlug string
-	Status        string
-	StatusName    string
-	Count         int64
-	WaitMinutes   int64
-	Active        int64
-	Total         int64
+	SquadID       string
+	SquadName     string
 }
 
-func siliconStatusLabel(status, statusName string) string {
-	switch status {
-	case "backlog", "todo":
-		return "待办"
-	case "in_progress", "started_4":
-		return "开发中"
-	case "in_review":
-		return "等复核"
-	case "blocked":
-		return "阻塞"
-	case "started_2":
-		if statusName != "" {
-			return statusName
+type siliconTaskRow struct {
+	ID              string
+	AgentID         string
+	Status          string
+	IssueID         string
+	IssueNumber     int
+	IssueTitle      string
+	IssueStatus     string
+	IssuePrefix     string
+	TriggerSummary  string
+	HandoffNote     string
+	CreatedAt       time.Time
+	StartedAt       *time.Time
+	CompletedAt     *time.Time
+	Attempt         int
+	Error           string
+	ParentTaskID    string
+	DelegatedFromID string
+	WorkspaceName   string
+	WorkspaceSlug   string
+}
+
+type siliconAgentRunStat struct {
+	Total     int64
+	Succeeded int64
+	Failed    int64
+	LastAt    *time.Time
+}
+
+var siliconStages = []struct {
+	Key  string
+	Name string
+}{
+	{"requirement", "需求设计"},
+	{"design", "方案设计"},
+	{"dev", "代码开发"},
+	{"test", "功能测试"},
+	{"fix", "缺陷修复"},
+	{"delivery", "成果交付"},
+}
+
+func siliconStageName(key string) string {
+	for _, stage := range siliconStages {
+		if stage.Key == key {
+			return stage.Name
 		}
-		return "需求分析"
-	case "started_3":
-		if statusName != "" {
-			return statusName
+	}
+	return key
+}
+
+func siliconContainsAny(text string, words []string) bool {
+	for _, word := range words {
+		if strings.Contains(text, word) {
+			return true
 		}
-		return "方案设计"
-	case "started_5":
-		if statusName != "" {
-			return statusName
-		}
-		return "测试验收"
-	case "started_6":
-		if statusName != "" {
-			return statusName
-		}
-		return "代码审计"
-	case "started_7":
-		if statusName != "" {
-			return statusName
-		}
-		return "代码合并"
-	case "started_8":
-		if statusName != "" {
-			return statusName
-		}
-		return "测试验收"
-	case "started_9":
-		if statusName != "" {
-			return statusName
-		}
-		return "交付"
-	case "verify":
-		if statusName != "" {
-			return statusName
-		}
-		return "验证"
-	case "dai_ren_que_ren":
-		if statusName != "" {
-			return statusName
-		}
-		return "待人确认"
+	}
+	return false
+}
+
+func siliconStageFromText(text string) string {
+	text = strings.ToLower(text)
+	switch {
+	case siliconContainsAny(text, []string{"修复", "缺陷", "排查", "bug", "审查", "审计", "规范", "安全", "重构", "review", "fix", "blocker", "阻塞"}):
+		return "fix"
+	case siliconContainsAny(text, []string{"测试", "验证", "验收", "用例", "qa", "tester", "verify", "test"}):
+		return "test"
+	case siliconContainsAny(text, []string{"方案", "架构", "设计", "原型", "ux", "ui", "design"}):
+		return "design"
+	case siliconContainsAny(text, []string{"需求", "产品", "规划", "拆解", "分析", "ba", "requirement", "prd"}):
+		return "requirement"
+	case siliconContainsAny(text, []string{"交付", "发布", "合并", "部署", "运维", "文档", "知识库", "调度", "队长", "总调度", "release", "deploy", "merge", "ops", "delivery"}):
+		return "delivery"
+	case siliconContainsAny(text, []string{"开发", "编码", "前端", "后端", "全栈", "实现", "代码", "研发", "工程", "dev", "developer", "coding", "engineer"}):
+		return "dev"
 	default:
-		if statusName != "" {
-			return statusName
-		}
-		return status
+		return ""
 	}
 }
 
-func siliconClusterState(status string) string {
-	switch status {
-	case "in_review", "started_5", "verify", "dai_ren_que_ren":
-		return "review"
-	case "blocked":
-		return "blocked"
-	case "backlog", "todo":
-		return "idle"
-	default:
-		return "work"
+func siliconAgentStage(agent siliconAgentRow, task *siliconTaskRow) string {
+	if stage := siliconStageFromText(agent.Name + " " + agent.Description); stage != "" {
+		return stage
 	}
+	if task != nil {
+		if stage := siliconStageFromText(task.TriggerSummary + " " + task.IssueTitle); stage != "" {
+			return stage
+		}
+	}
+	if stage := siliconStageFromText(agent.SquadName); stage != "" {
+		return stage
+	}
+	return "dev"
 }
 
 func (h *Handler) readSiliconIssueCounts(ctx context.Context, today, until time.Time) (siliconIssueCounts, error) {
@@ -219,232 +248,302 @@ FROM agent_task_queue`, today, until).Scan(&c.Running, &c.Queued, &c.Completed, 
 	return c, err
 }
 
-func (h *Handler) readSiliconTeams(ctx context.Context, today, until time.Time) ([]SiliconBoardTeam, error) {
+func (h *Handler) readSiliconAgentPool(ctx context.Context) ([]siliconAgentRow, error) {
 	rows, err := h.DB.Query(ctx, `
-WITH squad_issue AS (
-  SELECT s.id AS squad_id, s.name AS squad_name, s.workspace_id, i.id AS issue_id, i.status, i.status_changed_at
-  FROM squad s
-  JOIN squad_member sm ON sm.squad_id = s.id
-  JOIN issue i ON (sm.member_type = 'agent' AND i.assignee_type = 'agent' AND i.assignee_id = sm.member_id)
-              OR (sm.member_type = 'member' AND i.assignee_type = 'member' AND i.assignee_id = sm.member_id)
-  WHERE i.status NOT IN ('done', 'cancelled')
-  UNION
-  SELECT s.id, s.name, s.workspace_id, i.id, i.status, i.status_changed_at
-  FROM squad s JOIN issue i ON i.assignee_type = 'squad' AND i.assignee_id = s.id
-  WHERE i.status NOT IN ('done', 'cancelled')
-),
-ranked AS (
-  SELECT squad_id,
-         count(*)::bigint AS total,
-         count(*) FILTER (WHERE status NOT IN ('backlog', 'todo'))::bigint AS active
-  FROM squad_issue GROUP BY squad_id
-  ORDER BY active DESC, total DESC
-  LIMIT 2
-)
-SELECT si.squad_id::text, si.squad_name, si.workspace_id::text, w.name, w.slug,
-       si.status, COALESCE(st.name, '') AS status_name,
-       count(*)::bigint AS issue_count,
-       COALESCE(EXTRACT(EPOCH FROM (now() - MIN(si.status_changed_at))) / 60, 0)::bigint AS wait_minutes,
-       r.active, r.total
-FROM squad_issue si
-JOIN ranked r ON r.squad_id = si.squad_id
-JOIN workspace w ON w.id = si.workspace_id
-LEFT JOIN issue_status st ON st.workspace_id = si.workspace_id AND st.key = si.status
-GROUP BY 1, 2, 3, 4, 5, 6, 7, 10, 11
-ORDER BY r.active DESC, issue_count DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var squadRows []siliconSquadRow
-	for rows.Next() {
-		var row siliconSquadRow
-		if err := rows.Scan(&row.SquadID, &row.SquadName, &row.WorkspaceID, &row.WorkspaceName, &row.WorkspaceSlug,
-			&row.Status, &row.StatusName, &row.Count, &row.WaitMinutes, &row.Active, &row.Total); err != nil {
-			return nil, err
-		}
-		squadRows = append(squadRows, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(squadRows) == 0 {
-		return []SiliconBoardTeam{}, nil
-	}
-
-	order := make([]string, 0, 2)
-	bySquad := map[string]*SiliconBoardTeam{}
-	clusterByLabel := map[string]map[string]*SiliconBoardCluster{}
-	for _, row := range squadRows {
-		team, ok := bySquad[row.SquadID]
-		if !ok {
-			team = &SiliconBoardTeam{
-				ID:            row.SquadID,
-				Name:          row.SquadName,
-				Workspace:     row.WorkspaceName,
-				WorkspaceSlug: row.WorkspaceSlug,
-				OpenCount:     row.Total,
-				ActiveCount:   row.Active,
-				Agents:        []SiliconBoardAgent{},
-				Clusters:      []SiliconBoardCluster{},
-			}
-			bySquad[row.SquadID] = team
-			clusterByLabel[row.SquadID] = map[string]*SiliconBoardCluster{}
-			order = append(order, row.SquadID)
-		}
-		label := siliconStatusLabel(row.Status, row.StatusName)
-		clusters := clusterByLabel[row.SquadID]
-		if existing, ok := clusters[label]; ok {
-			existing.Count += row.Count
-			if row.WaitMinutes > existing.WaitMinutes {
-				existing.WaitMinutes = row.WaitMinutes
-			}
-			continue
-		}
-		cluster := &SiliconBoardCluster{
-			Key:         row.Status,
-			Name:        label,
-			Count:       row.Count,
-			State:       siliconClusterState(row.Status),
-			WaitMinutes: row.WaitMinutes,
-		}
-		clusters[label] = cluster
-		team.Clusters = append(team.Clusters, *cluster)
-	}
-	// Re-read merged clusters into the teams (the map holds the canonical copy).
-	for id, team := range bySquad {
-		team.Clusters = team.Clusters[:0]
-		for _, c := range clusterByLabel[id] {
-			team.Clusters = append(team.Clusters, *c)
-		}
-		sort.SliceStable(team.Clusters, func(i, j int) bool {
-			if team.Clusters[i].Count != team.Clusters[j].Count {
-				return team.Clusters[i].Count > team.Clusters[j].Count
-			}
-			return team.Clusters[i].Name < team.Clusters[j].Name
-		})
-	}
-
-	squadIDs := make([]string, 0, len(order))
-	for _, id := range order {
-		squadIDs = append(squadIDs, id)
-	}
-
-	agentRows, err := h.DB.Query(ctx, `
-SELECT sm.squad_id::text, a.id::text, a.name, COALESCE(a.avatar_url, ''), a.status
-FROM squad_member sm
-JOIN agent a ON a.id = sm.member_id AND sm.member_type = 'agent'
-WHERE sm.squad_id::text = ANY($1::text[]) AND a.kind = 'user' AND a.archived_at IS NULL
-ORDER BY a.name`, squadIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer agentRows.Close()
-	for agentRows.Next() {
-		var squadID, id, name, avatar, status string
-		if err := agentRows.Scan(&squadID, &id, &name, &avatar, &status); err != nil {
-			return nil, err
-		}
-		team, ok := bySquad[squadID]
-		if !ok {
-			continue
-		}
-		team.Agents = append(team.Agents, SiliconBoardAgent{
-			ID: id, Name: name, AvatarURL: nullableAvatar(avatar), Status: agentBoardStatus(status),
-		})
-	}
-	if err := agentRows.Err(); err != nil {
-		return nil, err
-	}
-
-	doneRows, err := h.DB.Query(ctx, `
-WITH squad_done AS (
-  SELECT s.id AS squad_id, i.id AS issue_id
-  FROM squad s
-  JOIN squad_member sm ON sm.squad_id = s.id
-  JOIN issue i ON (sm.member_type = 'agent' AND i.assignee_type = 'agent' AND i.assignee_id = sm.member_id)
-              OR (sm.member_type = 'member' AND i.assignee_type = 'member' AND i.assignee_id = sm.member_id)
-  WHERE i.status = 'done' AND i.status_changed_at >= $1 AND i.status_changed_at < $2
-  UNION
-  SELECT s.id, i.id FROM squad s JOIN issue i ON i.assignee_type = 'squad' AND i.assignee_id = s.id
-  WHERE i.status = 'done' AND i.status_changed_at >= $1 AND i.status_changed_at < $2
-)
-SELECT squad_id::text, count(DISTINCT issue_id)::bigint
-FROM squad_done WHERE squad_id::text = ANY($3::text[])
-GROUP BY 1`, today, until, squadIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer doneRows.Close()
-	for doneRows.Next() {
-		var squadID string
-		var count int64
-		if err := doneRows.Scan(&squadID, &count); err != nil {
-			return nil, err
-		}
-		if team, ok := bySquad[squadID]; ok {
-			team.DeliveredToday = count
-		}
-	}
-	if err := doneRows.Err(); err != nil {
-		return nil, err
-	}
-
-	teams := make([]SiliconBoardTeam, 0, len(order))
-	for _, id := range order {
-		team := bySquad[id]
-		team.AgentCount = len(team.Agents)
-		for i := range team.Clusters {
-			if len(team.Agents) > 0 {
-				agent := team.Agents[i%len(team.Agents)]
-				team.Clusters[i].Agent = &agent
-			}
-		}
-		teams = append(teams, *team)
-	}
-	return teams, nil
-}
-
-func (h *Handler) readSiliconReviewIssues(ctx context.Context, limit int) ([]SiliconBoardReviewIssue, error) {
-	rows, err := h.DB.Query(ctx, `
-SELECT i.id::text, i.number, i.title, w.name, w.slug, w.issue_prefix,
-       COALESCE(sq.name, ''),
-       GREATEST(0, EXTRACT(EPOCH FROM (now() - i.status_changed_at)) / 60)::bigint
-FROM issue i
-JOIN workspace w ON w.id = i.workspace_id
+SELECT a.id::text, a.name, COALESCE(a.avatar_url, ''), a.status, a.description, COALESCE(a.model, ''),
+       w.name, w.slug, COALESCE(s.id::text, ''), COALESCE(s.name, '')
+FROM agent a
+JOIN workspace w ON w.id = a.workspace_id
 LEFT JOIN LATERAL (
-  SELECT s.name FROM squad s
-  WHERE s.id = i.assignee_id AND i.assignee_type = 'squad'
-  UNION ALL
-  SELECT s.name FROM squad s JOIN squad_member sm ON sm.squad_id = s.id
-  WHERE (sm.member_type = 'agent' AND i.assignee_type = 'agent' AND sm.member_id = i.assignee_id)
-     OR (sm.member_type = 'member' AND i.assignee_type = 'member' AND sm.member_id = i.assignee_id)
+  SELECT sq.id, sq.name
+  FROM squad sq
+  JOIN squad_member sm ON sm.squad_id = sq.id
+  WHERE sm.member_type = 'agent' AND sm.member_id = a.id
+  ORDER BY sq.name
   LIMIT 1
-) sq ON true
-WHERE i.status IN ('in_review', 'started_5', 'verify')
-ORDER BY i.status_changed_at ASC
-LIMIT $1`, limit)
+) s ON true
+WHERE a.kind = 'user' AND a.archived_at IS NULL
+ORDER BY (a.status = 'working') DESC, a.name`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []SiliconBoardReviewIssue{}
+	out := []siliconAgentRow{}
 	for rows.Next() {
-		var item SiliconBoardReviewIssue
-		var prefix string
-		if err := rows.Scan(&item.ID, &item.Number, &item.Title, &item.Workspace, &item.WorkspaceSlug,
-			&prefix, &item.Squad, &item.WaitMinutes); err != nil {
+		var row siliconAgentRow
+		var avatar string
+		if err := rows.Scan(&row.ID, &row.Name, &avatar, &row.Status, &row.Description, &row.Model,
+			&row.WorkspaceName, &row.WorkspaceSlug, &row.SquadID, &row.SquadName); err != nil {
 			return nil, err
 		}
-		if prefix != "" {
-			item.Identifier = fmt.Sprintf("%s-%d", prefix, item.Number)
-		} else {
-			item.Identifier = item.ID
-		}
-		out = append(out, item)
+		row.AvatarURL = nullableAvatar(avatar)
+		out = append(out, row)
 	}
 	return out, rows.Err()
+}
+
+func scanSiliconTasks(rows interface {
+	Next() bool
+	Scan(...any) error
+	Err() error
+}) ([]siliconTaskRow, error) {
+	out := []siliconTaskRow{}
+	for rows.Next() {
+		var row siliconTaskRow
+		var started, completed pgtype.Timestamptz
+		if err := rows.Scan(&row.ID, &row.AgentID, &row.Status, &row.IssueID, &row.IssueNumber, &row.IssueTitle,
+			&row.IssueStatus, &row.IssuePrefix, &row.TriggerSummary, &row.HandoffNote,
+			&row.CreatedAt, &started, &completed, &row.Attempt, &row.Error,
+			&row.ParentTaskID, &row.DelegatedFromID, &row.WorkspaceName, &row.WorkspaceSlug); err != nil {
+			return nil, err
+		}
+		if started.Valid {
+			t := started.Time
+			row.StartedAt = &t
+		}
+		if completed.Valid {
+			t := completed.Time
+			row.CompletedAt = &t
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+const siliconTaskColumns = `
+t.id::text, t.agent_id::text, t.status, COALESCE(t.issue_id::text, ''),
+COALESCE(i.number, 0), COALESCE(i.title, ''), COALESCE(i.status, ''), COALESCE(w.issue_prefix, ''),
+COALESCE(t.trigger_summary, ''), COALESCE(t.handoff_note, ''),
+t.created_at, t.started_at, t.completed_at, t.attempt, COALESCE(t.error, ''),
+COALESCE(t.parent_task_id::text, ''), COALESCE(t.delegated_from_task_id::text, ''),
+w.name, w.slug`
+
+func (h *Handler) readSiliconActiveTasks(ctx context.Context) ([]siliconTaskRow, error) {
+	rows, err := h.DB.Query(ctx, `
+SELECT `+siliconTaskColumns+`
+FROM agent_task_queue t
+JOIN agent a ON a.id = t.agent_id
+JOIN workspace w ON w.id = a.workspace_id
+LEFT JOIN issue i ON i.id = t.issue_id
+WHERE t.status IN ('running', 'queued')
+ORDER BY t.created_at DESC
+LIMIT 120`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanSiliconTasks(rows)
+}
+
+func (h *Handler) readSiliconRecentTasks(ctx context.Context, since time.Time) ([]siliconTaskRow, error) {
+	rows, err := h.DB.Query(ctx, `
+SELECT `+siliconTaskColumns+`
+FROM agent_task_queue t
+JOIN agent a ON a.id = t.agent_id
+JOIN workspace w ON w.id = a.workspace_id
+LEFT JOIN issue i ON i.id = t.issue_id
+WHERE t.created_at >= $1
+ORDER BY t.created_at DESC
+LIMIT 600`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanSiliconTasks(rows)
+}
+
+func (h *Handler) readSiliconLatestTasks(ctx context.Context, agentIDs []string) ([]siliconTaskRow, error) {
+	if len(agentIDs) == 0 {
+		return []siliconTaskRow{}, nil
+	}
+	rows, err := h.DB.Query(ctx, `
+SELECT DISTINCT ON (t.agent_id) `+siliconTaskColumns+`
+FROM agent_task_queue t
+JOIN agent a ON a.id = t.agent_id
+JOIN workspace w ON w.id = a.workspace_id
+LEFT JOIN issue i ON i.id = t.issue_id
+WHERE t.agent_id::text = ANY($1::text[])
+ORDER BY t.agent_id, t.created_at DESC`, agentIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanSiliconTasks(rows)
+}
+
+func (h *Handler) readSiliconRunStats(ctx context.Context, since time.Time) (map[string]siliconAgentRunStat, error) {
+	rows, err := h.DB.Query(ctx, `
+SELECT agent_id::text,
+       count(*)::bigint,
+       count(*) FILTER (WHERE status = 'completed')::bigint,
+       count(*) FILTER (WHERE status = 'failed')::bigint,
+       max(COALESCE(completed_at, started_at, created_at))
+FROM agent_task_queue
+WHERE created_at >= $1
+GROUP BY 1`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]siliconAgentRunStat{}
+	for rows.Next() {
+		var id string
+		var stat siliconAgentRunStat
+		var last pgtype.Timestamptz
+		if err := rows.Scan(&id, &stat.Total, &stat.Succeeded, &stat.Failed, &last); err != nil {
+			return nil, err
+		}
+		if last.Valid {
+			t := last.Time
+			stat.LastAt = &t
+		}
+		out[id] = stat
+	}
+	return out, rows.Err()
+}
+
+func (h *Handler) readSiliconTrajectories(ctx context.Context, taskIDs []string) (map[string][]SiliconBoardTrajectoryItem, error) {
+	out := map[string][]SiliconBoardTrajectoryItem{}
+	if len(taskIDs) == 0 {
+		return out, nil
+	}
+	rows, err := h.DB.Query(ctx, `
+SELECT task_id::text, seq, type, COALESCE(tool, ''),
+       left(COALESCE(NULLIF(content, ''), NULLIF(output, ''), input::text, ''), 240),
+       created_at
+FROM (
+  SELECT tm.*, row_number() OVER (PARTITION BY tm.task_id ORDER BY tm.seq DESC) AS rn
+  FROM task_message tm
+  WHERE tm.task_id::text = ANY($1::text[])
+) s
+WHERE rn <= 10
+ORDER BY task_id, seq`, taskIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var taskID string
+		var item SiliconBoardTrajectoryItem
+		var created time.Time
+		if err := rows.Scan(&taskID, &item.Seq, &item.Type, &item.Tool, &item.Content, &created); err != nil {
+			return nil, err
+		}
+		item.CreatedAt = created.UTC().Format(time.RFC3339)
+		out[taskID] = append(out[taskID], item)
+	}
+	return out, rows.Err()
+}
+
+func (h *Handler) readSiliconHandoffEdges(ctx context.Context, since time.Time) ([]SiliconBoardEdge, error) {
+	rows, err := h.DB.Query(ctx, `
+SELECT child.agent_id::text, parent.agent_id::text, COALESCE(child.handoff_note, '')
+FROM agent_task_queue child
+JOIN agent_task_queue parent ON parent.id = COALESCE(child.delegated_from_task_id, child.parent_task_id)
+WHERE child.created_at >= $1 AND child.agent_id <> parent.agent_id
+ORDER BY child.created_at DESC
+LIMIT 80`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SiliconBoardEdge{}
+	for rows.Next() {
+		var from, to, note string
+		if err := rows.Scan(&from, &to, &note); err != nil {
+			return nil, err
+		}
+		out = append(out, SiliconBoardEdge{From: from, To: to, Kind: "handoff", Label: "任务交接"})
+	}
+	return out, rows.Err()
+}
+
+func (h *Handler) readSiliconSameIssueEdges(ctx context.Context, since time.Time) ([]SiliconBoardEdge, error) {
+	rows, err := h.DB.Query(ctx, `
+SELECT DISTINCT a1.agent_id::text, a2.agent_id::text
+FROM agent_task_queue a1
+JOIN agent_task_queue a2 ON a2.issue_id = a1.issue_id AND a2.agent_id <> a1.agent_id
+WHERE a1.issue_id IS NOT NULL AND a1.created_at >= $1 AND a2.created_at >= $1
+LIMIT 120`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SiliconBoardEdge{}
+	for rows.Next() {
+		var from, to string
+		if err := rows.Scan(&from, &to); err != nil {
+			return nil, err
+		}
+		out = append(out, SiliconBoardEdge{From: from, To: to, Kind: "issue", Label: "同任务协作"})
+	}
+	return out, rows.Err()
+}
+
+func siliconTaskCard(row siliconTaskRow, now time.Time, trajectory []SiliconBoardTrajectoryItem) *SiliconBoardTask {
+	identifier := ""
+	if row.IssueID != "" {
+		if row.IssuePrefix != "" {
+			identifier = fmt.Sprintf("%s-%d", row.IssuePrefix, row.IssueNumber)
+		} else {
+			identifier = row.IssueID
+		}
+	}
+	start := row.CreatedAt
+	if row.StartedAt != nil {
+		start = *row.StartedAt
+	}
+	end := now
+	if row.CompletedAt != nil {
+		end = *row.CompletedAt
+	}
+	duration := int64(end.Sub(start).Minutes())
+	if duration < 0 {
+		duration = 0
+	}
+	card := &SiliconBoardTask{
+		ID:              row.ID,
+		Status:          row.Status,
+		IssueID:         row.IssueID,
+		IssueIdentifier: identifier,
+		IssueTitle:      row.IssueTitle,
+		IssueStatus:     row.IssueStatus,
+		TriggerSummary:  row.TriggerSummary,
+		HandoffNote:     row.HandoffNote,
+		CreatedAt:       row.CreatedAt.UTC().Format(time.RFC3339),
+		DurationMinutes: duration,
+		Attempt:         row.Attempt,
+		Error:           row.Error,
+		Trajectory:      trajectory,
+	}
+	if row.StartedAt != nil {
+		card.StartedAt = row.StartedAt.UTC().Format(time.RFC3339)
+	}
+	if row.CompletedAt != nil {
+		card.CompletedAt = row.CompletedAt.UTC().Format(time.RFC3339)
+	}
+	return card
+}
+
+func siliconNormalizedStatus(raw string, hasActive bool) string {
+	switch raw {
+	case "working":
+		return "working"
+	case "idle":
+		if hasActive {
+			return "working"
+		}
+		return "idle"
+	default:
+		if hasActive {
+			return "working"
+		}
+		return "offline"
+	}
+}
+
+func siliconEdgeKey(edge SiliconBoardEdge) string {
+	return edge.From + ">" + edge.To + ":" + edge.Kind
 }
 
 func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
@@ -465,7 +564,7 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	loc := loadViewingLocation(tz)
 	now := dayWindowNow()
 	today := sinceFromDays(now, 0, loc)
-	since7 := sinceFromDays(now, 6, loc)
+	since24 := now.Add(-24 * time.Hour)
 	allTime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	workspaces, err := h.Queries.ListCompanyWorkspaces(ctx)
@@ -478,7 +577,7 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	for i, ws := range workspaces {
 		workspaceIDs[i] = ws.ID
 	}
-	totalAgents, workingAgents, idleAgents, _, err := h.readAiDeliveryAgentStatusCounts(ctx, nil)
+	totalAgents, workingAgents, idleAgents, offlineAgents, err := h.readAiDeliveryAgentStatusCounts(ctx, nil)
 	if err != nil {
 		slog.Warn("silicon board agents unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
@@ -496,15 +595,39 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	teams, err := h.readSiliconTeams(ctx, today, now)
+	pool, err := h.readSiliconAgentPool(ctx)
 	if err != nil {
-		slog.Warn("silicon board squads unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		slog.Warn("silicon board agent pool unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	review, err := h.readSiliconReviewIssues(ctx, 12)
+	activeTasks, err := h.readSiliconActiveTasks(ctx)
 	if err != nil {
-		slog.Warn("silicon board review queue unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		slog.Warn("silicon board active tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	recentTasks, err := h.readSiliconRecentTasks(ctx, since24)
+	if err != nil {
+		slog.Warn("silicon board recent tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	runStats, err := h.readSiliconRunStats(ctx, today)
+	if err != nil {
+		slog.Warn("silicon board run stats unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	handoffEdges, err := h.readSiliconHandoffEdges(ctx, since24)
+	if err != nil {
+		slog.Warn("silicon board handoff edges unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	sameIssueEdges, err := h.readSiliconSameIssueEdges(ctx, since24)
+	if err != nil {
+		slog.Warn("silicon board issue edges unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
@@ -520,25 +643,277 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	agentStats, err := h.readAiDeliveryAgents(ctx, since7, today, now, nil)
-	if err != nil {
-		slog.Warn("silicon board agent stats unavailable", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
-		return
-	}
-	var lead *SiliconBoardAgent
-	for i := range agentStats {
-		item := agentStats[i]
-		candidate := SiliconBoardAgent{
-			ID: item.ID, Name: item.Name, AvatarURL: item.AvatarURL, Status: item.Status, RunsToday: item.RunsToday,
-		}
-		if lead == nil || candidate.RunsToday > lead.RunsToday || (candidate.RunsToday == lead.RunsToday && candidate.Name < lead.Name) {
-			lead = &candidate
-		}
-	}
 	var tokensToday int64
 	for _, model := range modelsToday {
 		tokensToday += model.InputTokens + model.OutputTokens + model.CacheReadTokens + model.CacheWriteTokens
+	}
+
+	agentByID := make(map[string]siliconAgentRow, len(pool))
+	for _, agent := range pool {
+		agentByID[agent.ID] = agent
+	}
+	activeByAgent := map[string]*siliconTaskRow{}
+	for i := range activeTasks {
+		row := activeTasks[i]
+		if _, ok := activeByAgent[row.AgentID]; !ok {
+			activeByAgent[row.AgentID] = &row
+		}
+	}
+	recentByAgent := map[string]*siliconTaskRow{}
+	for i := range recentTasks {
+		row := recentTasks[i]
+		if _, ok := recentByAgent[row.AgentID]; !ok {
+			recentByAgent[row.AgentID] = &row
+		}
+	}
+
+	// Pick the cast: every busy agent, their squad peers, and a handful of
+	// sleeping agents in each R&D stage so every stage stays alive.
+	selected := map[string]bool{}
+	add := func(id string) {
+		if len(selected) >= 36 {
+			return
+		}
+		if _, ok := agentByID[id]; ok {
+			selected[id] = true
+		}
+	}
+	workingIDs := []string{}
+	for _, agent := range pool {
+		if agent.Status == "working" || activeByAgent[agent.ID] != nil {
+			add(agent.ID)
+			workingIDs = append(workingIDs, agent.ID)
+		}
+	}
+	squadPeers := map[string][]string{}
+	for _, agent := range pool {
+		if agent.SquadID != "" {
+			squadPeers[agent.SquadID] = append(squadPeers[agent.SquadID], agent.ID)
+		}
+	}
+	for _, id := range workingIDs {
+		agent := agentByID[id]
+		if agent.SquadID == "" {
+			continue
+		}
+		added := 0
+		for _, peerID := range squadPeers[agent.SquadID] {
+			if peerID == id || selected[peerID] {
+				continue
+			}
+			peer := agentByID[peerID]
+			if peer.Status == "offline" {
+				continue
+			}
+			add(peerID)
+			added++
+			if added >= 2 {
+				break
+			}
+		}
+	}
+	stageCandidates := map[string][]siliconAgentRow{}
+	for _, agent := range pool {
+		if selected[agent.ID] || agent.Status == "working" || activeByAgent[agent.ID] != nil {
+			continue
+		}
+		stage := siliconAgentStage(agent, recentByAgent[agent.ID])
+		stageCandidates[stage] = append(stageCandidates[stage], agent)
+	}
+	for stageKey := range stageCandidates {
+		candidates := stageCandidates[stageKey]
+		sort.SliceStable(candidates, func(i, j int) bool {
+			si, sj := runStats[candidates[i].ID], runStats[candidates[j].ID]
+			if si.Total != sj.Total {
+				return si.Total > sj.Total
+			}
+			if (candidates[i].Status == "idle") != (candidates[j].Status == "idle") {
+				return candidates[i].Status == "idle"
+			}
+			return candidates[i].Name < candidates[j].Name
+		})
+		for i := 0; i < len(candidates) && i < 3; i++ {
+			add(candidates[i].ID)
+		}
+	}
+
+	// Keep each stage to at most six agents so the map stays readable.
+	stageMembers := map[string][]string{}
+	for id := range selected {
+		agent := agentByID[id]
+		task := activeByAgent[id]
+		if task == nil {
+			task = recentByAgent[id]
+		}
+		stage := siliconAgentStage(agent, task)
+		stageMembers[stage] = append(stageMembers[stage], id)
+	}
+	for _, ids := range stageMembers {
+		if len(ids) <= 6 {
+			continue
+		}
+		sort.SliceStable(ids, func(i, j int) bool {
+			wi := agentByID[ids[i]].Status == "working" || activeByAgent[ids[i]] != nil
+			wj := agentByID[ids[j]].Status == "working" || activeByAgent[ids[j]] != nil
+			if wi != wj {
+				return wi
+			}
+			if runStats[ids[i]].Total != runStats[ids[j]].Total {
+				return runStats[ids[i]].Total > runStats[ids[j]].Total
+			}
+			return ids[i] < ids[j]
+		})
+		for _, id := range ids[6:] {
+			delete(selected, id)
+		}
+	}
+
+	selectedIDs := make([]string, 0, len(selected))
+	for id := range selected {
+		selectedIDs = append(selectedIDs, id)
+	}
+	sort.Strings(selectedIDs)
+
+	latestRows, err := h.readSiliconLatestTasks(ctx, selectedIDs)
+	if err != nil {
+		slog.Warn("silicon board latest tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	latestByAgent := map[string]*siliconTaskRow{}
+	for i := range latestRows {
+		row := latestRows[i]
+		latestByAgent[row.AgentID] = &row
+	}
+	taskIDs := []string{}
+	for _, id := range selectedIDs {
+		task := activeByAgent[id]
+		if task == nil {
+			task = latestByAgent[id]
+		}
+		if task == nil {
+			task = recentByAgent[id]
+		}
+		if task != nil {
+			taskIDs = append(taskIDs, task.ID)
+		}
+	}
+	trajectories, err := h.readSiliconTrajectories(ctx, taskIDs)
+	if err != nil {
+		slog.Warn("silicon board trajectories unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+
+	stageCounts := map[string]int{}
+	stageWorking := map[string]int{}
+	agents := make([]SiliconBoardAgentCard, 0, len(selectedIDs))
+	for _, id := range selectedIDs {
+		agent := agentByID[id]
+		taskRow := activeByAgent[id]
+		if taskRow == nil {
+			taskRow = latestByAgent[id]
+		}
+		if taskRow == nil {
+			taskRow = recentByAgent[id]
+		}
+		stage := siliconAgentStage(agent, taskRow)
+		hasActive := activeByAgent[id] != nil
+		status := siliconNormalizedStatus(agent.Status, hasActive)
+		var taskCard *SiliconBoardTask
+		if taskRow != nil {
+			taskCard = siliconTaskCard(*taskRow, now, trajectories[taskRow.ID])
+		}
+		stat := runStats[id]
+		role := strings.TrimSpace(agent.Description)
+		if len([]rune(role)) > 64 {
+			role = string([]rune(role)[:64]) + "…"
+		}
+		if role == "" {
+			role = agent.SquadName
+		}
+		card := SiliconBoardAgentCard{
+			ID:            agent.ID,
+			Name:          agent.Name,
+			AvatarURL:     agent.AvatarURL,
+			Status:        status,
+			RawStatus:     agent.Status,
+			Stage:         stage,
+			Role:          role,
+			SquadID:       agent.SquadID,
+			SquadName:     agent.SquadName,
+			WorkspaceName: agent.WorkspaceName,
+			WorkspaceSlug: agent.WorkspaceSlug,
+			Model:         agent.Model,
+			Task:          taskCard,
+			RunsToday:     stat.Total,
+			RunsSucceeded: stat.Succeeded,
+			RunsFailed:    stat.Failed,
+		}
+		if stat.LastAt != nil {
+			card.LastActiveAt = stat.LastAt.UTC().Format(time.RFC3339)
+		}
+		agents = append(agents, card)
+		stageCounts[stage]++
+		if status == "working" {
+			stageWorking[stage]++
+		}
+	}
+	sort.SliceStable(agents, func(i, j int) bool {
+		if agents[i].Status != agents[j].Status {
+			return agents[i].Status == "working"
+		}
+		if agents[i].RunsToday != agents[j].RunsToday {
+			return agents[i].RunsToday > agents[j].RunsToday
+		}
+		return agents[i].Name < agents[j].Name
+	})
+
+	stageList := make([]SiliconBoardStage, 0, len(siliconStages))
+	for _, stage := range siliconStages {
+		stageList = append(stageList, SiliconBoardStage{
+			Key: stage.Key, Name: stage.Name, AgentCount: stageCounts[stage.Key], WorkingCount: stageWorking[stage.Key],
+		})
+	}
+
+	edges := []SiliconBoardEdge{}
+	seenEdges := map[string]bool{}
+	addEdge := func(edge SiliconBoardEdge) {
+		if len(edges) >= 90 || edge.From == edge.To || !selected[edge.From] || !selected[edge.To] {
+			return
+		}
+		key := siliconEdgeKey(edge)
+		if seenEdges[key] {
+			return
+		}
+		seenEdges[key] = true
+		edges = append(edges, edge)
+	}
+	for _, edge := range handoffEdges {
+		addEdge(edge)
+	}
+	for _, edge := range sameIssueEdges {
+		addEdge(edge)
+	}
+	for _, id := range workingIDs {
+		if !selected[id] {
+			continue
+		}
+		agent := agentByID[id]
+		if agent.SquadID == "" {
+			continue
+		}
+		added := 0
+		for _, peerID := range squadPeers[agent.SquadID] {
+			if peerID == id || !selected[peerID] {
+				continue
+			}
+			addEdge(SiliconBoardEdge{From: id, To: peerID, Kind: "squad", Label: agent.SquadName})
+			added++
+			if added >= 2 {
+				break
+			}
+		}
 	}
 
 	snapshot := SiliconBoardSnapshot{
@@ -547,6 +922,7 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		WorkingAgents:  workingAgents,
 		TotalAgents:    totalAgents,
 		IdleAgents:     idleAgents,
+		OfflineAgents:  offlineAgents,
 		ReviewIssues:   issues.Review,
 		InReviewIssues: issues.InReview,
 		DevIssues:      issues.Dev,
@@ -558,26 +934,9 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		TokensToday:    tokensToday,
 		ModelsToday:    modelsToday,
 		ModelsTotal:    modelsTotal,
-		Teams:          teams,
-		Heart: SiliconBoardCluster{
-			Key:   "write-code",
-			Name:  "写代码",
-			Count: issues.Dev,
-			State: "work",
-			Agent: lead,
-		},
-		Idle: SiliconBoardCluster{
-			Key:   "idle",
-			Name:  "空闲智能体",
-			Count: idleAgents,
-			State: "idle",
-		},
-		Queue: SiliconBoardQueue{
-			Writing: tasks.Running,
-			Merging: issues.InReview,
-			Done:    issues.DoneDay,
-		},
-		Review: review,
+		Stages:         stageList,
+		Agents:         agents,
+		Edges:          edges,
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
