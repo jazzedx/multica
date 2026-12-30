@@ -2,6 +2,14 @@ import type { CollaborationIndex, TaskRow } from "../boards-model";
 import { isStaleTask } from "./task-flow-stats";
 import { median, stageEntriesForRow, stageTone } from "./task-stage-data";
 
+/** One continuous stay in a stage, on the calendar. */
+export type DeliveryStageSpan = {
+  startedAt: string;
+  endedAt: string;
+  durationMs: number;
+  inProgress: boolean;
+};
+
 /** One stage's share of a task's total duration, as the chart draws it. */
 export type DeliveryStageSlice = {
   statusKey: string;
@@ -14,6 +22,8 @@ export type DeliveryStageSlice = {
   enteredAt: string | null;
   leftAt: string | null;
   visits: number;
+  /** Each visit's calendar interval; older servers get one interval per stage. */
+  spans: DeliveryStageSpan[];
 };
 
 /** One task row: its stage slices, in workflow order, and its total duration. */
@@ -66,6 +76,36 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 
 /**
+ * A stage's calendar intervals. Newer servers send every visit; an older one
+ * sends only the aggregate, which becomes one interval from its entry.
+ */
+function stageSpans(entry: ReturnType<typeof stageEntriesForRow>[number], nowIso: string): DeliveryStageSpan[] {
+  if (entry.spans.length > 0) {
+    return entry.spans
+      .filter((span) => span.durationMs > 0)
+      .map((span) => ({
+        startedAt: span.startedAt,
+        endedAt: span.endedAt,
+        durationMs: span.durationMs,
+        inProgress: span.inProgress,
+      }));
+  }
+  if (!(entry.durationMs > 0)) return [];
+  const entered = Date.parse(entry.enteredAt);
+  const now = Date.parse(nowIso);
+  const start = Number.isFinite(entered) ? entered : Number.isFinite(now) ? now - entry.durationMs : 0;
+  const end = start + entry.durationMs;
+  return [
+    {
+      startedAt: new Date(start).toISOString(),
+      endedAt: new Date(end).toISOString(),
+      durationMs: entry.durationMs,
+      inProgress: entry.inProgress,
+    },
+  ];
+}
+
+/**
  * The rows the delivery chart draws. A task's slices keep the workflow's
  * order so the same stage takes the same colour on every row; a status the
  * workflow does not list is kept after the listed ones instead of dropped.
@@ -108,6 +148,7 @@ export function buildDeliveryChartRows(
       enteredAt: entry.enteredAt || null,
       leftAt: entry.leftAt || null,
       visits: entry.visits,
+      spans: stageSpans(entry, nowIso),
     }));
 
     chartRows.push({
