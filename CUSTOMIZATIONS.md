@@ -2049,3 +2049,10 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 | `server/internal/handler/experience_feedback.go` | Bind pasted images during creation and check unrelated bindings during upload replay cleanup. |
 | `server/internal/handler/experience_feedback_attachment_access_test.go` | Exercise real detail, download and metadata handlers with mixed evidence and different credentials. |
 | `server/internal/handler/experience_feedback_inline_test.go` | Exercise the CLI download capability, history, creation, edit and replay paths using an isolated database. |
+
+## WeLink delivery log (VTX-524)
+
+- `server/internal/handler/welink_notify_fork.go` — high-risk seam after workspace authorization, delegate paged reads and reuse the legacy row decoder.
+- `server/migrations/20261230033624_welink_log_workspace_page_idx.{up,down}.sql` — workspace cursor ordering.
+- `server/migrations/20261230033641_welink_log_attempt_idx.{up,down}.sql` — latest attempt per delivery.
+- `server/cmd/migrate/index_cleanups_fork.go` — register retry cleanup for both concurrent indexes.

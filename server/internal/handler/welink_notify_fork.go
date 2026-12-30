@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/custom/welinklog"
 	"github.com/multica-ai/multica/server/internal/integrations/welink"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -140,24 +140,7 @@ type WelinkNotifyMember struct {
 // attempt count and last_error (the page's sub-row shows "第 N 次尝试 · 时间 ·
 // 错误码"). code and message keep the latest delivery-log detail for the
 // pre-rebuild page.
-type WelinkNotifyDelivery struct {
-	ID            string  `json:"id"`
-	QueueID       string  `json:"queue_id"`
-	Event         string  `json:"event"`
-	RecipientID   string  `json:"recipient_id"`
-	RecipientName string  `json:"recipient_name"`
-	Status        string  `json:"status"`
-	Code          string  `json:"code"`
-	Message       *string `json:"message"`
-	LastError     *string `json:"last_error"`
-	Attempts      int     `json:"attempts"`
-	Title         string  `json:"title"`
-	Content       string  `json:"content"`
-	NextAttemptAt *string `json:"next_attempt_at"`
-	DeliveredAt   *string `json:"delivered_at"`
-	CreatedAt     string  `json:"created_at"`
-	UpdatedAt     string  `json:"updated_at"`
-}
+type WelinkNotifyDelivery = welinklog.Delivery
 
 // WelinkNotifyConfigResponse is GET /api/welink/notify/config.
 type WelinkNotifyConfigResponse struct {
@@ -657,6 +640,9 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if welinklog.ServePage(w, r, h.DB, workspaceID) {
+		return
+	}
 	ws, err := h.Queries.GetWorkspace(ctx, wsUUID)
 	if err != nil {
 		if writeQueryCancellation(w, r, err) {
@@ -779,56 +765,7 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 // failure honestly. code/message come from the latest delivery_log entry for
 // the queue row.
 func (h *Handler) welinkNotifyDeliveries(ctx context.Context, workspaceID string) ([]WelinkNotifyDelivery, error) {
-	rows, err := h.DB.Query(ctx, `
-		SELECT q.id::text, q.event, q.recipient_id, COALESCE(u.name, ''),
-		       q.status, q.attempts, q.last_error,
-		       COALESCE(l.code, ''), l.err_msg,
-		       COALESCE(q.payload->>'title', ''), COALESCE(q.payload->>'content', ''),
-		       q.next_attempt_at, l.delivered_at, q.created_at, q.updated_at
-		FROM welink_push_queue q
-		LEFT JOIN "user" u ON u.id::text = q.recipient_id
-		LEFT JOIN LATERAL (
-			SELECT code, err_msg, delivered_at
-			FROM welink_delivery_log dl
-			WHERE dl.queue_id = q.id
-			ORDER BY dl.created_at DESC, dl.id DESC
-			LIMIT 1
-		) l ON true
-		WHERE q.workspace_id = $1
-		ORDER BY q.created_at DESC, q.id DESC
-		LIMIT 50`, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	deliveries := []WelinkNotifyDelivery{}
-	for rows.Next() {
-		var item WelinkNotifyDelivery
-		var nextAt, deliveredAt *time.Time
-		var createdAt, updatedAt time.Time
-		if err := rows.Scan(&item.ID, &item.Event, &item.RecipientID, &item.RecipientName,
-			&item.Status, &item.Attempts, &item.LastError,
-			&item.Code, &item.Message, &item.Title, &item.Content,
-			&nextAt, &deliveredAt, &createdAt, &updatedAt); err != nil {
-			return nil, err
-		}
-		item.QueueID = item.ID
-		if item.LastError != nil && item.Message == nil {
-			item.Message = item.LastError
-		}
-		if nextAt != nil {
-			s := nextAt.UTC().Format(time.RFC3339)
-			item.NextAttemptAt = &s
-		}
-		if deliveredAt != nil {
-			s := deliveredAt.UTC().Format(time.RFC3339)
-			item.DeliveredAt = &s
-		}
-		item.CreatedAt = createdAt.UTC().Format(time.RFC3339)
-		item.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
-		deliveries = append(deliveries, item)
-	}
-	return deliveries, rows.Err()
+	return welinklog.Recent(ctx, h.DB, workspaceID)
 }
 
 func (h *Handler) welinkInstallationState(ctx context.Context) (WelinkNotifyInstallation, error) {
