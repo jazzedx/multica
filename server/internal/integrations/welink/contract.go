@@ -61,6 +61,9 @@ const (
 	MaxTitleBytes   = 128
 	MaxContentBytes = 512
 	MaxRecipients   = 1000
+	// MaxWebhookTextRunes is the WeLink group robot webhook content.text limit
+	// (1~500 characters).
+	MaxWebhookTextRunes = 500
 )
 
 // Strong-reminder fallback copy (VTX-410 B): while the Xiaowei strong
@@ -143,6 +146,18 @@ func truncateRunes(s string, max int) string {
 		return s
 	}
 	return trimRuneBoundary(s, max)
+}
+
+// TruncateRunes returns at most max characters of s, cut on a rune boundary.
+func TruncateRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return string(runes[:max])
 }
 
 // LevelRank orders the policy levels; unknown or empty levels rank lowest.

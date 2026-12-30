@@ -1,6 +1,7 @@
 package welink
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -93,6 +94,44 @@ func TestExpandGroupRecipients(t *testing.T) {
 	}
 	if len(ExpandGroupRecipients(groups, nil)) != 0 {
 		t.Error("empty group selection should expand to nobody")
+	}
+}
+
+func TestValidateGroupRoster(t *testing.T) {
+	webhook := "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=tok"
+	roster, at, err := ValidateGroupRoster(webhook, []RosterMember{
+		{Account: " acct-1 ", Name: "张三", EmployeeNo: "1001"},
+		{Account: "acct-1", Name: "重复"},
+		{Account: "acct-2", Name: "李四"},
+		{Account: "  "},
+	}, []string{"acct-2", "acct-2", " "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(roster) != 2 || roster[0].Account != "acct-1" || roster[0].Name != "张三" || roster[1].Account != "acct-2" {
+		t.Fatalf("roster = %+v", roster)
+	}
+	if len(at) != 1 || at[0] != "acct-2" {
+		t.Fatalf("at accounts = %+v", at)
+	}
+	// An unknown mentioned account is refused.
+	if _, _, err := ValidateGroupRoster(webhook, roster, []string{"missing"}); err == nil {
+		t.Error("unknown mentioned account accepted")
+	}
+	// A roster without a webhook is refused.
+	if _, _, err := ValidateGroupRoster("", roster, nil); err == nil {
+		t.Error("roster without webhook accepted")
+	}
+	// More than 10 mentioned accounts is refused.
+	tooMany := make([]string, 0, MaxAtAccounts+1)
+	members := make([]RosterMember, 0, MaxAtAccounts+1)
+	for i := 0; i <= MaxAtAccounts; i++ {
+		account := fmt.Sprintf("acct-%d", i)
+		tooMany = append(tooMany, account)
+		members = append(members, RosterMember{Account: account})
+	}
+	if _, _, err := ValidateGroupRoster(webhook, members, tooMany); err == nil {
+		t.Error("more than 10 mentioned accounts accepted")
 	}
 }
 

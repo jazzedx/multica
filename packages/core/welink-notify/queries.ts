@@ -60,6 +60,17 @@ const PolicySchema = z
   })
   .loose();
 
+const RosterMemberSchema = z
+  .object({
+    account: z.string().catch(""),
+    employee_no: z.string().catch(""),
+    name: z.string().catch(""),
+    english_name: z.string().catch(""),
+    nickname: z.string().catch(""),
+    department: z.string().catch(""),
+  })
+  .loose();
+
 const RecipientGroupSchema = z
   .object({
     id: z.string().catch(""),
@@ -67,6 +78,9 @@ const RecipientGroupSchema = z
     member_ids: z.array(z.string()).catch([]),
     // A group robot: notifications go to this WeLink group assistant webhook.
     webhook_url: z.string().optional().catch(""),
+    // A group robot's uploaded member roster and the accounts to @.
+    roster: z.array(RosterMemberSchema).optional().catch([]),
+    at_accounts: z.array(z.string()).optional().catch([]),
   })
   .loose();
 
@@ -159,6 +173,7 @@ export type WelinkNotifyConfig = z.infer<typeof WelinkNotifyConfigSchema>;
 export type WelinkNotifyPolicy = z.infer<typeof PolicySchema>;
 export type WelinkPolicyCondition = z.infer<typeof PolicyConditionSchema>;
 export type WelinkRecipientGroup = z.infer<typeof RecipientGroupSchema>;
+export type WelinkGroupRosterMember = z.infer<typeof RosterMemberSchema>;
 export type WelinkEventDefinition = z.infer<typeof EventDefinitionSchema>;
 export type WelinkNotifyTemplate = z.infer<typeof WelinkTemplateSchema>;
 export type WelinkNotifyMember = z.infer<typeof MemberSchema>;
@@ -180,6 +195,8 @@ export interface WelinkRecipientGroupInput {
   name: string;
   member_ids: string[];
   webhook_url?: string;
+  roster?: WelinkGroupRosterMember[];
+  at_accounts?: string[];
 }
 
 export interface WelinkNotifyTemplateInput {

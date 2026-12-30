@@ -20,12 +20,17 @@ type NotificationRequest struct {
 
 // WebhookRequest is the werobot/v1/webhook/send body. `content` is always
 // called `text`; messageType only controls rendering (markdown is not
-// rendered by the client), so the sender sends text.
+// rendered by the client), so the sender sends text. isAt/atAccounts @ the
+// selected WeLink accounts; the text carries the same `@account` mentions so
+// WeLink highlights them.
 type WebhookRequest struct {
 	MessageType string         `json:"messageType"`
 	Content     WebhookContent `json:"content"`
 	TimeStamp   int64          `json:"timeStamp"`
 	UUID        string         `json:"uuid"`
+	IsAt        bool           `json:"isAt,omitempty"`
+	IsAtAll     bool           `json:"isAtAll,omitempty"`
+	AtAccounts  []string       `json:"atAccounts,omitempty"`
 }
 
 // WebhookContent is the webhook body's text part.

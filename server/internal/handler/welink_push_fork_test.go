@@ -215,8 +215,8 @@ func TestWelinkPushWorker_GroupRobotWebhook(t *testing.T) {
 	webhook := "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=group-token&channel=standard"
 	var groupID string
 	if err := testPool.QueryRow(ctx, `
-		INSERT INTO welink_notify_group (workspace_id, name, member_ids, webhook_url)
-		VALUES ($1, '群机器人', '[]'::jsonb, $2)
+		INSERT INTO welink_notify_group (workspace_id, name, member_ids, webhook_url, roster, at_accounts)
+		VALUES ($1, '群机器人', '[]'::jsonb, $2, '[{"account":"acct-1","name":"杨荣锋"}]'::jsonb, '["acct-1"]'::jsonb)
 		RETURNING group_id::text`, f.wsID, webhook).Scan(&groupID); err != nil {
 		t.Fatalf("insert webhook group: %v", err)
 	}
@@ -252,6 +252,12 @@ func TestWelinkPushWorker_GroupRobotWebhook(t *testing.T) {
 	}
 	if len(up.Webhooks) != 1 || !strings.Contains(up.Webhooks[0].Content.Text, "CPU 告警") {
 		t.Fatalf("webhook calls = %+v, want one alert", up.Webhooks)
+	}
+	if !up.Webhooks[0].IsAt || len(up.Webhooks[0].AtAccounts) != 1 || up.Webhooks[0].AtAccounts[0] != "acct-1" {
+		t.Fatalf("webhook mention = %+v, want acct-1", up.Webhooks[0])
+	}
+	if !strings.Contains(up.Webhooks[0].Content.Text, "@acct-1") {
+		t.Fatalf("webhook text = %q, want @acct-1 mention", up.Webhooks[0].Content.Text)
 	}
 	if n := f.count(t, `SELECT count(*) FROM welink_delivery_log WHERE workspace_id=$1 AND status='sent' AND recipient_kind='group'`); n != 1 {
 		t.Fatalf("sent group rows = %d, want 1", n)

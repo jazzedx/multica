@@ -538,10 +538,10 @@ func (w *Worker) processDM(ctx context.Context, row QueueRow, now time.Time) err
 }
 
 // processGroup delivers one queue row to a recipient group's WeLink group
-// robot webhook. The webhook URL is read at send time so editing the group
-// takes effect without re-enqueueing.
+// robot webhook. The webhook URL and the accounts to @ are read at send time
+// so editing the group takes effect without re-enqueueing.
 func (w *Worker) processGroup(ctx context.Context, row QueueRow, now time.Time) error {
-	webhookURL, err := w.resolveGroupWebhook(ctx, row.WorkspaceID, row.RecipientID)
+	webhookURL, atAccounts, err := w.resolveGroupRobot(ctx, row.WorkspaceID, row.RecipientID)
 	if err != nil {
 		return err
 	}
@@ -552,7 +552,7 @@ func (w *Worker) processGroup(ctx context.Context, row QueueRow, now time.Time) 
 	if err != nil {
 		return w.recordFailed(ctx, row, now, "webhook_invalid", err.Error(), 0)
 	}
-	result := w.Sender.SendWebhook(ctx, token, row.Payload.Message())
+	result := w.Sender.SendWebhook(ctx, token, row.Payload.Message(), atAccounts)
 	return w.applyResult(ctx, row, now, result, row.Attempts+1)
 }
 
@@ -576,18 +576,19 @@ func (w *Worker) applyResult(ctx context.Context, row QueueRow, now time.Time, r
 	}
 }
 
-func (w *Worker) resolveGroupWebhook(ctx context.Context, workspaceID, groupID string) (string, error) {
+func (w *Worker) resolveGroupRobot(ctx context.Context, workspaceID, groupID string) (string, []string, error) {
 	var webhookURL string
+	var rawAt []byte
 	err := w.DB.QueryRow(ctx, `
-		SELECT webhook_url FROM welink_notify_group
-		WHERE workspace_id = $1 AND group_id::text = $2`, workspaceID, groupID).Scan(&webhookURL)
+		SELECT webhook_url, at_accounts FROM welink_notify_group
+		WHERE workspace_id = $1 AND group_id::text = $2`, workspaceID, groupID).Scan(&webhookURL, &rawAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return "", nil, nil
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return webhookURL, nil
+	return webhookURL, NormalizeAtAccounts(decodeStringArray(rawAt)), nil
 }
 
 func (w *Worker) resolveWelinkUser(ctx context.Context, userID string) (string, error) {

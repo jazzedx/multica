@@ -81,6 +81,8 @@ export function WelinkNotifyPage() {
           name: group.name,
           member_ids: group.member_ids,
           webhook_url: group.webhook_url || undefined,
+          roster: group.roster ?? [],
+          at_accounts: group.at_accounts ?? [],
         })),
       }),
     onSuccess: () => {
