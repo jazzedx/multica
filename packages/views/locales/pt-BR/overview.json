@@ -624,7 +624,7 @@
   "mission_depth_distribution": "Profundidade da decomposição",
   "mission_owner_distribution": "Distribuição por responsável",
   "mission_depth_layers": "{{depth}} níveis",
-  "mission_forest_hint": "Clique em uma tarefa ou ramo para ver sua decomposição; arraste para mover, Ctrl+rolagem para zoom.",
+  "mission_forest_hint": "Passe o cursor em uma tarefa para destacar sua cadeia; aproxime para ver detalhes e clique para abrir o painel.",
   "mission_aside_title": "Resumo da decomposição",
   "mission_detail": "Detalhe da decomposição",
   "mission_path": "Caminho da decomposição",
