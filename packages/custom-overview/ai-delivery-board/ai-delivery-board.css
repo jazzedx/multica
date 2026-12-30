@@ -35,11 +35,14 @@
 }
 
 .ai-delivery-board .ai-board-canvas {
+  min-height: 100%;
   container-type: inline-size;
   container-name: ai-board;
 }
 
 .ai-delivery-board .ai-delivery-board-view {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -47,6 +50,8 @@
 
 /* ---------- stage rail / board shell ---------- */
 .ai-delivery-board .board-shell {
+  flex: 1;
+  min-height: 0;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -207,6 +212,8 @@
 
 .ai-delivery-board .board {
   position: relative;
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(440px, 1.2fr) minmax(0, 1.8fr) minmax(300px, 380px);
   column-gap: 40px;
