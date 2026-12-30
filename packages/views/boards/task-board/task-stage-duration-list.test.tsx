@@ -30,6 +30,7 @@ const entry = (statusKey: string, hours: number, over: Partial<IssueStageEntry> 
   queueMs: 0,
   visits: 1,
   inProgress: false,
+  spans: [],
   ...over,
 });
 

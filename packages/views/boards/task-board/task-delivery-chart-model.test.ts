@@ -105,6 +105,26 @@ describe("buildDeliveryChartRows", () => {
     expect(chart.rows[0]?.longest?.statusKey).toBe("dev");
   });
 
+  it("keeps every visit's calendar span on the stage slice", () => {
+    const { chart } = chartFor(
+      {
+        a: [
+          stage("review", 2, {
+            spans: [
+              { started_at: "2026-12-10T00:00:00Z", ended_at: "2026-12-10T01:00:00Z", duration_ms: HOUR, in_progress: false },
+              { started_at: "2026-12-11T00:00:00Z", ended_at: "2026-12-11T01:00:00Z", duration_ms: HOUR, in_progress: true },
+            ],
+          }),
+        ],
+      },
+      [issue("a", "review")],
+    );
+    expect(chart.rows[0]?.slices[0]?.spans).toEqual([
+      { startedAt: "2026-12-10T00:00:00Z", endedAt: "2026-12-10T01:00:00Z", durationMs: HOUR, inProgress: false },
+      { startedAt: "2026-12-11T00:00:00Z", endedAt: "2026-12-11T01:00:00Z", durationMs: HOUR, inProgress: true },
+    ]);
+  });
+
   it("keeps a status the workflow does not list after the listed ones", () => {
     const { chart } = chartFor({ a: [stage("blocked", 3), stage("dev", 4)] }, [issue("a", "blocked")]);
     expect(chart.rows[0]?.slices.map((slice) => slice.statusKey)).toEqual(["dev", "blocked"]);

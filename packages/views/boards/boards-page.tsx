@@ -4,6 +4,7 @@ import { useBoardClock } from "./use-board-clock";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { cn } from "@multica/ui/lib/utils";
 import {
   collaborationOptions,
   useCollaborationLive,
@@ -217,7 +218,10 @@ export function BoardsPage({ platformView, aiDeliveryView, siliconView }: { plat
       <div
         ref={restoreScrollRef}
         data-tab-scroll-root="boards"
-        className="flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        className={cn(
+          "flex-1 [scrollbar-gutter:stable]",
+          boardView === "task" ? "flex min-h-0 flex-col overflow-hidden" : "overflow-y-auto",
+        )}
       >
         {boardView === "pipeline" ? (
           <div className="@container/board mx-auto max-w-400 p-5">

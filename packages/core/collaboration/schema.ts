@@ -93,6 +93,15 @@ const CollaborationIssueDurationSchema = z
   })
   .loose();
 
+const CollaborationIssueSpanSchema = z
+  .object({
+    started_at: z.string().default(""),
+    ended_at: z.string().default(""),
+    duration_ms: z.number().default(0),
+    in_progress: z.boolean().default(false),
+  })
+  .loose();
+
 const CollaborationIssueStageSchema = z
   .object({
     status_key: z.string().default(""),
@@ -105,6 +114,7 @@ const CollaborationIssueStageSchema = z
     queue_ms: z.number().default(0),
     visits: z.number().default(1),
     in_progress: z.boolean().default(false),
+    spans: z.array(CollaborationIssueSpanSchema).default([]),
   })
   .loose();
 
@@ -244,6 +254,13 @@ export interface CollaborationIssueDuration {
  * in has no `left_at` and counts up to the snapshot. The four reason bands
  * split the same time by what was happening.
  */
+export interface CollaborationIssueSpan {
+  started_at: string;
+  ended_at: string;
+  duration_ms: number;
+  in_progress: boolean;
+}
+
 export interface CollaborationIssueStage {
   status_key: string;
   entered_at: string;
@@ -255,6 +272,8 @@ export interface CollaborationIssueStage {
   queue_ms: number;
   visits: number;
   in_progress: boolean;
+  /** Each continuous visit's calendar interval; absent from an older server. */
+  spans?: CollaborationIssueSpan[];
 }
 
 export interface Collaboration {
