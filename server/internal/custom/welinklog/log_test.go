@@ -32,13 +32,13 @@ func TestWorkspaceHistory(t *testing.T) {
 	}
 	defer db.Close(ctx)
 	_, err = db.Exec(ctx, `
- CREATE TEMP TABLE welink_push_queue(id uuid, workspace_id uuid, event text, recipient_id text, status text, attempts int, last_error text, payload jsonb, next_attempt_at timestamptz, created_at timestamptz, updated_at timestamptz);
- CREATE TEMP TABLE welink_notify_group(group_id uuid, workspace_id uuid, member_ids jsonb);
+ CREATE TEMP TABLE welink_push_queue(id uuid, workspace_id uuid, event text, recipient_id text, recipient_kind text DEFAULT 'dm', status text, attempts int, last_error text, payload jsonb, next_attempt_at timestamptz, created_at timestamptz, updated_at timestamptz);
+ CREATE TEMP TABLE welink_notify_group(group_id uuid, workspace_id uuid, member_ids jsonb, webhook_url text DEFAULT '');
  CREATE TEMP TABLE "user"(id uuid,name text);
  CREATE TEMP TABLE welink_delivery_log(id uuid,queue_id uuid,code text,err_msg text,delivered_at timestamptz,created_at timestamptz);
  INSERT INTO welink_push_queue SELECT gen_random_uuid(), '11111111-1111-4111-8111-111111111111','ops_alert','u',CASE WHEN i=1 THEN 'pending' ELSE 'sent' END,0,NULL,'{"content":"full"}',NULL,'2026-01-01 12:00:00.123456Z',now() FROM generate_series(1,54) i;
  UPDATE welink_push_queue SET workspace_id=gen_random_uuid() WHERE id=(SELECT id FROM welink_push_queue WHERE status='sent' LIMIT 1);
- INSERT INTO welink_notify_group VALUES('22222222-2222-4222-8222-222222222222','11111111-1111-4111-8111-111111111111','["u"]');`)
+ INSERT INTO welink_notify_group (group_id, workspace_id, member_ids) VALUES('22222222-2222-4222-8222-222222222222','11111111-1111-4111-8111-111111111111','["u"]');`)
 	if err != nil {
 		t.Fatal(err)
 	}

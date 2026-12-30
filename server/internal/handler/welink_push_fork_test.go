@@ -207,6 +207,57 @@ func TestWelinkPushWorker_RetryTTLAndUnbound(t *testing.T) {
 	}
 }
 
+// VTX-561: a recipient group configured with a group assistant webhook is
+// enqueued as a group robot row and delivered through the webhook channel.
+func TestWelinkPushWorker_GroupRobotWebhook(t *testing.T) {
+	f := newWelinkPushFixture(t, "webhook")
+	ctx := context.Background()
+	webhook := "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=group-token&channel=standard"
+	var groupID string
+	if err := testPool.QueryRow(ctx, `
+		INSERT INTO welink_notify_group (workspace_id, name, member_ids, webhook_url)
+		VALUES ($1, '群机器人', '[]'::jsonb, $2)
+		RETURNING group_id::text`, f.wsID, webhook).Scan(&groupID); err != nil {
+		t.Fatalf("insert webhook group: %v", err)
+	}
+	rawGroups, _ := json.Marshal([]string{groupID})
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO welink_notify_policy (workspace_id, event, condition, recipient_group_ids, channel)
+		VALUES ($1, $2, '{}'::jsonb, $3::jsonb, 'notification_center')`,
+		f.wsID, welink.EventOpsAlert, string(rawGroups)); err != nil {
+		t.Fatalf("insert policy: %v", err)
+	}
+	now := time.Now().Add(-time.Minute)
+	created, err := welink.Enqueue(ctx, testPool, welink.DefaultConfig(), welink.Workspace{ID: f.wsID}, welink.EventInput{
+		Event: welink.EventOpsAlert, EventRef: "evt-webhook", Fields: map[string]string{"level": welink.LevelWarning},
+		Message: &welink.Message{Title: "CPU 告警", Content: "CPU 95%"}, TTL: time.Hour, Now: now,
+	})
+	if err != nil || created != 1 {
+		t.Fatalf("enqueued = %d, %v; want 1 group robot row", created, err)
+	}
+	var kind, recipientID string
+	if err := testPool.QueryRow(ctx, `
+		SELECT recipient_kind, recipient_id FROM welink_push_queue WHERE workspace_id=$1`, f.wsID).Scan(&kind, &recipientID); err != nil {
+		t.Fatal(err)
+	}
+	if kind != welink.RecipientKindGroup || recipientID != groupID {
+		t.Fatalf("queue row kind=%q recipient=%q, want group/%s", kind, recipientID, groupID)
+	}
+	up := &welink.MockUpstream{}
+	cfg := welink.DefaultConfig()
+	cfg.WebhookEnabled = true
+	w := &welink.Worker{DB: testPool, Sender: welink.NewSender(cfg, up), Now: func() time.Time { return now.Add(time.Minute) }}
+	if _, err := w.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(up.Webhooks) != 1 || !strings.Contains(up.Webhooks[0].Content.Text, "CPU 告警") {
+		t.Fatalf("webhook calls = %+v, want one alert", up.Webhooks)
+	}
+	if n := f.count(t, `SELECT count(*) FROM welink_delivery_log WHERE workspace_id=$1 AND status='sent' AND recipient_kind='group'`); n != 1 {
+		t.Fatalf("sent group rows = %d, want 1", n)
+	}
+}
+
 func TestWelinkPushWorker_51019MarksBindingNeedsFollow(t *testing.T) {
 	f := newWelinkPushFixture(t, "follow")
 	f.policy(t, welink.EventOpsAlert, "warning", f.userID)

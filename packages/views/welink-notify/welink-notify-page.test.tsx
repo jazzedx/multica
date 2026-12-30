@@ -361,6 +361,35 @@ it("creates a recipient group from the dialog and saves it", async () => {
   expect(body.groups.find((group: { name: string }) => group.name === "平台运维").member_ids).toEqual(["u-4"]);
 });
 
+it("creates a group robot recipient group with a WeLink webhook", async () => {
+  answer(writeConfig);
+  renderWithI18n(withQueries(<WelinkNotifyPage />));
+  await waitFor(() => expect(screen.getByTestId("welink-tab-groups")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-tab-groups"));
+  await userEvent.click(screen.getByTestId("welink-group-new"));
+  await userEvent.type(screen.getByTestId("welink-group-name-input"), "告警群机器人");
+  await userEvent.click(screen.getByTestId("welink-group-mode-webhook"));
+  await userEvent.type(
+    screen.getByTestId("welink-group-webhook-input"),
+    "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=group-token&channel=standard",
+  );
+  await userEvent.click(screen.getByTestId("welink-group-submit"));
+
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "/api/welink/notify/groups",
+      expect.objectContaining({ method: "PUT" }),
+    ),
+  );
+  const call = request.mock.calls.find((entry) => entry[0] === "/api/welink/notify/groups")!;
+  const body = JSON.parse(call[1].body as string);
+  const saved = body.groups.find((group: { name: string }) => group.name === "告警群机器人");
+  expect(saved.member_ids).toEqual([]);
+  expect(saved.webhook_url).toBe(
+    "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=group-token&channel=standard",
+  );
+});
+
 it("disables members that already belong to another recipient group", async () => {
   answer(writeConfig);
   renderWithI18n(withQueries(<WelinkNotifyPage />));

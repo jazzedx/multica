@@ -94,6 +94,10 @@ export function WelinkLogTab({
   const groupIdsByMember = useMemo(() => {
     const map = new Map<string, string[]>();
     for (const group of groups) {
+      // A group robot is addressed by the group id itself.
+      if (group.webhook_url) {
+        map.set(group.id, [group.id]);
+      }
       for (const memberId of group.member_ids) {
         const names = map.get(memberId) ?? [];
         names.push(group.id);

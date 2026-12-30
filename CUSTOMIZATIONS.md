@@ -2080,3 +2080,15 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 - `packages/views/experience-feedback/feedback-comment-composer.tsx`, `feedback-errors.ts` — pick/paste/drop image upload (PNG/JPEG/GIF/WebP/BMP/AVIF, ≤9, ≤10 MiB) with validation toasts; submits active attachment ids.
 - `packages/views/experience-feedback/feedback-comment-thread.tsx`, `feedback-comment-content.tsx` — render inline images and standalone thumbnails with click-to-preview original; plain text comments unchanged.
 - `packages/views/experience-feedback/feedback-detail-sheet.tsx` — keeps the composer mounted across tabs so an unsent image draft survives tab switches.
+
+## WeLink recipient group robot webhook (VTX-561)
+
+- `server/migrations/20261230140000_welink_notify_group_webhook.{up,down}.sql` — add `welink_notify_group.webhook_url`; a non-empty value marks the group as a WeLink group robot.
+- `server/internal/integrations/welink/groups.go` — `Group.WebhookURL`, `ParseWebhookURL` (validates a WeLink group assistant URL and extracts its token), `ExpandGroupRecipients` (a webhook group expands to one `group` recipient by group id, member groups to `dm` recipients).
+- `server/internal/integrations/welink/store.go` — enqueue resolves groups through `ExpandGroupRecipients`, stores `recipient_kind` per row, and the worker sends `group` rows through `Sender.SendWebhook` using the webhook URL read at send time.
+- `server/internal/handler/welink_notify_fork.go`, `welink_notify_fork_test.go` — groups carry `webhook_url`; validation requires members or a valid WeLink webhook URL.
+- `server/internal/custom/welinklog/log.go`, `log_test.go` — delivery log names group robot rows by group name and filters them by group.
+- `packages/core/welink-notify/queries.ts` — `webhook_url` on recipient groups and group inputs.
+- `packages/views/welink-notify/components/groups-tab.tsx`, `welink-notify-page.tsx`, `welink-notify-page.test.tsx`, `locales/{en,zh-Hans}.json` — group dialog switches between members and group robot webhook; cards show a group robot badge.
+- `packages/custom-overview/welink-log/log-tab.tsx` — group robot deliveries resolve to their group name.
+- `docker-compose.selfhost.yml`, `docker-compose.vertex-harness.yml`, `.env.example` — pass `MULTICA_WELINK_WEBHOOK_ENABLED` to the backend.

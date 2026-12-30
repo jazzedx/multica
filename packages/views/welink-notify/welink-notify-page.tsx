@@ -80,6 +80,7 @@ export function WelinkNotifyPage() {
           id: group.id || undefined,
           name: group.name,
           member_ids: group.member_ids,
+          webhook_url: group.webhook_url || undefined,
         })),
       }),
     onSuccess: () => {

@@ -65,6 +65,8 @@ const RecipientGroupSchema = z
     id: z.string().catch(""),
     name: z.string().catch(""),
     member_ids: z.array(z.string()).catch([]),
+    // A group robot: notifications go to this WeLink group assistant webhook.
+    webhook_url: z.string().optional().catch(""),
   })
   .loose();
 
@@ -177,6 +179,7 @@ export interface WelinkRecipientGroupInput {
   id?: string;
   name: string;
   member_ids: string[];
+  webhook_url?: string;
 }
 
 export interface WelinkNotifyTemplateInput {
