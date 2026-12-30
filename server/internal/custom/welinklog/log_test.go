@@ -32,7 +32,7 @@ func TestWorkspaceHistory(t *testing.T) {
 	}
 	defer db.Close(ctx)
 	_, err = db.Exec(ctx, `
- CREATE TEMP TABLE welink_push_queue(id uuid, workspace_id uuid, event text, recipient_id text, recipient_kind text DEFAULT 'dm', status text, attempts int, last_error text, payload jsonb, next_attempt_at timestamptz, created_at timestamptz, updated_at timestamptz);
+ CREATE TEMP TABLE welink_push_queue(id uuid, workspace_id uuid, event text, recipient_id text, recipient_kind text DEFAULT 'dm', status text, attempts int, last_error text, payload jsonb, next_attempt_at timestamptz, created_at timestamptz, updated_at timestamptz, source text DEFAULT 'policy', agent_id uuid, task_id uuid);
  CREATE TEMP TABLE welink_notify_group(group_id uuid, workspace_id uuid, member_ids jsonb, webhook_url text DEFAULT '');
  CREATE TEMP TABLE "user"(id uuid,name text);
  CREATE TEMP TABLE welink_delivery_log(id uuid,queue_id uuid,code text,err_msg text,delivered_at timestamptz,created_at timestamptz);

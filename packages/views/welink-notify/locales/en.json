@@ -23,6 +23,9 @@
     },
     "blocked_task": {
       "label": "Blocked tasks"
+    },
+    "agent_notification": {
+      "label": "Agent notifications"
     }
   },
   "levels": {
@@ -220,6 +223,7 @@
   },
   "sources": {
     "ops_alert": "From the ops board, triggered within a 60s sample cycle",
-    "blocked_task": "From the workspace task board, triggered when a task is blocked"
+    "blocked_task": "From the workspace task board, triggered when a task is blocked",
+    "agent_notification": "Sent by an agent through the WeLink MCP to the initiating member"
   }
 }

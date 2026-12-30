@@ -23,6 +23,9 @@
     },
     "blocked_task": {
       "label": "阻塞任务"
+    },
+    "agent_notification": {
+      "label": "智能体通知"
     }
   },
   "levels": {
@@ -220,6 +223,7 @@
   },
   "sources": {
     "ops_alert": "来自运维看板，采样周期 60s 内可触发",
-    "blocked_task": "来自工作区任务面板，任务阻塞时可触发"
+    "blocked_task": "来自工作区任务面板，任务阻塞时可触发",
+    "agent_notification": "由智能体通过 WeLink MCP 发送给发起人本人"
   }
 }

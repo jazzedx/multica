@@ -33,6 +33,9 @@ type Delivery struct {
 	Content       string  `json:"content"`
 	NextAttemptAt *string `json:"next_attempt_at"`
 	DeliveredAt   *string `json:"delivered_at"`
+	Source        string  `json:"source"`
+	AgentID       string  `json:"agent_id,omitempty"`
+	TaskID        string  `json:"task_id,omitempty"`
 	CreatedAt     string  `json:"created_at"`
 	UpdatedAt     string  `json:"updated_at"`
 }
@@ -127,7 +130,8 @@ func list(ctx context.Context, db database, workspaceID string, f filter) ([]Del
 		       q.status, q.attempts, q.last_error,
 		       COALESCE(l.code, ''), l.err_msg,
 		       COALESCE(q.payload->>'title', ''), COALESCE(q.payload->>'content', ''),
-		       q.next_attempt_at, l.delivered_at, q.created_at, q.updated_at
+		       q.next_attempt_at, l.delivered_at, q.created_at, q.updated_at,
+		       COALESCE(q.source, 'policy'), COALESCE(q.agent_id::text, ''), COALESCE(q.task_id::text, '')
 		FROM welink_push_queue q
 		LEFT JOIN "user" u ON u.id::text = q.recipient_id
 		LEFT JOIN welink_notify_group g
@@ -162,7 +166,8 @@ func list(ctx context.Context, db database, workspaceID string, f filter) ([]Del
 		if err := rows.Scan(&item.ID, &item.Event, &item.RecipientID, &item.RecipientName,
 			&item.Status, &item.Attempts, &item.LastError,
 			&item.Code, &item.Message, &item.Title, &item.Content,
-			&nextAt, &deliveredAt, &createdAt, &updatedAt); err != nil {
+			&nextAt, &deliveredAt, &createdAt, &updatedAt,
+			&item.Source, &item.AgentID, &item.TaskID); err != nil {
 			return nil, err
 		}
 		item.QueueID = item.ID

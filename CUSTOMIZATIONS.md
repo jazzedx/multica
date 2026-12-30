@@ -2093,6 +2093,23 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 - `packages/custom-overview/welink-log/log-tab.tsx` — group robot deliveries resolve to their group name.
 - `docker-compose.selfhost.yml`, `docker-compose.vertex-harness.yml`, `.env.example` — pass `MULTICA_WELINK_WEBHOOK_ENABLED` to the backend.
 
+## WeLink 通知中心 MCP（VTX-564）
+
+为内部智能体提供 Streamable HTTP MCP 端点 `POST /api/welink/mcp`，暴露 `welink_send_notification` 与 `welink_get_delivery` 两个工具，把简报发到发起人本人已绑定的 WeLink 通知中心并查询投递状态。身份来自 daemon claim：管理员在「设置 → 共享 MCP 工具」添加内置条目 `{"type":"welink"}` 并分配给智能体后，claim 为该次运行签发仅含任务与发起成员的短时 HS256 token，覆盖为真实端点；端点每次调用重新校验运行与成员归属，无法确认身份则拒发。收件人固定为发起人本人（无收件人参数，未知参数直接拒绝），任务引用校验工作区与私有项目可见性。发送复用现有 `welink_push_queue` / `welink_delivery_log` / sender 重试与配额 / 投递日志，按幂等键唯一入队并记录 `source=agent`、`agent_id`、`task_id`；查询仅返回本工作区、本发起人的记录。原告警与阻塞通知链路保持不变。
+
+| 路径 | 用途 | 风险 |
+| --- | --- | --- |
+| `server/internal/custom/welinkmcp/protocol.go`、`protocol_test.go` | 内置 MCP 协议与工具契约（严格参数校验、无收件人参数、脱敏错误） | Low. 新 fork-owned 包，不依赖 handler。 |
+| `server/internal/handler/welink_mcp_fork.go`、`welink_mcp_fork_test.go` | 运行级 token 签发/校验、claim 覆盖、工具后端（绑定、任务引用可见性、入队、投递查询）与集成测试 | Low. Fork-owned handler 文件。 |
+| `server/internal/integrations/welink/contract.go`、`catalog.go`、`store.go` | 新增 `agent_notification` 事件、`EnqueueAgentNotification`（幂等唯一入队、每收件人分钟限频）、`GetAgentNotification` | Low. 仅追加事件与函数，既有策略/告警路径不变。 |
+| `server/migrations/20261230111955_welink_agent_notification{.up,.down}.sql`、`20261230111956_welink_agent_notification_idem_idx{.up,.down}.sql` | 队列来源/智能体/任务/发起人/幂等键列与事件约束、策略事件约束、智能体通知幂等唯一索引 | Low. 新列带默认值；索引独立 CONCURRENTLY 文件。 |
+| `server/internal/handler/daemon.go` | claim 组装 MCP 配置后在已有 verified 分支追加一行 `addWelinkMCPForClaim` | Low. 上游函数体内一行 seam。 |
+| `server/cmd/server/router.go` | 注册 `POST /api/welink/mcp`（运行级 bearer 自行校验） | Low. 仅路由登记。 |
+| `server/internal/handler/workspace_mcp_api.go`、`relay_resources.go`、`workspace_mcp_probe.go`、`workspace_mcp_tools.go` | 识别内置 `welink` 传输、配置校验、连接测试与工具清单 | Low. 各一处分支。 |
+| `server/internal/custom/welinklog/log.go`、`log_test.go` | 投递日志追加 `source` / `agent_id` / `task_id` | Low. 追加字段。 |
+| `packages/views/agents/components/tabs/mcp-server-dialog.tsx`、`packages/views/settings/components/mcp-tab.tsx`、`packages/views/common/mcp-transport.ts`、`packages/views/locales/*/agents.json` | 共享 MCP 添加对话框提供内置「WeLink 通知」选项（仅共享库），传输标签与 9 个 locale 文案 | Low. 仅共享库传入 `builtinWelink`；默认行为不变。 |
+| `packages/core/welink-notify/queries.ts`、`packages/views/welink-notify/*`、`packages/views/locales/welink-notify` | 事件枚举与文案加入 `agent_notification`，日志筛选与事件页可展示 | Low. 追加事件项。 |
+
 ## WeLink group robot roster and @ mentions (VTX-561)
 
 - `server/migrations/20261230111000_welink_notify_group_roster.{up,down}.sql` — add `welink_notify_group.roster` and `at_accounts`.

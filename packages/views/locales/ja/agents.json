@@ -520,7 +520,10 @@
       "save_failed_toast": "MCP config を保存できませんでした",
       "redacted_title": "設定済み — あなたには非表示",
       "redacted_hint": "この config を読み取れるのは、エージェントのオーナーまたはワークスペースの admin のみです。",
-      "dialog_json_help": "サーバー設定全体を JSON で編集します。"
+      "dialog_json_help": "サーバー設定全体を JSON で編集します。",
+      "dialog_type_welink": "WeLink 通知",
+      "dialog_type_welink_hint": "組み込み：実行を開始した本人の WeLink アカウントに送信",
+      "dialog_type_welink_note": "宛先と本人確認はエージェント実行から自動解決されます。URL やシークレットは不要です。"
     },
     "runtime_config": {
       "mode_label": "ルーティングモード",

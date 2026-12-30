@@ -57,6 +57,19 @@ var eventCatalog = []EventDefinition{
 		},
 	},
 	{
+		Event:  EventAgentNotification,
+		Label:  "智能体通知",
+		Source: "由智能体通过 WeLink MCP 发送给发起人本人",
+		Scene:  "智能体通知",
+		Template: EventTemplate{
+			Title: "{标题}",
+			Body: []string{
+				"{正文}",
+			},
+			Variables: []string{"标题", "正文"},
+		},
+	},
+	{
 		Event:  EventBlockedTask,
 		Label:  "阻塞任务",
 		Source: "来自工作区任务面板，任务阻塞时可触发",

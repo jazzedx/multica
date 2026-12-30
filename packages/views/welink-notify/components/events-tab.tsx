@@ -35,20 +35,21 @@ export function WelinkEventsTab({
   onSaveTemplate: (template: WelinkNotifyTemplate) => void;
 }) {
   const { t } = useWelinkNotifyT();
-  const [open, setOpen] = useState<Record<WelinkNotifyEvent, boolean>>({
-    ops_alert: true,
-    blocked_task: true,
-  });
-  const [drafts, setDrafts] = useState<Record<WelinkNotifyEvent, WelinkNotifyTemplate>>(() => ({
-    ops_alert: resolveTemplate("ops_alert", templates),
-    blocked_task: resolveTemplate("blocked_task", templates),
-  }));
+  const [open, setOpen] = useState<Record<WelinkNotifyEvent, boolean>>(() =>
+    Object.fromEntries(WELINK_NOTIFY_EVENTS.map((event) => [event, true])) as Record<WelinkNotifyEvent, boolean>,
+  );
+  const [drafts, setDrafts] = useState<Record<WelinkNotifyEvent, WelinkNotifyTemplate>>(() =>
+    Object.fromEntries(
+      WELINK_NOTIFY_EVENTS.map((event) => [event, resolveTemplate(event, templates)]),
+    ) as Record<WelinkNotifyEvent, WelinkNotifyTemplate>,
+  );
 
   useEffect(() => {
-    setDrafts({
-      ops_alert: resolveTemplate("ops_alert", templates),
-      blocked_task: resolveTemplate("blocked_task", templates),
-    });
+    setDrafts(
+      Object.fromEntries(
+        WELINK_NOTIFY_EVENTS.map((event) => [event, resolveTemplate(event, templates)]),
+      ) as Record<WelinkNotifyEvent, WelinkNotifyTemplate>,
+    );
   }, [templates]);
 
   const updateDraft = (event: WelinkNotifyEvent, patch: Partial<WelinkNotifyTemplate>) => {
