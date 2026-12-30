@@ -358,7 +358,7 @@
   "viz_model_mix": "模型分布",
   "viz_work": "项目总览",
   "viz_priced": "报价覆盖率",
-  "viz_work_hint": "悬停预览，点击成员锁定对比",
+  "viz_work_hint": "点击下方成员明细锁定对比",
   "viz_inspect": "查看明细",
   "viz_earlier": "早前新建",
   "viz_in_window": "本期新建并完成",

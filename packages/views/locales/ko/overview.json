@@ -358,7 +358,7 @@
   "viz_model_mix": "모델",
   "viz_work": "Project overview",
   "viz_priced": "가격 확인 비율",
-  "viz_work_hint": "마우스를 올려 미리 보거나 멤버 선택",
+  "viz_work_hint": "아래 멤버 목록을 클릭해 고정",
   "viz_inspect": "세부 정보",
   "viz_earlier": "이전 생성",
   "viz_in_window": "기간 내 생성 및 완료",

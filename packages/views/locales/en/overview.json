@@ -358,7 +358,7 @@
   "viz_model_mix": "Models",
   "viz_work": "Project overview",
   "viz_priced": "Pricing coverage",
-  "viz_work_hint": "Hover to preview or select a member to keep in view",
+  "viz_work_hint": "Select a member below to pin them in view",
   "viz_inspect": "Show details",
   "viz_earlier": "Created earlier",
   "viz_in_window": "Created and completed in period",

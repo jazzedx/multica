@@ -54,7 +54,14 @@ vi.mock("./queries", () => ({
   }),
 }));
 
-vi.mock("./workload-plot", () => ({ WorkloadPlot: () => <div data-testid="plot">Workload plot</div> }));
+vi.mock("./workload-plot", () => ({
+  WorkloadPlot: ({ projects, loading }: { projects?: React.ReactNode; loading?: boolean }) => (
+    <div data-testid="plot" data-loading={loading ? "true" : undefined}>
+      Workload plot
+      {projects}
+    </div>
+  ),
+}));
 vi.mock("./workload-trend", () => ({ WorkloadTrendPanel: () => <div data-testid="trend">Trend panel</div> }));
 vi.mock("./workload-compare-view", () => ({
   WorkloadCompareView: (props: { initialPreset: string }) => {
@@ -137,6 +144,10 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+function plotLoaded() {
+  return waitFor(() => expect(screen.getByTestId("plot")).not.toHaveAttribute("data-loading"));
+}
+
 function renderBoard(projectsSection?: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(
@@ -149,7 +160,7 @@ function renderBoard(projectsSection?: React.ReactNode) {
 describe("WorkloadBoard export and compare entry", () => {
   it("exports what the page renders as standalone HTML for the selected range", async () => {
     renderBoard();
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    await plotLoaded();
     expect(screen.getByRole("button", { name: "导出数据" })).toBeInTheDocument();
     expect(screen.queryByText("趋势分析")).not.toBeInTheDocument();
 
@@ -167,21 +178,21 @@ describe("WorkloadBoard export and compare entry", () => {
 
   it("opens on 7 days and follows the selected time range", async () => {
     renderBoard();
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    await plotLoaded();
     expect(workloadCalls.at(-1)?.days).toBe(7);
 
     fireEvent.click(screen.getByRole("button", { name: "30 天" }));
     await waitFor(() => expect(workloadCalls.at(-1)?.days).toBe(30));
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    await plotLoaded();
 
     // The "daily" range is today only, so it asks for hourly buckets.
     fireEvent.click(screen.getByRole("button", { name: "每日" }));
     await waitFor(() => expect(workloadCalls.at(-1)).toEqual({ days: 1, granularity: "hour" }));
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    await plotLoaded();
 
     fireEvent.click(screen.getByRole("button", { name: "30 天" }));
     await waitFor(() => expect(workloadCalls.at(-1)).toEqual({ days: 30, granularity: undefined }));
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    await plotLoaded();
 
     fireEvent.click(screen.getByRole("button", { name: "导出数据" }));
     expect(downloads.at(-1)).toContain("project-delivery-30d");
@@ -189,7 +200,7 @@ describe("WorkloadBoard export and compare entry", () => {
 
   it("switches to the split comparison mode and exports the comparison view", async () => {
     renderBoard();
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    await plotLoaded();
 
     fireEvent.click(screen.getByRole("button", { name: "对比分析" }));
     expect(screen.getByTestId("compare-view")).toBeInTheDocument();
@@ -221,7 +232,7 @@ describe("WorkloadBoard reference cost", () => {
       }],
     };
     renderBoard();
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    await plotLoaded();
     expect(screen.getByRole("button", { name: "参考费用" })).toBeInTheDocument();
     // claude-opus-5: $5 input + $25 output per million → $7.50, shown both
     // as the cost card headline and in the member's row cell.
@@ -232,7 +243,7 @@ describe("WorkloadBoard reference cost", () => {
 describe("WorkloadBoard roster scrolling", () => {
   it("keeps the header and the names in view on an opaque background, tint included", async () => {
     renderBoard();
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    await plotLoaded();
     const headers = screen.getAllByRole("columnheader");
     for (const header of headers) expect(header).toHaveClass("sticky", "top-0", "bg-surface");
     // The corner stays above both the other headers and the names.
@@ -247,7 +258,7 @@ describe("WorkloadBoard roster scrolling", () => {
 
   it("exports the roster without its height cap", async () => {
     renderBoard();
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    await plotLoaded();
     expect(screen.getByRole("table").parentElement).toHaveAttribute("data-export-full-height");
     fireEvent.click(screen.getByRole("button", { name: "导出数据" }));
     const html = await blobs[0]!.text();
@@ -259,26 +270,29 @@ describe("WorkloadBoard section order", () => {
   const follows = (first: HTMLElement, second: HTMLElement) =>
     Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-  it("leads with the projects while loading, on the board and in compare mode", async () => {
+  it("puts the projects beside the gauge while loading, on the board and in compare mode", async () => {
     renderBoard(<input aria-label="projects" />);
     const projects = screen.getByLabelText("projects");
-    const loading = screen.getByRole("status").parentElement!;
+    const loadingPlot = screen.getByTestId("plot");
+    expect(loadingPlot).toHaveAttribute("data-loading", "true");
+    expect(loadingPlot).toContainElement(projects);
     expect(screen.getByRole("status")).toHaveTextContent("正在统计工作量");
     expect(screen.getByRole("status")).not.toContainElement(projects);
-    // Only the toolbar placeholder stands above the projects while loading.
-    expect([...loading.children].indexOf(projects)).toBe(1);
-    expect(loading.children.length).toBeGreaterThan(2);
     fireEvent.change(projects, { target: { value: "draft" } });
 
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
-    expect(follows(projects, screen.getByTestId("plot"))).toBe(true);
-    expect(follows(screen.getAllByTestId("range-toggle")[0]!, projects)).toBe(true);
+    await waitFor(() => expect(screen.getByTestId("plot")).not.toHaveAttribute("data-loading"));
+    expect(screen.getByTestId("plot")).toContainElement(projects);
+    expect(follows(screen.getAllByTestId("range-toggle")[0]!, screen.getByTestId("plot"))).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "对比分析" }));
-    expect(follows(projects, screen.getByTestId("compare-view"))).toBe(true);
-    // The section is never remounted, so an edit in progress survives.
+    // A range change reloads the overview without remounting the projects.
+    fireEvent.click(screen.getByRole("button", { name: "30 天" }));
+    await waitFor(() => expect(workloadCalls.at(-1)?.days).toBe(30));
+    await waitFor(() => expect(screen.getByTestId("plot")).not.toHaveAttribute("data-loading"));
     expect(screen.getByLabelText("projects")).toBe(projects);
     expect(projects).toHaveValue("draft");
+
+    fireEvent.click(screen.getByRole("button", { name: "对比分析" }));
+    expect(follows(screen.getByLabelText("projects"), screen.getByTestId("compare-view"))).toBe(true);
   });
 });
 
@@ -302,7 +316,7 @@ describe("WorkloadBoard output by day", () => {
 describe("WorkloadBoard column definitions", () => {
   it("describes every roster column on an element the keyboard can reach", async () => {
     renderBoard();
-    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    await plotLoaded();
     const roster = screen.getByRole("columnheader", { name: "新建任务" }).closest("table")!;
     const headers = [...roster.querySelectorAll("th")];
     expect(headers).toHaveLength(11);
