@@ -6,6 +6,7 @@ import { TriangleAlert } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { IssueWorkflow } from "@multica/core/types";
@@ -14,11 +15,10 @@ import { CollectionPageState } from "../../layout/collection-page";
 import { TaskBoardSkeleton } from "../board-skeleton";
 import { useBoardsT } from "../i18n";
 import { TaskBoardToolbar } from "./task-board-toolbar";
-import { TaskKpiStrip } from "./task-kpi-strip";
-import { TaskStatsPanel } from "./task-stats-panel";
-import { TaskStatsTrendChart } from "./task-stats-trend-chart";
-import { buildTaskTrendBuckets } from "./task-stats-data";
-import { useBoardDay } from "../use-board-day";
+import { TaskDeliveryChart } from "./task-delivery-chart";
+import { buildDeliveryChart, buildStageTones } from "./task-delivery-chart-model";
+import { useStatusLabel } from "../../issues/utils/status-label";
+import { stageOrder } from "./task-stage-data";
 import { TaskDetailDrawer } from "./task-detail-drawer";
 import type { TaskBoardEntry } from "./task-board-data";
 import { columnIdForStatus } from "./columns";
@@ -64,16 +64,25 @@ export function TaskBoardView({
   const projectsQuery = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
   const workflows = workflowsQuery.data;
   const projects = projectsQuery.data;
-  const { calendar } = useBoardDay();
+  const statusLabel = useStatusLabel(wsId);
+  const { categoryOf } = useIssueStatuses(wsId);
   const rows = useMemo(() => (index ? buildTaskRows(index) : []), [index]);
   const scopedTasks = useMemo(
     () => filterWorkflowRows(rows, workflowScope, workflows, projects),
     [rows, workflowScope, workflows, projects],
   );
-  const trendDays = windowHours === 168 ? 7 : 30;
-  const trendBuckets = useMemo(
-    () => (index ? buildTaskTrendBuckets(index, trendDays, scopedTasks, calendar.date) : []),
-    [calendar, index, scopedTasks, trendDays],
+  const order = useMemo(
+    () => (index ? stageOrder(workflowScope, workflows, scopedTasks, index, categoryOf) : []),
+    [categoryOf, index, scopedTasks, workflowScope, workflows],
+  );
+  const stageLabel = useCallback((statusKey: string) => statusLabel(statusKey) || statusKey, [statusLabel]);
+  const chartData = useMemo(
+    () => (index ? buildDeliveryChart(scopedTasks, index, order, nowIso) : null),
+    [index, nowIso, order, scopedTasks],
+  );
+  const stageTones = useMemo(
+    () => buildStageTones(order, chartData?.summary.stages ?? []),
+    [chartData, order],
   );
 
   const openFromIssueId = useCallback(
@@ -144,16 +153,16 @@ export function TaskBoardView({
             {t(($) => $.workbench.workflow_error)}
           </p>
         ) : null}
-        <TaskKpiStrip index={index} rows={scopedTasks} nowIso={nowIso} />
-        <TaskStatsTrendChart buckets={trendBuckets} allTime={index.snapshot.window_hours === 0} />
-        <TaskStatsPanel
-          index={index}
-          nowIso={nowIso}
-          scope={workflowScope}
-          workflows={workflows}
-          scopedTasks={scopedTasks}
-          onOpenIssue={openFromIssueId}
-        />
+        {chartData ? (
+          <TaskDeliveryChart
+            data={chartData}
+            nowIso={nowIso}
+            order={order}
+            stageTones={stageTones}
+            stageLabel={stageLabel}
+            onOpenIssue={openFromIssueId}
+          />
+        ) : null}
       </div>
       <TaskDetailDrawer
         entry={detailEntry}
@@ -166,6 +175,8 @@ export function TaskBoardView({
         workflows={workflows}
         projects={projects}
         issues={undefined}
+        stageOrder={order}
+        stageTones={stageTones}
       />
     </>
   );
