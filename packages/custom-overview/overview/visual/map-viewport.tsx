@@ -16,8 +16,8 @@ import {
   constrain,
   fitCamera,
   limit,
-  maxZoom,
-  minZoom,
+  maxZoom as defaultMaxZoom,
+  minZoom as defaultMinZoom,
   visit,
   zoomCamera,
   type Camera,
@@ -30,10 +30,12 @@ import { PlotButton, usePlotSize } from "@multica/views/common/plot-frame";
 type Drag = { pointer: number; start: Point; camera: Camera; moved: boolean };
 type Center = Point & { key: string; minimum?: number };
 type Marker = Point & { color: string };
+type Frame = { key: string; bounds: ViewBounds };
 type ViewProps = {
   title: string;
   scene: Size;
   target?: Center | null;
+  frame?: Frame | null;
   origin?: Point;
   markers?: Marker[];
   children: ReactNode | ((visible: ViewBounds) => ReactNode);
@@ -41,12 +43,15 @@ type ViewProps = {
   onClear?: () => void;
   minScale?: number;
   maxScale?: number;
+  minZoom?: number;
+  maxZoom?: number;
 };
 
 export function MapViewport({
   title,
   scene,
   target,
+  frame,
   origin,
   markers,
   children,
@@ -54,26 +59,31 @@ export function MapViewport({
   onClear,
   minScale,
   maxScale,
+  minZoom,
+  maxZoom,
 }: ViewProps) {
   const { t } = useT("overview");
   const { ref, width, height } = usePlotSize();
   const box = useMemo(() => ({ width, height }), [width, height]);
+  const floor = minZoom ?? defaultMinZoom;
+  const ceil = maxZoom ?? defaultMaxZoom;
   const [manual, setManual] = useState<Camera | null>(null);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<Drag | null>(null);
   const ignoreClick = useRef(false);
   const last = useRef<string | null>(null);
+  const lastFrame = useRef<string | null>(null);
   const initial = useMemo(() => {
-    const fit = fitCamera(scene, box, minScale, maxScale);
-    return origin ? visit(fit, origin, scene, box) : fit;
-  }, [scene, box, origin, minScale, maxScale]);
-  const camera = manual ? constrain(manual, scene, box) : initial;
+    const fit = fitCamera(scene, box, minScale, maxScale, floor, ceil);
+    return origin ? visit(fit, origin, scene, box, 0, floor, ceil) : fit;
+  }, [scene, box, origin, minScale, maxScale, floor, ceil]);
+  const camera = manual ? constrain(manual, scene, box, floor, ceil) : initial;
   const { x, y, scale } = camera;
   const visible = cameraBounds(camera, box);
-  const fit = fitCamera(scene, box, minZoom, 1.3);
+  const fit = fitCamera(scene, box, minScale ?? floor, 1.3, floor, ceil);
   const cropped = scene.width * scale > width + 1 || scene.height * scale > height + 1;
   const zoom = (value: number, at = { x: width / 2, y: height / 2 }) =>
-    setManual(zoomCamera(camera, value, at, scene, box));
+    setManual(zoomCamera(camera, value, at, scene, box, floor, ceil));
   const showControls = width > 0 && height > 0;
   const miniPoints = useMemo(
     () => markers?.filter((_, index) => index % Math.ceil(markers.length / 240) === 0),
@@ -86,8 +96,33 @@ export function MapViewport({
     }
     if (!width || !height || target.key === last.current) return;
     last.current = target.key;
-    setManual(visit({ x, y, scale }, target, scene, box, target.minimum));
-  }, [target, width, height, scene, box, x, y, scale]);
+    setManual(visit({ x, y, scale }, target, scene, box, target.minimum, floor, ceil));
+  }, [target, width, height, scene, box, x, y, scale, floor, ceil]);
+  useLayoutEffect(() => {
+    if (!frame) {
+      lastFrame.current = null;
+      return;
+    }
+    if (!width || !height || frame.key === lastFrame.current) return;
+    lastFrame.current = frame.key;
+    const spanX = Math.max(1, frame.bounds.right - frame.bounds.left);
+    const spanY = Math.max(1, frame.bounds.bottom - frame.bounds.top);
+    const cap = Math.max(floor, Math.min(ceil, 1.1));
+    const next = limit(Math.min(width / spanX, height / spanY), floor, cap);
+    const center = {
+      x: (frame.bounds.left + frame.bounds.right) / 2,
+      y: (frame.bounds.top + frame.bounds.bottom) / 2,
+    };
+    setManual(
+      constrain(
+        { x: width / 2 - center.x * next, y: height / 2 - center.y * next, scale: next },
+        scene,
+        box,
+        floor,
+        ceil,
+      ),
+    );
+  }, [frame, width, height, scene, box, floor, ceil]);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -99,13 +134,13 @@ export function MapViewport({
       const center = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       const factor = Math.exp(-limit(event.deltaY, -160, 160) * 0.006);
       setManual((prev) => {
-        const current = prev ? constrain(prev, scene, box) : initial;
-        return zoomCamera(current, current.scale * factor, center, scene, box);
+        const current = prev ? constrain(prev, scene, box, floor, ceil) : initial;
+        return zoomCamera(current, current.scale * factor, center, scene, box, floor, ceil);
       });
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
-  }, [ref, scene, box, initial]);
+  }, [ref, scene, box, initial, floor, ceil]);
   const finish = (e: PointerEvent) => {
     if (e.pointerId !== drag.current?.pointer) return;
     drag.current = null;
@@ -147,7 +182,13 @@ export function MapViewport({
             ignoreClick.current = true;
           }
           setManual(
-            constrain({ ...current.camera, x: current.camera.x + dx, y: current.camera.y + dy }, scene, box),
+            constrain(
+              { ...current.camera, x: current.camera.x + dx, y: current.camera.y + dy },
+              scene,
+              box,
+              floor,
+              ceil,
+            ),
           );
         }}
         onPointerUp={finish}
@@ -171,16 +212,16 @@ export function MapViewport({
           const delta = 85;
           switch (e.key) {
             case "ArrowRight":
-              setManual(constrain({ x: x - delta, y, scale }, scene, box));
+              setManual(constrain({ x: x - delta, y, scale }, scene, box, floor, ceil));
               break;
             case "ArrowLeft":
-              setManual(constrain({ x: x + delta, y, scale }, scene, box));
+              setManual(constrain({ x: x + delta, y, scale }, scene, box, floor, ceil));
               break;
             case "ArrowUp":
-              setManual(constrain({ x, y: y + delta, scale }, scene, box));
+              setManual(constrain({ x, y: y + delta, scale }, scene, box, floor, ceil));
               break;
             case "ArrowDown":
-              setManual(constrain({ x, y: y - delta, scale }, scene, box));
+              setManual(constrain({ x, y: y - delta, scale }, scene, box, floor, ceil));
               break;
             case "0":
             case "Home":
@@ -217,7 +258,7 @@ export function MapViewport({
               x: (p.left - viewport.left + p.width / 2 - x) / scale,
               y: (p.top - viewport.top + p.height / 2 - y) / scale,
             };
-            setManual(visit(camera, pos, scene, box));
+            setManual(visit(camera, pos, scene, box, 0, floor, ceil));
           }
         }}
       >
@@ -250,7 +291,7 @@ export function MapViewport({
               x: ((e.clientX - r.left) * scene.width) / r.width,
               y: ((e.clientY - r.top) * scene.height) / r.height,
             };
-            setManual(visit(camera, pos, scene, box));
+            setManual(visit(camera, pos, scene, box, 0, floor, ceil));
           }}
         >
           <svg viewBox="0 0 126 65" width="126" height="65" preserveAspectRatio="none" aria-hidden="true">
@@ -281,7 +322,7 @@ export function MapViewport({
         <div className="viz-row">
           <PlotButton
             title={t(($) => $.viz_zoom_out)}
-            disabled={scale <= minZoom}
+            disabled={scale <= floor}
             onClick={() => zoom(scale / 1.22)}
           >
             <Minus />
@@ -296,7 +337,7 @@ export function MapViewport({
           </button>
           <PlotButton
             title={t(($) => $.viz_zoom_in)}
-            disabled={scale >= maxZoom}
+            disabled={scale >= ceil}
             onClick={() => zoom(scale * 1.22)}
           >
             <Plus />

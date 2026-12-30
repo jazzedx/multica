@@ -2,7 +2,7 @@
 
 import type { Issue, IssueBlocker } from "@multica/core/types";
 import { describe, expect, it } from "vitest";
-import { buildMissionOverview } from "./mission-model";
+import { buildMissionForest, buildMissionOverview } from "./mission-model";
 
 function issue(id: string, overrides: Partial<Issue> = {}): Issue {
   return {
@@ -201,5 +201,55 @@ describe("buildMissionOverview", () => {
     const model = buildMissionOverview([done, doneChild, active, activeChild]);
 
     expect(model.missions.map((mission) => mission.root.id)).toEqual([active.id, done.id]);
+  });
+});
+
+describe("buildMissionForest", () => {
+  it("splits broken-down trees from standalone tasks and records depth", () => {
+    const root = issue("root");
+    const child = issue("child", { parent_issue_id: root.id });
+    const grandchild = issue("grandchild", { parent_issue_id: child.id });
+    const standalone = issue("standalone");
+
+    const forest = buildMissionForest([root, child, grandchild, standalone]);
+
+    expect(forest.trees.map((tree) => tree.root.issue.id)).toEqual([root.id]);
+    expect(forest.standalone.map((node) => node.issue.id)).toEqual([standalone.id]);
+    expect(forest.totals).toMatchObject({
+      trees: 1,
+      standalone: 1,
+      tasks: 4,
+      subtasks: 2,
+      maxDepth: 2,
+    });
+    expect(forest.depthCounts).toEqual([2, 1, 1]);
+    expect(forest.missionDepthCounts[2]).toBe(1);
+    expect(forest.nodeById.get(root.id)?.subtreeSize).toBe(3);
+    expect(forest.nodeById.get(root.id)?.subtreeDepth).toBe(2);
+    expect(forest.nodeById.get(child.id)?.childIds).toEqual([grandchild.id]);
+  });
+
+  it("keeps parent cycles on the board instead of dropping them", () => {
+    const first = issue("first");
+    const second = issue("second");
+    first.parent_issue_id = second.id;
+    second.parent_issue_id = first.id;
+
+    const forest = buildMissionForest([first, second]);
+
+    expect(forest.totals.tasks).toBe(2);
+    expect(forest.trees).toHaveLength(1);
+    expect(forest.trees[0]!.nodes).toHaveLength(2);
+    expect(forest.trees[0]!.depth).toBe(1);
+  });
+
+  it("marks blockers outside the tree as external", () => {
+    const root = issue("root");
+    const child = issue("child", {
+      parent_issue_id: root.id,
+      blocked_by: [blocker("outside", "MUL-outside"), blocker("root", root.identifier)],
+    });
+    const forest = buildMissionForest([root, child, issue("outside")]);
+    expect(forest.nodeById.get(child.id)?.externalBlockers).toEqual(["MUL-outside"]);
   });
 });

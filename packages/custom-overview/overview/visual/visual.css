@@ -643,6 +643,237 @@
   }
 }
 
+/* The task breakdown forest: every parent task as a left-to-right tree on
+   one canvas, with standalone tasks in their own grid and a side panel that
+   switches between the workspace breakdown overview and one task's detail. */
+@layer components {
+  .viz-mission-stage { --stage-height: clamp(540px, min(60cqw, 100dvh - 280px), 780px); grid-template-columns: minmax(0, 1fr) clamp(260px, 25%, 330px); }
+  .viz-forest-search { width: 200px; flex: 0 1 200px; }
+  .viz-forest-group {
+    position: absolute;
+    pointer-events: none;
+    border: 1px solid var(--viz-line);
+    border-radius: var(--radius-xl);
+    background: color-mix(in srgb, var(--viz-surface) 16%, transparent);
+  }
+  .viz-forest-group[data-standalone] { border-style: dashed; background: transparent; }
+  .viz-forest-levels { position: absolute; top: 0; right: 0; left: 0; height: 34px; border-bottom: 1px solid var(--viz-line); }
+  .viz-forest-levels > span {
+    position: absolute;
+    top: 9px;
+    transform: translateX(-50%);
+    color: var(--viz-muted);
+    font-size: var(--text-caption);
+    white-space: nowrap;
+  }
+  .viz-forest-meta {
+    position: absolute;
+    top: 9px;
+    right: 12px;
+    color: var(--viz-muted);
+    font-size: var(--text-caption);
+    white-space: nowrap;
+  }
+  .viz-forest-standalone-title {
+    position: absolute;
+    top: 10px;
+    left: 14px;
+    color: var(--viz-ink);
+    font-size: var(--text-label);
+    font-weight: 500;
+  }
+  .viz-forest-node {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 11px;
+    text-align: left;
+    border: 1px solid color-mix(in srgb, currentColor 34%, transparent);
+    border-radius: var(--radius-lg);
+    background: linear-gradient(105deg, color-mix(in srgb, currentColor 9%, transparent), transparent), var(--viz-bg);
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--viz-bg) 62%, transparent);
+    transition: opacity 150ms var(--viz-curve), border-color 150ms var(--viz-curve), box-shadow 150ms var(--viz-curve);
+  }
+  .viz-forest-node:before {
+    content: "";
+    position: absolute;
+    top: 24%;
+    left: -2px;
+    width: 3px;
+    height: 52%;
+    border-radius: var(--radius-sm);
+    background: currentColor;
+  }
+  .viz-forest-node[data-root] {
+    border-color: currentColor;
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 12%, transparent), 0 4px 18px color-mix(in srgb, var(--viz-bg) 70%, transparent);
+  }
+  .viz-forest-node[data-root]:after {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    pointer-events: none;
+    border: 1px dashed color-mix(in srgb, currentColor 30%, transparent);
+    border-radius: var(--radius-2xl);
+  }
+  .viz-forest-node[data-trace] { border-color: currentColor; }
+  .viz-forest-node:hover,
+  .viz-forest-node[data-current] {
+    z-index: 2;
+    border-color: currentColor;
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 20%, transparent), 0 0 22px color-mix(in srgb, currentColor 14%, transparent);
+  }
+  .viz-forest-node[aria-pressed="true"] {
+    z-index: 3;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--viz-aqua) 26%, transparent), 0 0 0 4px var(--viz-aqua);
+  }
+  .viz-forest-node > b {
+    color: var(--viz-ink);
+    font-size: var(--text-label);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .viz-forest-node[data-root] > b { font-size: var(--text-body); }
+  .viz-forest-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--viz-muted);
+    font-size: var(--text-caption);
+  }
+  .viz-forest-status .viz-swatch { border-radius: 50%; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent); }
+  .viz-forest-owner {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    color: var(--viz-muted);
+    font-size: var(--text-caption);
+  }
+  .viz-forest-owner svg { width: 13px; height: 13px; flex: none; }
+  .viz-forest-owner > span:not(.viz-swatch) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .viz-forest-aside-title { color: var(--viz-ink); font-size: var(--text-label); font-weight: 500; }
+  .viz-forest-aside-section { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .viz-forest-aside-section > h3,
+  .viz-forest-aside-section > .viz-row > h3 { color: var(--viz-ink); font-size: var(--text-label); font-weight: 500; }
+  .viz-forest-dist {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(36px, 1.1fr) 2.4em;
+    align-items: center;
+    gap: 8px;
+    color: var(--viz-muted);
+    font-size: var(--text-caption);
+  }
+  .viz-forest-dist b { text-align: right; color: var(--viz-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .viz-forest-bar { display: block; height: 4px; overflow: hidden; border-radius: var(--radius-sm); background: var(--viz-line); }
+  .viz-forest-bar > span { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, var(--viz-blue), var(--viz-aqua)); transform-origin: left; }
+  .viz-forest-owners { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .viz-forest-owner-row {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 7px;
+    padding: 6px 7px;
+    text-align: left;
+    color: var(--viz-muted);
+    font-size: var(--text-caption);
+    border-radius: var(--radius-md);
+    transition: background-color 150ms var(--viz-curve), color 150ms var(--viz-curve);
+  }
+  .viz-forest-owner-row:hover,
+  .viz-forest-owner-row[aria-pressed="true"] { color: var(--viz-ink); background: var(--viz-tint); }
+  .viz-forest-owner-row[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--viz-line); }
+  .viz-forest-owner-row b { color: var(--viz-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .viz-forest-owner-row .viz-track { grid-column: 2 / -1; }
+  .viz-forest-clear { color: var(--viz-blue); font-size: var(--text-caption); }
+  .viz-forest-clear:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .viz-forest-back {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 5px;
+    padding: 3px 6px;
+    margin-left: -6px;
+    color: var(--viz-muted);
+    font-size: var(--text-caption);
+    border-radius: var(--radius-md);
+  }
+  .viz-forest-back:hover { color: var(--viz-ink); background: var(--viz-tint); }
+  .viz-forest-back svg { width: 14px; height: 14px; }
+  .viz-forest-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 3px; color: var(--viz-muted); font-size: var(--text-caption); }
+  .viz-forest-crumbs button { padding: 1px 4px; color: var(--viz-blue); border-radius: var(--radius-sm); }
+  .viz-forest-crumbs button:hover { text-decoration: underline; text-underline-offset: 2px; background: var(--viz-tint); }
+  .viz-forest-crumbs svg { width: 12px; height: 12px; }
+  .viz-forest-detail { gap: 9px; }
+  .viz-forest-detail-title { color: var(--viz-ink); font-size: var(--text-body); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .viz-forest-meta-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .viz-forest-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    color: var(--viz-muted);
+    font-size: var(--text-caption);
+    background: var(--viz-tint);
+    border-radius: var(--radius-md);
+  }
+  .viz-forest-chip svg { width: 12px; height: 12px; }
+  .viz-forest-owner-row-static { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .viz-forest-parent { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; color: var(--viz-muted); font-size: var(--text-caption); }
+  .viz-forest-parent b { color: var(--viz-blue); font-weight: 500; }
+  .viz-forest-parent:hover b { text-decoration: underline; text-underline-offset: 2px; }
+  .viz-forest-parent svg { width: 13px; height: 13px; }
+  .viz-forest-blockers { color: var(--viz-red); font-size: var(--text-caption); }
+  .viz-forest-children { display: flex; flex-direction: column; gap: 1px; max-height: 240px; min-height: 0; overflow-y: auto; margin-inline: -4px; }
+  .viz-forest-child {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 6px;
+    text-align: left;
+    font-size: var(--text-caption);
+    border-radius: var(--radius-md);
+  }
+  .viz-forest-child:hover { background: var(--viz-tint); }
+  .viz-forest-child b { color: var(--viz-ink); font-weight: 500; }
+  .viz-forest-child-owner { display: inline-flex; align-items: center; gap: 4px; max-width: 7em; min-width: 0; color: var(--viz-muted); }
+  .viz-forest-child-owner > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .viz-forest-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--viz-line);
+  }
+  .viz-forest-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 4px 9px;
+    color: var(--viz-muted);
+    font-size: var(--text-caption);
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 0 0 1px var(--viz-line);
+    transition: color 150ms var(--viz-curve), background-color 150ms var(--viz-curve);
+  }
+  .viz-forest-action:hover { color: var(--viz-ink); background: var(--viz-tint); }
+  .viz-forest-action svg { width: 14px; height: 14px; }
+  .viz-forest-actions a.viz-forest-action { color: var(--viz-blue); }
+  @container plot (max-width: 860px) {
+    .viz-mission-stage { --stage-height: clamp(420px, 62cqw, 540px); }
+    .viz-forest-search { width: 150px; flex: 1 1 150px; }
+  }
+  @container plot (max-width: 560px) {
+    .viz-forest-search { flex-basis: 100%; width: 100%; }
+    .viz-forest-meta { display: none; }
+  }
+}
+
 /* The project table sits inside the overview panel: flat, scrollable, and
    capped so a long project list does not stretch the whole plot. These live in
    the utilities layer so they beat the table's own border/overflow classes. */
