@@ -4,6 +4,7 @@ import {
   BOARD_VIEWS,
   boardViewFromParam,
   aiDeliveryBoardSearch,
+  siliconBoardSearch,
   boardViewSearch,
   deliveryBoardSearch,
   pipelineBoardSearch,
@@ -39,7 +40,7 @@ describe("boardViewFromParam", () => {
   });
 
   it("adds the workbench without disturbing existing board links", () => {
-    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery", "workbench", "platform", "ai-delivery"]);
+    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery", "workbench", "platform", "ai-delivery", "silicon"]);
     expect(boardViewFromParam("workbench")).toBe("workbench");
     expect(boardViewSearch("workbench")).toBe("?view=workbench");
   });
@@ -53,6 +54,12 @@ describe("boardViewFromParam", () => {
     expect(boardViewFromParam("ai-delivery")).toBe("ai-delivery");
     expect(boardViewSearch("ai-delivery")).toBe("?view=ai-delivery");
     expect(aiDeliveryBoardSearch()).toBe("?view=ai-delivery");
+  });
+
+  it("accepts the silicon view", () => {
+    expect(boardViewFromParam("silicon")).toBe("silicon");
+    expect(boardViewSearch("silicon")).toBe("?view=silicon");
+    expect(siliconBoardSearch()).toBe("?view=silicon");
   });
 });
 

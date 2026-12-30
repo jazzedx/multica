@@ -42,6 +42,7 @@ function WorkItem({ item, tone }: { item: AiDeliveryWorkItem; tone: "blue" | "re
 }
 
 function HubColumn({ hub }: { hub: AiDeliveryHub }) {
+  const { t } = useAiDeliveryBoardT();
   return (
     <aside className="hub-col">
       <div className="hub-card" data-flow="hub" data-bus="hub">
@@ -68,18 +69,23 @@ function HubColumn({ hub }: { hub: AiDeliveryHub }) {
       <div className="hub-meta">{hub.meta}</div>
       <div className="queue-title">{hub.queueTitle}</div>
       <div className="queue-list">
-        {hub.queue.map((item) => (
-          <div key={item.id} className="queue-item">
-            <span className="queue-id">{item.id}</span>
-            <span>{item.name}</span>
-          </div>
-        ))}
+        {hub.queue.length === 0 ? (
+          <div className="queue-empty">{t(($) => $.no_queue)}</div>
+        ) : (
+          hub.queue.map((item) => (
+            <div key={item.id} className="queue-item">
+              <span className="queue-id">{item.id}</span>
+              <span>{item.name}</span>
+            </div>
+          ))
+        )}
       </div>
     </aside>
   );
 }
 
 function WorkGroupCard({ group }: { group: AiDeliveryWorkGroup }) {
+  const { t } = useAiDeliveryBoardT();
   const isFix = group.tone === "red";
   return (
     <section
@@ -99,9 +105,13 @@ function WorkGroupCard({ group }: { group: AiDeliveryWorkGroup }) {
         </span>
       </header>
       <div className="work-list">
-        {group.items.map((item) => (
-          <WorkItem key={`${item.label}-${item.id}`} item={item} tone={group.tone} />
-        ))}
+        {group.items.length === 0 ? (
+          <div className="work-empty">{t(($) => $.no_active_tasks)}</div>
+        ) : (
+          group.items.map((item) => (
+            <WorkItem key={`${item.label}-${item.id}`} item={item} tone={group.tone} />
+          ))
+        )}
       </div>
     </section>
   );

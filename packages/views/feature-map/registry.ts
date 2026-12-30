@@ -250,6 +250,7 @@ export type FeatureId =
   | "work_projects"
   | "boards_platform_admin"
   | "boards_ai_delivery"
+  | "boards_silicon"
   | "boards_overview"
   | "boards_workbench"
   | "boards_delivery"
@@ -392,6 +393,14 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     boardView("ai-delivery"),
     Bot,
     label("boards", ($) => $.nav.ai_delivery),
+    { ...BOARDS, platformAdmin: true },
+  ),
+  entry(
+    "boards_silicon",
+    "boards_platform",
+    boardView("silicon"),
+    Bot,
+    label("boards", ($) => $.nav.silicon),
     { ...BOARDS, platformAdmin: true },
   ),
   entry("boards_overview", "boards_overview", overview(null), LayoutDashboard, label("overview", ($) => $.nav_overview), BOARDS),

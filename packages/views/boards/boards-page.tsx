@@ -39,7 +39,7 @@ import {
 import type { TaskBoardEntry } from "./task-board/task-board-data";
 import { columnIdForStatus } from "./task-board/columns";
 
-export function BoardsPage({ platformView, aiDeliveryView }: { platformView?: ReactNode; aiDeliveryView?: ReactNode } = {}) {
+export function BoardsPage({ platformView, aiDeliveryView, siliconView }: { platformView?: ReactNode; aiDeliveryView?: ReactNode; siliconView?: ReactNode } = {}) {
   const { t } = useBoardsT();
   const wsId = useWorkspaceId();
   const clock = useBoardClock();
@@ -179,6 +179,9 @@ export function BoardsPage({ platformView, aiDeliveryView }: { platformView?: Re
   }
   if (boardView === "ai-delivery") {
     return <>{aiDeliveryView ?? null}</>;
+  }
+  if (boardView === "silicon") {
+    return <>{siliconView ?? null}</>;
   }
 
   return (
