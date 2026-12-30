@@ -5,6 +5,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { TablePager } from "@multica/views/common/table-pager";
 import { BoardTableScroll } from "@multica/views/boards/board-table-scroll";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { useT } from "@multica/views/i18n";
 import { useWelinkLogT } from "./i18n";
 import { loadPage } from "./queries";
@@ -389,7 +390,9 @@ export function WelinkLogTab({
                     />
                   </td>
                   <td className="px-4 py-3 text-label text-foreground">
-                    <span className="line-clamp-2">{primaryContent(delivery) || "—"}</span>
+                    <TruncatedTooltip focusable content={<span className="whitespace-pre-wrap wrap-anywhere">{primaryContent(delivery)}</span>}>
+                      <span className="block min-w-0 truncate">{primaryContent(delivery) || "—"}</span>
+                    </TruncatedTooltip>
                   </td>
                   <td className="px-4 py-3">
                     <div className="space-y-0.5">
