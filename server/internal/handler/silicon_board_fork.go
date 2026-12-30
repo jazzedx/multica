@@ -8,6 +8,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/multica-ai/multica/server/internal/logger"
 )
 
@@ -472,7 +474,11 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	totalAgents, workingAgents, idleAgents, _, err := h.readAiDeliveryAgentStatusCounts(ctx)
+	workspaceIDs := make([]pgtype.UUID, len(workspaces))
+	for i, ws := range workspaces {
+		workspaceIDs[i] = ws.ID
+	}
+	totalAgents, workingAgents, idleAgents, _, err := h.readAiDeliveryAgentStatusCounts(ctx, nil)
 	if err != nil {
 		slog.Warn("silicon board agents unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
@@ -502,19 +508,19 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	modelsToday, err := h.readAiDeliveryModels(ctx, today, now)
+	modelsToday, err := h.readAiDeliveryModels(ctx, today, now, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board models today unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	modelsTotal, err := h.readAiDeliveryModels(ctx, allTime, now)
+	modelsTotal, err := h.readAiDeliveryModels(ctx, allTime, now, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board models total unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	agentStats, err := h.readAiDeliveryAgents(ctx, since7, today, now)
+	agentStats, err := h.readAiDeliveryAgents(ctx, since7, today, now, nil)
 	if err != nil {
 		slog.Warn("silicon board agent stats unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
