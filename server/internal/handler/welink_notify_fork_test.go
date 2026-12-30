@@ -411,6 +411,48 @@ func TestWelinkNotifyPolicies_MultipleGroupsAndFrequency(t *testing.T) {
 	}
 }
 
+// VTX-561: a recipient group may be a WeLink group robot configured with a
+// group assistant webhook instead of workspace members.
+func TestWelinkNotifyGroups_WebhookRobot(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "webhook")
+	webhook := "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=group-token&channel=standard"
+	g := f.saveGroups(t, f.root, []WelinkNotifyGroupInput{
+		{Name: "群机器人", MemberIDs: []string{}, WebhookURL: webhook},
+	})
+	if g.Code != http.StatusOK {
+		t.Fatalf("save webhook group status = %d: %s", g.Code, g.Body.String())
+	}
+	var saved struct {
+		Groups []WelinkNotifyGroup `json:"groups"`
+	}
+	if err := json.Unmarshal(g.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Groups) != 1 || saved.Groups[0].WebhookURL != webhook || len(saved.Groups[0].MemberIDs) != 0 {
+		t.Fatalf("saved groups = %+v, want one webhook group", saved.Groups)
+	}
+	cfg := f.config(t, f.root, f.otherID)
+	var resp WelinkNotifyConfigResponse
+	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Groups) != 1 || resp.Groups[0].WebhookURL != webhook {
+		t.Fatalf("config groups = %+v, want webhook_url preserved", resp.Groups)
+	}
+	// An invalid webhook URL is refused.
+	bad := f.saveGroups(t, f.root, []WelinkNotifyGroupInput{
+		{Name: "坏机器人", MemberIDs: []string{}, WebhookURL: "https://example.com/hook?token=x"},
+	})
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid webhook status = %d, want 400", bad.Code)
+	}
+	// A group with neither members nor a webhook is refused.
+	empty := f.saveGroups(t, f.root, []WelinkNotifyGroupInput{{Name: "空组", MemberIDs: []string{}}})
+	if empty.Code != http.StatusBadRequest {
+		t.Fatalf("empty group status = %d, want 400", empty.Code)
+	}
+}
+
 // VTX-521: the event catalog is code-maintained; the config response carries
 // the catalog label/source/template declarations for the page.
 func TestWelinkNotifyConfig_EventsCatalog(t *testing.T) {

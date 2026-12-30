@@ -95,11 +95,14 @@ type WelinkNotifyPolicy struct {
 }
 
 // WelinkNotifyGroup is a named set of workspace members a policy delivers to.
-// A member belongs to one group; saving a conflict moves the member.
+// A member belongs to one group; saving a conflict moves the member. A group
+// with a webhook_url is a WeLink group robot that receives notifications
+// through that group assistant webhook instead of workspace members.
 type WelinkNotifyGroup struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	MemberIDs []string `json:"member_ids"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	MemberIDs  []string `json:"member_ids"`
+	WebhookURL string   `json:"webhook_url"`
 }
 
 // WelinkNotifyTemplate is an event's effective notification template: the
@@ -189,9 +192,10 @@ type WelinkNotifyPolicyWriteRequest struct {
 
 // WelinkNotifyGroupInput is one group in a group save request.
 type WelinkNotifyGroupInput struct {
-	ID        string   `json:"id,omitempty"`
-	Name      string   `json:"name"`
-	MemberIDs []string `json:"member_ids"`
+	ID         string   `json:"id,omitempty"`
+	Name       string   `json:"name"`
+	MemberIDs  []string `json:"member_ids"`
+	WebhookURL string   `json:"webhook_url,omitempty"`
 }
 
 // SaveWelinkNotifyGroupsRequest is PUT /api/welink/notify/groups.
@@ -206,6 +210,7 @@ type WelinkNotifyGroupWriteRequest struct {
 	WorkspaceID string   `json:"workspace_id"`
 	Name        string   `json:"name"`
 	MemberIDs   []string `json:"member_ids"`
+	WebhookURL  string   `json:"webhook_url,omitempty"`
 }
 
 type welinkNotifyAccess struct {
@@ -560,7 +565,7 @@ func welinkUpdatePolicy(ctx context.Context, tx pgx.Tx, workspaceID, policyID, u
 // welinkLoadGroups reads the workspace's groups in a transaction-friendly way.
 func welinkLoadGroups(ctx context.Context, tx pgx.Tx, workspaceID string) ([]welink.Group, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT group_id::text, name, member_ids
+		SELECT group_id::text, name, member_ids, webhook_url
 		FROM welink_notify_group
 		WHERE workspace_id = $1
 		ORDER BY created_at ASC, group_id ASC`, workspaceID)
@@ -572,7 +577,7 @@ func welinkLoadGroups(ctx context.Context, tx pgx.Tx, workspaceID string) ([]wel
 	for rows.Next() {
 		var group welink.Group
 		var rawMembers []byte
-		if err := rows.Scan(&group.ID, &group.Name, &rawMembers); err != nil {
+		if err := rows.Scan(&group.ID, &group.Name, &rawMembers, &group.WebhookURL); err != nil {
 			return nil, err
 		}
 		group.MemberIDs = decodeWelinkStringArray(rawMembers)
@@ -581,19 +586,31 @@ func welinkLoadGroups(ctx context.Context, tx pgx.Tx, workspaceID string) ([]wel
 	return groups, rows.Err()
 }
 
-func welinkValidateGroupInput(ctx context.Context, tx pgx.Tx, workspaceID, rawName string, rawMembers []string) (string, []string, error) {
+// welinkValidateGroupInput validates a group save: a name is required and a
+// group needs at least one member or a WeLink group robot webhook. A webhook
+// URL is validated to be a WeLink group assistant webhook carrying a token.
+func welinkValidateGroupInput(ctx context.Context, tx pgx.Tx, workspaceID, rawName string, rawMembers []string, rawWebhook string) (string, []string, string, error) {
 	name := strings.TrimSpace(rawName)
 	if name == "" {
-		return "", nil, errors.New("group name is required")
+		return "", nil, "", errors.New("group name is required")
 	}
 	members, err := normalizeWelinkIDs(rawMembers)
 	if err != nil {
-		return "", nil, errors.New("group member is not a valid user id")
+		return "", nil, "", errors.New("group member is not a valid user id")
+	}
+	webhookURL := strings.TrimSpace(rawWebhook)
+	if webhookURL != "" {
+		if _, err := welink.ParseWebhookURL(webhookURL); err != nil {
+			return "", nil, "", err
+		}
+	}
+	if webhookURL == "" && len(members) == 0 {
+		return "", nil, "", errors.New("group requires at least one member or a webhook url")
 	}
 	if err := welinkEnsureMembers(ctx, tx, workspaceID, members); err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
-	return name, members, nil
+	return name, members, webhookURL, nil
 }
 
 func welinkPersistGroupMembers(ctx context.Context, tx pgx.Tx, workspaceID string, groups []welink.Group) error {
@@ -603,8 +620,8 @@ func welinkPersistGroupMembers(ctx context.Context, tx pgx.Tx, workspaceID strin
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE welink_notify_group SET member_ids = $3::jsonb, updated_at = now()
-			WHERE workspace_id = $1 AND group_id::text = $2`, workspaceID, group.ID, string(raw)); err != nil {
+			UPDATE welink_notify_group SET member_ids = $3::jsonb, webhook_url = $4, updated_at = now()
+			WHERE workspace_id = $1 AND group_id::text = $2`, workspaceID, group.ID, string(raw), strings.TrimSpace(group.WebhookURL)); err != nil {
 			return err
 		}
 	}
@@ -832,7 +849,7 @@ func (h *Handler) welinkNotifyPolicies(ctx context.Context, workspaceID string) 
 	}
 	groupModels := make([]welink.Group, 0, len(groups))
 	for _, g := range groups {
-		groupModels = append(groupModels, welink.Group{ID: g.ID, Name: g.Name, MemberIDs: g.MemberIDs})
+		groupModels = append(groupModels, welink.Group{ID: g.ID, Name: g.Name, MemberIDs: g.MemberIDs, WebhookURL: g.WebhookURL})
 	}
 	policies := []WelinkNotifyPolicy{}
 	for rows.Next() {
@@ -864,7 +881,7 @@ func (h *Handler) welinkNotifyPolicies(ctx context.Context, workspaceID string) 
 
 func (h *Handler) welinkNotifyGroups(ctx context.Context, workspaceID string) ([]WelinkNotifyGroup, error) {
 	rows, err := h.DB.Query(ctx, `
-		SELECT group_id::text, name, member_ids
+		SELECT group_id::text, name, member_ids, webhook_url
 		FROM welink_notify_group
 		WHERE workspace_id = $1
 		ORDER BY created_at ASC, group_id ASC`, workspaceID)
@@ -876,7 +893,7 @@ func (h *Handler) welinkNotifyGroups(ctx context.Context, workspaceID string) ([
 	for rows.Next() {
 		var item WelinkNotifyGroup
 		var raw []byte
-		if err := rows.Scan(&item.ID, &item.Name, &raw); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &raw, &item.WebhookURL); err != nil {
 			return nil, err
 		}
 		item.MemberIDs = decodeWelinkStringArray(raw)
@@ -1249,11 +1266,12 @@ func (h *Handler) SaveWelinkNotifyGroups(w http.ResponseWriter, r *http.Request)
 		id      string
 		name    string
 		members []string
+		webhook string
 	}
 	prepared := make([]preparedGroup, 0, len(req.Groups))
 	keepIDs := make([]string, 0, len(req.Groups))
 	for _, input := range req.Groups {
-		name, members, err := welinkValidateGroupInput(ctx, tx, req.WorkspaceID, input.Name, input.MemberIDs)
+		name, members, webhook, err := welinkValidateGroupInput(ctx, tx, req.WorkspaceID, input.Name, input.MemberIDs, input.WebhookURL)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -1269,7 +1287,7 @@ func (h *Handler) SaveWelinkNotifyGroups(w http.ResponseWriter, r *http.Request)
 				return
 			}
 		}
-		prepared = append(prepared, preparedGroup{id: id, name: name, members: members})
+		prepared = append(prepared, preparedGroup{id: id, name: name, members: members, webhook: webhook})
 		if id != "" {
 			keepIDs = append(keepIDs, id)
 		}
@@ -1286,7 +1304,7 @@ func (h *Handler) SaveWelinkNotifyGroups(w http.ResponseWriter, r *http.Request)
 	current := make([]welink.Group, 0, len(prepared))
 	for _, group := range prepared {
 		if group.id != "" {
-			current = append(current, welink.Group{ID: group.id, Name: group.name, MemberIDs: group.members})
+			current = append(current, welink.Group{ID: group.id, Name: group.name, MemberIDs: group.members, WebhookURL: group.webhook})
 		}
 	}
 	// New groups get ids first in the DB transaction so MoveMembers sees them.
@@ -1298,15 +1316,15 @@ func (h *Handler) SaveWelinkNotifyGroups(w http.ResponseWriter, r *http.Request)
 		}
 		var newID string
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO welink_notify_group (workspace_id, name, member_ids)
-			VALUES ($1, $2, '[]'::jsonb)
-			RETURNING group_id::text`, req.WorkspaceID, group.name).Scan(&newID); err != nil {
+			INSERT INTO welink_notify_group (workspace_id, name, member_ids, webhook_url)
+			VALUES ($1, $2, '[]'::jsonb, $3)
+			RETURNING group_id::text`, req.WorkspaceID, group.name, group.webhook).Scan(&newID); err != nil {
 			slog.Warn("welink notify group save failed", append(logger.RequestAttrs(r), "error", err)...)
 			writeError(w, http.StatusInternalServerError, "failed to save weLink notification groups")
 			return
 		}
 		idByPrep[i] = newID
-		current = append(current, welink.Group{ID: newID, Name: group.name})
+		current = append(current, welink.Group{ID: newID, Name: group.name, WebhookURL: group.webhook})
 	}
 	for i, group := range prepared {
 		current = welink.MoveMembers(current, idByPrep[i], group.members)
@@ -1315,6 +1333,7 @@ func (h *Handler) SaveWelinkNotifyGroups(w http.ResponseWriter, r *http.Request)
 		for j := range current {
 			if current[j].ID == idByPrep[i] {
 				current[j].Name = group.name
+				current[j].WebhookURL = group.webhook
 			}
 		}
 	}
@@ -1325,9 +1344,9 @@ func (h *Handler) SaveWelinkNotifyGroups(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE welink_notify_group SET name = $3, member_ids = $4::jsonb, updated_at = now()
+			UPDATE welink_notify_group SET name = $3, member_ids = $4::jsonb, webhook_url = $5, updated_at = now()
 			WHERE workspace_id = $1 AND group_id = $2`,
-			req.WorkspaceID, group.ID, group.Name, string(raw)); err != nil {
+			req.WorkspaceID, group.ID, group.Name, string(raw), strings.TrimSpace(group.WebhookURL)); err != nil {
 			slog.Warn("welink notify group save failed", append(logger.RequestAttrs(r), "error", err)...)
 			writeError(w, http.StatusInternalServerError, "failed to save weLink notification groups")
 			return
@@ -1369,16 +1388,16 @@ func (h *Handler) CreateWelinkNotifyGroup(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer tx.Rollback(ctx)
-	name, members, err := welinkValidateGroupInput(ctx, tx, req.WorkspaceID, req.Name, req.MemberIDs)
+	name, members, webhook, err := welinkValidateGroupInput(ctx, tx, req.WorkspaceID, req.Name, req.MemberIDs, req.WebhookURL)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	var groupID string
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO welink_notify_group (workspace_id, name, member_ids)
-		VALUES ($1, $2, '[]'::jsonb)
-		RETURNING group_id::text`, req.WorkspaceID, name).Scan(&groupID); err != nil {
+		INSERT INTO welink_notify_group (workspace_id, name, member_ids, webhook_url)
+		VALUES ($1, $2, '[]'::jsonb, $3)
+		RETURNING group_id::text`, req.WorkspaceID, name, webhook).Scan(&groupID); err != nil {
 		slog.Warn("welink notify group save failed", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to save weLink notification group")
 		return
@@ -1428,7 +1447,7 @@ func (h *Handler) UpdateWelinkNotifyGroup(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer tx.Rollback(ctx)
-	name, members, err := welinkValidateGroupInput(ctx, tx, req.WorkspaceID, req.Name, req.MemberIDs)
+	name, members, webhook, err := welinkValidateGroupInput(ctx, tx, req.WorkspaceID, req.Name, req.MemberIDs, req.WebhookURL)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1453,6 +1472,7 @@ func (h *Handler) UpdateWelinkNotifyGroup(w http.ResponseWriter, r *http.Request
 	for i := range groups {
 		if groups[i].ID == groupID {
 			groups[i].Name = name
+			groups[i].WebhookURL = webhook
 		}
 	}
 	if err := welinkPersistGroupMembers(ctx, tx, req.WorkspaceID, groups); err != nil {

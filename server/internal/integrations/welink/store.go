@@ -192,12 +192,16 @@ func Enqueue(ctx context.Context, db DBTX, cfg Config, ws Workspace, in EventInp
 	expiresAt := in.Now.Add(ttl)
 
 	created := 0
-	for _, recipientID := range recipients {
-		recipientID = strings.TrimSpace(recipientID)
+	for _, recipient := range recipients {
+		recipientID := strings.TrimSpace(recipient.ID)
 		if recipientID == "" {
 			continue
 		}
-		if in.AllowRecipient != nil {
+		kind := recipient.Kind
+		if kind == "" {
+			kind = RecipientKindDM
+		}
+		if kind == RecipientKindDM && in.AllowRecipient != nil {
 			allowed, err := in.AllowRecipient(ctx, recipientID)
 			if err != nil {
 				return created, err
@@ -214,10 +218,10 @@ func Enqueue(ctx context.Context, db DBTX, cfg Config, ws Workspace, in EventInp
 			SELECT $1, $2, $3, $4, $5, $6, $7::jsonb, 'pending', $8, $9, $8, $8
 			WHERE NOT EXISTS (
 				SELECT 1 FROM welink_push_queue
-				WHERE workspace_id = $1 AND event = $2 AND event_ref = $3 AND recipient_id = $6
+				WHERE workspace_id = $1 AND event = $2 AND event_ref = $3 AND recipient_kind = $5 AND recipient_id = $6
 				  AND created_at > $10
 			)`,
-			ws.ID, in.Event, in.EventRef, matched.id, RecipientKindDM, recipientID,
+			ws.ID, in.Event, in.EventRef, matched.id, kind, recipientID,
 			string(payload), in.Now, expiresAt, cutoff)
 		if err != nil {
 			return created, err
@@ -238,15 +242,20 @@ func decodeStringArray(raw []byte) []string {
 	return out
 }
 
-// expandPolicyRecipients resolves a policy's recipient groups into member ids.
-// Legacy rows written before recipient groups carry a flat recipient_ids list;
-// it is used only when no group is configured.
-func expandPolicyRecipients(ctx context.Context, db DBTX, workspaceID string, groupIDs, legacyIDs []string) ([]string, error) {
+// expandPolicyRecipients resolves a policy's recipient groups into delivery
+// targets: a group robot for a group with a webhook, its members as dm
+// recipients otherwise. Legacy rows written before recipient groups carry a
+// flat recipient_ids list; it is used only when no group is configured.
+func expandPolicyRecipients(ctx context.Context, db DBTX, workspaceID string, groupIDs, legacyIDs []string) ([]Recipient, error) {
 	if len(groupIDs) == 0 {
-		return legacyIDs, nil
+		out := make([]Recipient, 0, len(legacyIDs))
+		for _, id := range legacyIDs {
+			out = append(out, Recipient{Kind: RecipientKindDM, ID: id})
+		}
+		return out, nil
 	}
 	rows, err := db.Query(ctx, `
-		SELECT group_id::text, name, member_ids
+		SELECT group_id::text, name, member_ids, webhook_url
 		FROM welink_notify_group
 		WHERE workspace_id = $1 AND group_id::text = ANY($2::text[])`, workspaceID, groupIDs)
 	if err != nil {
@@ -257,7 +266,7 @@ func expandPolicyRecipients(ctx context.Context, db DBTX, workspaceID string, gr
 	for rows.Next() {
 		var group Group
 		var rawMembers []byte
-		if err := rows.Scan(&group.ID, &group.Name, &rawMembers); err != nil {
+		if err := rows.Scan(&group.ID, &group.Name, &rawMembers, &group.WebhookURL); err != nil {
 			return nil, err
 		}
 		group.MemberIDs = decodeStringArray(rawMembers)
@@ -266,7 +275,7 @@ func expandPolicyRecipients(ctx context.Context, db DBTX, workspaceID string, gr
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return ExpandGroupMembers(groups, groupIDs), nil
+	return ExpandGroupRecipients(groups, groupIDs), nil
 }
 
 // EnqueueOpsSample evaluates one server sample against the ops alert rules and
@@ -500,9 +509,17 @@ func (w *Worker) claim(ctx context.Context, now time.Time) ([]QueueRow, error) {
 }
 
 func (w *Worker) process(ctx context.Context, row QueueRow, now time.Time) error {
-	if row.RecipientKind != RecipientKindDM {
-		return w.recordFailed(ctx, row, now, "unsupported_kind", "group channel is not configured", 0)
+	switch row.RecipientKind {
+	case RecipientKindDM:
+		return w.processDM(ctx, row, now)
+	case RecipientKindGroup:
+		return w.processGroup(ctx, row, now)
+	default:
+		return w.recordFailed(ctx, row, now, "unsupported_kind", "unsupported recipient kind", 0)
 	}
+}
+
+func (w *Worker) processDM(ctx context.Context, row QueueRow, now time.Time) error {
 	welinkUserID, err := w.resolveWelinkUser(ctx, row.RecipientID)
 	if err != nil {
 		return err
@@ -512,18 +529,39 @@ func (w *Worker) process(ctx context.Context, row QueueRow, now time.Time) error
 	}
 	result := w.Sender.SendNotificationCenter(ctx, welinkUserID, row.Payload.Message())
 	attempts := row.Attempts + 1
-	switch result.Class {
-	case ClassSuccess:
-		if err := w.recordSent(ctx, row, now, result, attempts); err != nil {
-			return err
-		}
-		return nil
-	case ClassNotFollowed:
+	if result.Class == ClassNotFollowed {
 		if err := w.markNeedsFollow(ctx, row.RecipientID, now); err != nil {
 			return err
 		}
-		return w.recordFailed(ctx, row, now, result.Code, result.ErrMsg, attempts)
-	case ClassFailed:
+	}
+	return w.applyResult(ctx, row, now, result, attempts)
+}
+
+// processGroup delivers one queue row to a recipient group's WeLink group
+// robot webhook. The webhook URL is read at send time so editing the group
+// takes effect without re-enqueueing.
+func (w *Worker) processGroup(ctx context.Context, row QueueRow, now time.Time) error {
+	webhookURL, err := w.resolveGroupWebhook(ctx, row.WorkspaceID, row.RecipientID)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(webhookURL) == "" {
+		return w.recordFailed(ctx, row, now, "webhook_missing", "接收组未配置群机器人 Webhook", 0)
+	}
+	token, err := ParseWebhookURL(webhookURL)
+	if err != nil {
+		return w.recordFailed(ctx, row, now, "webhook_invalid", err.Error(), 0)
+	}
+	result := w.Sender.SendWebhook(ctx, token, row.Payload.Message())
+	return w.applyResult(ctx, row, now, result, row.Attempts+1)
+}
+
+// applyResult maps one send attempt onto the queue row and delivery log.
+func (w *Worker) applyResult(ctx context.Context, row QueueRow, now time.Time, result Result, attempts int) error {
+	switch result.Class {
+	case ClassSuccess:
+		return w.recordSent(ctx, row, now, result, attempts)
+	case ClassFailed, ClassNotFollowed:
 		return w.recordFailed(ctx, row, now, result.Code, result.ErrMsg, attempts)
 	default: // ClassRetry
 		if attempts >= w.Sender.Config().MaxAttempts {
@@ -536,6 +574,20 @@ func (w *Worker) process(ctx context.Context, row QueueRow, now time.Time) error
 		}
 		return w.recordRetry(ctx, row, now, next, result, attempts)
 	}
+}
+
+func (w *Worker) resolveGroupWebhook(ctx context.Context, workspaceID, groupID string) (string, error) {
+	var webhookURL string
+	err := w.DB.QueryRow(ctx, `
+		SELECT webhook_url FROM welink_notify_group
+		WHERE workspace_id = $1 AND group_id::text = $2`, workspaceID, groupID).Scan(&webhookURL)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return webhookURL, nil
 }
 
 func (w *Worker) resolveWelinkUser(ctx context.Context, userID string) (string, error) {

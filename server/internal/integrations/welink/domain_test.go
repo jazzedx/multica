@@ -72,6 +72,47 @@ func TestExpandGroupMembers(t *testing.T) {
 	}
 }
 
+func TestExpandGroupRecipients(t *testing.T) {
+	groups := []Group{
+		{ID: "g1", Name: "值班", MemberIDs: []string{"u1", "u2"}},
+		{ID: "g2", Name: "群机器人", WebhookURL: "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=tok"},
+	}
+	got := ExpandGroupRecipients(groups, []string{"g1", "g2", "missing"})
+	want := []Recipient{
+		{Kind: RecipientKindDM, ID: "u1"},
+		{Kind: RecipientKindDM, ID: "u2"},
+		{Kind: RecipientKindGroup, ID: "g2"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("recipients = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("recipients = %+v, want %+v", got, want)
+		}
+	}
+	if len(ExpandGroupRecipients(groups, nil)) != 0 {
+		t.Error("empty group selection should expand to nobody")
+	}
+}
+
+func TestParseWebhookURL(t *testing.T) {
+	token, err := ParseWebhookURL("https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=abc123&channel=standard")
+	if err != nil || token != "abc123" {
+		t.Fatalf("token=%q err=%v, want abc123", token, err)
+	}
+	for _, raw := range []string{
+		"",
+		"http://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=abc",
+		"https://example.com/api/werobot/v1/webhook/send?token=abc",
+		"https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?channel=standard",
+	} {
+		if _, err := ParseWebhookURL(raw); err == nil {
+			t.Errorf("ParseWebhookURL(%q) accepted, want error", raw)
+		}
+	}
+}
+
 func TestMoveMembersEnforcesExclusivity(t *testing.T) {
 	groups := []Group{
 		{ID: "g1", Name: "值班", MemberIDs: []string{"u1", "u2"}},

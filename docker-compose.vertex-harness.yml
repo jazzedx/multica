@@ -45,6 +45,7 @@ services:
       # unless explicitly set to real.
       MULTICA_WELINK_SECRET_KEY: "${MULTICA_WELINK_SECRET_KEY:-}"
       MULTICA_WELINK_UPSTREAM: "${MULTICA_WELINK_UPSTREAM:-}"
+      MULTICA_WELINK_WEBHOOK_ENABLED: "${MULTICA_WELINK_WEBHOOK_ENABLED:-}"
     volumes:
       - type: bind
         source: ${MULTICA_SSH_ACTIVITY_DIR:-/etc/multica/ssh-activity}

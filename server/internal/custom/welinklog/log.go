@@ -123,13 +123,15 @@ func Recent(ctx context.Context, db database, ws string) ([]Delivery, error) {
 
 func list(ctx context.Context, db database, workspaceID string, f filter) ([]Delivery, error) {
 	rows, err := db.Query(ctx, `
-		SELECT q.id::text, q.event, q.recipient_id, COALESCE(u.name, ''),
+		SELECT q.id::text, q.event, q.recipient_id, COALESCE(u.name, g.name, ''),
 		       q.status, q.attempts, q.last_error,
 		       COALESCE(l.code, ''), l.err_msg,
 		       COALESCE(q.payload->>'title', ''), COALESCE(q.payload->>'content', ''),
 		       q.next_attempt_at, l.delivered_at, q.created_at, q.updated_at
 		FROM welink_push_queue q
 		LEFT JOIN "user" u ON u.id::text = q.recipient_id
+		LEFT JOIN welink_notify_group g
+			ON g.workspace_id = q.workspace_id AND q.recipient_kind = 'group' AND g.group_id::text = q.recipient_id
 		LEFT JOIN LATERAL (
 			SELECT code, err_msg, delivered_at
 			FROM welink_delivery_log dl
@@ -140,9 +142,10 @@ func list(ctx context.Context, db database, workspaceID string, f filter) ([]Del
 		WHERE q.workspace_id = $1
     AND ($2::text = '' OR q.event = $2)
     AND ($3::text = '' OR q.status = $3)
-    AND ($4::text = '' OR EXISTS (SELECT 1 FROM welink_notify_group g
-      WHERE g.workspace_id=q.workspace_id AND g.group_id::text=$4
-        AND g.member_ids @> jsonb_build_array(q.recipient_id)))
+    AND ($4::text = '' OR EXISTS (SELECT 1 FROM welink_notify_group gr
+      WHERE gr.workspace_id=q.workspace_id AND gr.group_id::text=$4
+        AND (gr.member_ids @> jsonb_build_array(q.recipient_id)
+             OR (gr.webhook_url <> '' AND q.recipient_kind = 'group' AND q.recipient_id = gr.group_id::text))))
     AND ($5::timestamptz IS NULL OR q.created_at >= $5 AND q.created_at < $6)
     AND ($7::timestamptz IS NULL OR (q.created_at,q.id) < ($7,$8::uuid))
 		ORDER BY q.created_at DESC, q.id DESC
