@@ -33,7 +33,6 @@ import { useRecentItems, type RecentItem } from "./use-recent-items";
 import { useServerSearch, type ServerSearch } from "./use-server-search";
 import { useSettingsSearch, type PaletteSettingHit } from "./use-settings-search";
 import { useDocSearch } from "./use-doc-search";
-import { isDesktopShell } from "../platform/local-directory";
 
 // The palette's Pages group is generated from WORKSPACE_PAGES, the same
 // registry the sidebar nav and the desktop tab bar read. It used to be a
@@ -74,9 +73,10 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
 
 const NAV_PAGE_KEYS = Object.keys(WORKSPACE_PAGES) as WorkspacePageKey[];
 // /repositories and /servers now redirect into the Boards pipeline and ops
-// views, so the palette reaches them through the registry's Go to rows
+// views, and /overview is retired in favour of the default Project delivery
+// board, so the palette reaches them through the registry's Go to rows
 // instead of listing them again as standalone Pages.
-const RETIRED_PAGE_KEYS = new Set<WorkspacePageKey>(["repositories", "servers"]);
+const RETIRED_PAGE_KEYS = new Set<WorkspacePageKey>(["repositories", "servers", "overview"]);
 
 export interface NavPage {
   key: WorkspacePageKey;
@@ -244,18 +244,16 @@ export function useRootModel(
   const frecency = useCommandFrecencyStore(selectCommandFrecencyEntries);
 
   const appsAvailable = useComposioAvailable();
-  const desktop = isDesktopShell();
   const navPageKeys = useMemo(
     () =>
       NAV_PAGE_KEYS.filter(
         (key) =>
           !RETIRED_PAGE_KEYS.has(key) &&
-          (key !== "overview" || !desktop) &&
           (key !== "apps" || appsAvailable) &&
           // A guest is redirected away from every other section.
           (!guest || isGuestSection(WORKSPACE_PAGES[key].segment)),
       ),
-    [appsAvailable, guest, desktop],
+    [appsAvailable, guest],
   );
   const gotoSource = useGotoSource(navPageKeys);
   const navPages = useMemo<NavPage[]>(

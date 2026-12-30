@@ -17,9 +17,9 @@ import {
 } from "./board-views";
 
 describe("boardViewFromParam", () => {
-  it("defaults to task", () => {
-    expect(boardViewFromParam(null)).toBe("task");
-    expect(boardViewFromParam("nonsense")).toBe("task");
+  it("defaults to project delivery", () => {
+    expect(boardViewFromParam(null)).toBe("delivery");
+    expect(boardViewFromParam("nonsense")).toBe("delivery");
   });
 
   it("maps legacy views to task", () => {
@@ -33,16 +33,15 @@ describe("boardViewFromParam", () => {
     expect(boardViewFromParam("ops")).toBe("ops");
   });
 
-  it("accepts delivery and still falls back to task for anything else", () => {
+  it("accepts delivery and still falls back to delivery for anything else", () => {
     expect(boardViewFromParam("delivery")).toBe("delivery");
-    expect(boardViewFromParam("deliveries")).toBe("task");
-    expect(boardViewFromParam("")).toBe("task");
+    expect(boardViewFromParam("deliveries")).toBe("delivery");
+    expect(boardViewFromParam("")).toBe("delivery");
   });
 
-  it("adds the workbench without disturbing existing board links", () => {
-    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery", "workbench", "platform", "ai-delivery", "silicon"]);
-    expect(boardViewFromParam("workbench")).toBe("workbench");
-    expect(boardViewSearch("workbench")).toBe("?view=workbench");
+  it("falls back to the default board for the retired workbench view", () => {
+    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery", "platform", "ai-delivery", "silicon"]);
+    expect(boardViewFromParam("workbench")).toBe("delivery");
   });
 
   it("accepts the platform management view", () => {
@@ -75,19 +74,19 @@ describe("taskTabFromParam", () => {
 });
 
 describe("boardViewSearch", () => {
-  it("omits params for default task panel", () => {
-    expect(boardViewSearch("task")).toBe("");
-    expect(boardViewSearch("task", "panel")).toBe("");
+  it("omits params for the default delivery board", () => {
+    expect(boardViewSearch("delivery")).toBe("");
+    expect(deliveryBoardSearch()).toBe("");
   });
 
   it("includes view when needed", () => {
     expect(boardViewSearch("pipeline")).toBe("?view=pipeline");
     expect(pipelineBoardSearch()).toBe("?view=pipeline");
-    expect(deliveryBoardSearch()).toBe("?view=delivery");
     expect(boardViewSearch("ops")).toBe("?view=ops");
-    expect(boardViewSearch("task", "list")).toBe("");
+    expect(boardViewSearch("task")).toBe("?view=task");
+    expect(boardViewSearch("task", "list")).toBe("?view=task");
     expect(boardViewSearch("task", "panel", { issueId: "a", filter: "confirm" })).toBe(
-      "?filter=confirm&issue=a",
+      "?view=task&filter=confirm&issue=a",
     );
   });
 });
@@ -105,8 +104,8 @@ describe("taskFilterFromParam", () => {
 
 describe("taskBoardSearch", () => {
   it("links to task board", () => {
-    expect(taskBoardSearch()).toBe("");
-    expect(taskBoardSearch("list")).toBe("");
+    expect(taskBoardSearch()).toBe("?view=task");
+    expect(taskBoardSearch("list")).toBe("?view=task");
   });
 });
 

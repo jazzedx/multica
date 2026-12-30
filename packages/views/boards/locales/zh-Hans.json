@@ -6,7 +6,6 @@
     "pipeline": "代码流水线",
     "ops": "运维看板",
     "delivery": "项目交付",
-    "workbench": "个人工作台",
     "platform": "平台管理",
     "ai_delivery": "AI 协同交付看板",
     "silicon": "硅基人协作看板"

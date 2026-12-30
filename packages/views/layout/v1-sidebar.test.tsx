@@ -1311,7 +1311,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
       navState.pathname = "/acme/cockpit/docs";
       const { container } = renderV1Sidebar(open);
       const visible = container.querySelector(open ? '[data-slot="v1-sidebar-content"]' : '[data-slot="v1-sidebar-rail"]')!;
-      expect(visible.querySelector('a[href="/acme/overview"]')).toBeInTheDocument();
+      expect(visible.querySelector('a[href="/acme/boards"]')).toBeInTheDocument();
       expect(visible.querySelector('a[href="/acme/cockpit"]')).toHaveAttribute("aria-current", "page");
       await waitFor(() => {
         expect(visible.querySelector('a[href="/acme/feedback?view=needs_verify"]')).toHaveAccessibleName(/Feedback hub.*2/);
@@ -1329,7 +1329,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     configStore.setState({ featureFlags: { ...featureFlags, [EXPERIENCE_FEEDBACK_V1_FLAG]: true } });
     try {
       const { container } = renderV1Sidebar();
-      expect(container.querySelector('a[href="/acme/overview"], a[href="/acme/cockpit"], a[href^="/acme/feedback"]')).toBeNull();
+      expect(container.querySelector('a[href="/acme/boards"], a[href="/acme/cockpit"], a[href^="/acme/feedback"]')).toBeNull();
     } finally {
       act(() => configStore.setState({ featureFlags }));
     }
@@ -1340,14 +1340,14 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     navState.searchParams = new URLSearchParams("view=pipeline");
     const { container } = renderV1Sidebar();
     expect(container.querySelector('a[href="/acme/boards?view=pipeline"]')).toHaveAttribute("aria-current", "page");
-    expect(container.querySelector('a[href="/acme/overview?board=agents"]')).toBeInTheDocument();
+    expect(container.querySelector('a[href="/acme/boards?view=silicon"]')).toBeInTheDocument();
     expect(container.querySelector('a[href^="/acme/feedback"]')).toBeNull();
   });
 
   it("hides boards on desktop without removing the cockpit", () => {
     navState.desktop = true;
     const { container } = renderV1Sidebar();
-    expect(container.querySelector('a[href="/acme/overview"]')).toBeNull();
+    expect(container.querySelector('a[href="/acme/boards"]')).toBeNull();
     expect(container.querySelectorAll('a[href="/acme/cockpit"]')).toHaveLength(2);
   });
 

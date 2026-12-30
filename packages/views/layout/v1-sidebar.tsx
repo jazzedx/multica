@@ -117,6 +117,7 @@ import { useRowMenu } from "../common/point-menu";
 import { SidebarProjectMenu } from "./sidebar-project-menu";
 import { ActionShortcutKeycaps } from "../common/shortcut-keycaps";
 import { DocTree } from "../docs/components/doc-tree";
+import { deliveryBoardSearch } from "../boards/board-views";
 import { ExperienceFeedbackRailEntry } from "../experience-feedback/experience-feedback-rail";
 import {
   buildV1WaitingEntries,
@@ -295,7 +296,7 @@ function V1WorkspaceLinks({ railItemClass }: { railItemClass?: (active: boolean)
   const links = (
     <>
       {showBoards && link({
-        href: shell?.spaceHref("boards", p.overview()) ?? p.overview(),
+        href: shell?.spaceHref("boards", `${p.boards()}${deliveryBoardSearch()}`) ?? `${p.boards()}${deliveryBoardSearch()}`,
         label: t(($) => $.spaces.boards),
         active: onBoards,
       })}

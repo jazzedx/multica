@@ -507,7 +507,7 @@ func TestExperienceFeedbackTypesListsScenes(t *testing.T) {
 		"boards.collab.pipeline",
 		"boards.collab.ops",
 		"boards.collab.delivery",
-		"boards.collab.workbench",
+		"boards.overview.usage",
 	} {
 		if !keys[want] {
 			t.Fatalf("scenes missing %s: %+v", want, out.Scenes)

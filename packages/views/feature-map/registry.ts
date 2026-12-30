@@ -30,7 +30,6 @@ import {
   Keyboard,
   Layers,
   LayoutDashboard,
-  ListChecks,
   ListTodo,
   Lock,
   Megaphone,
@@ -53,7 +52,7 @@ import {
   Zap,
   type IconComponent,
 } from "@multica/ui/icons";
-import { BOARD_VIEW_PARAM, boardViewFromParam, type BoardView } from "../boards/board-views";
+import { BOARD_VIEW_PARAM, boardViewFromParam, boardViewSearch, type BoardView } from "../boards/board-views";
 import { resolveSettingsLocation } from "../settings/components/settings-navigation";
 
 /**
@@ -133,10 +132,8 @@ export const FEATURE_SPACES: readonly FeatureSpace[] = [
 export type FeatureSectionId =
   | "work"
   | "boards_platform"
-  | "boards_overview"
   | "boards_delivery"
   | "boards_engineering"
-  | "boards_usage"
   | "docs"
   | "team_agents"
   | "team_squads"
@@ -161,14 +158,12 @@ export interface FeatureSection {
 export const FEATURE_SECTIONS: readonly FeatureSection[] = [
   { id: "work", space: "work", label: label("layout", ($) => $.spaces.work) },
   { id: "boards_platform", space: "boards", label: label("feature-map", ($) => $.sections.boards_platform) },
-  { id: "boards_overview", space: "boards", label: label("feature-map", ($) => $.sections.boards_overview) },
   { id: "boards_delivery", space: "boards", label: label("feature-map", ($) => $.sections.boards_delivery) },
   {
     id: "boards_engineering",
     space: "boards",
     label: label("feature-map", ($) => $.sections.boards_engineering),
   },
-  { id: "boards_usage", space: "boards", label: label("feature-map", ($) => $.sections.boards_usage) },
   { id: "docs", space: "docs", label: label("layout", ($) => $.nav.docs) },
   { id: "team_agents", space: "team", label: label("layout", ($) => $.nav.agents) },
   { id: "team_squads", space: "team", label: label("layout", ($) => $.panels.team.squads_and_members) },
@@ -246,8 +241,6 @@ export type FeatureId =
   | "boards_platform_admin"
   | "boards_ai_delivery"
   | "boards_silicon"
-  | "boards_overview"
-  | "boards_workbench"
   | "boards_delivery"
   | "boards_efficiency"
   | "boards_missions"
@@ -396,8 +389,6 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     label("boards", ($) => $.nav.silicon),
     { ...BOARDS, platformAdmin: true },
   ),
-  entry("boards_overview", "boards_overview", overview(null), LayoutDashboard, label("overview", ($) => $.nav_overview), BOARDS),
-  entry("boards_workbench", "boards_overview", boardView("workbench"), ListChecks, label("boards", ($) => $.nav.workbench), BOARDS),
   entry("boards_delivery", "boards_delivery", boardView("delivery"), Package, label("boards", ($) => $.nav.delivery), BOARDS),
   entry("boards_efficiency", "boards_delivery", boardView("task"), ChartGantt, label("boards", ($) => $.nav.task), BOARDS),
   entry("boards_missions", "boards_delivery", overview("missions"), Workflow, label("overview", ($) => $.view_missions), BOARDS),
@@ -417,7 +408,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     label("boards", ($) => $.nav.ops),
     BOARDS,
   ),
-  entry("boards_usage", "boards_usage", overview("usage"), Coins, label("overview", ($) => $.board_tab_usage), BOARDS),
+  entry("boards_usage", "boards_engineering", overview("usage"), Coins, label("overview", ($) => $.board_tab_usage), BOARDS),
 
   // Docs
   entry("docs", "docs", page((p) => p.docs()), FileText, label("layout", ($) => $.nav.docs)),
@@ -675,8 +666,7 @@ export function featureHref(item: FeatureEntry, paths: WorkspacePaths): string {
     case "overview":
       return target.board ? `${paths.overview()}?${OVERVIEW_BOARD_PARAM}=${target.board}` : paths.overview();
     case "board-view":
-      // Bare `/boards` opens the default (task) board.
-      return target.view === "task" ? paths.boards() : `${paths.boards()}?${BOARD_VIEW_PARAM}=${target.view}`;
+      return `${paths.boards()}${boardViewSearch(target.view)}`;
     case "settings":
       return `${paths.settings()}?tab=${encodeURIComponent(target.tab)}`;
   }

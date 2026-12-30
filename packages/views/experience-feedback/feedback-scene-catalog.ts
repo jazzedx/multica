@@ -72,14 +72,6 @@ export function useFeedbackSceneCatalog(): {
         ],
       },
       {
-        id: "boards-overview",
-        label: boardsSection(tFeatureMap(($) => $.sections.boards_overview)),
-        items: [
-          { key: "boards.overview", label: tOverview(($) => $.nav_overview) },
-          { key: "boards.collab.workbench", label: tBoards(($) => $.nav.workbench) },
-        ],
-      },
-      {
         id: "boards-delivery",
         label: boardsSection(tFeatureMap(($) => $.sections.boards_delivery)),
         items: [
@@ -105,12 +97,8 @@ export function useFeedbackSceneCatalog(): {
         items: [
           { key: "boards.collab.pipeline", label: tBoards(($) => $.nav.pipeline) },
           { key: "boards.collab.ops", label: tBoards(($) => $.nav.ops) },
+          { key: "boards.overview.usage", label: tOverview(($) => $.board_tab_usage) },
         ],
-      },
-      {
-        id: "boards-usage",
-        label: boardsSection(tFeatureMap(($) => $.sections.boards_usage)),
-        items: [{ key: "boards.overview.usage", label: tOverview(($) => $.board_tab_usage) }],
       },
       {
         id: "team",
@@ -170,10 +158,11 @@ function sceneKeyFromLocation(
   if (pathname.startsWith(p.views())) return "work.views";
   if (pathname === p.overview() || pathname.startsWith(`${p.overview()}?`)) {
     const board = searchParams.get("board");
-    if (board && board !== "overview") {
+    if (board === "agents" || board === "squads" || board === "tasks" || board === "usage" || board === "missions") {
       return `boards.overview.${board}`;
     }
-    return "boards.overview";
+    // A bare /overview now lands on the default Project delivery board.
+    return "boards.collab.delivery";
   }
   if (pathname.startsWith(p.boards())) {
     const view = boardViewFromParam(searchParams.get(BOARD_VIEW_PARAM));
