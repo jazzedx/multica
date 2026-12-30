@@ -22,7 +22,7 @@ Abra **Auto** na barra lateral, escolha um modelo ou comece do zero e configure:
 - **Runbook**: o objetivo, o contexto, as restrições e as etapas que o agente lê em cada execução (até 65.536 caracteres);
 - **Responsável**: um agente ou um squad;
 - **Projeto**: opcional; coloca tarefas criadas automaticamente em um projeto específico;
-- **Modo de execução**: criar uma tarefa ou somente executar;
+- **Modo de execução**: criar uma tarefa ou apenas executar;
 - **Inscritos**: membros a notificar após a criação automática de uma tarefa;
 - **Gatilhos**: uma programação ou um webhook.
 
@@ -37,11 +37,15 @@ O clipe abaixo abre uma automação do modo Criar tarefa (**Weekly dead-code aud
 | Modo | Comportamento | Ideal para |
 |---|---|---|
 | **Criar tarefa** | Cada gatilho primeiro cria uma tarefa e depois a atribui ao responsável; discussão, status e registros de execução ficam todos na tarefa. | Trabalho que a equipe precisa revisar, confirmar ou acompanhar. |
-| **Somente executar** | Cria uma execução diretamente, sem tarefa; os resultados ficam visíveis apenas no histórico de execuções da automação. | Execuções em segundo plano que não precisam de registro colaborativo. |
+| **Apenas executar** | Cria uma execução diretamente, sem tarefa; os resultados ficam visíveis apenas no histórico de execuções da automação. | Execuções em segundo plano que não precisam de registro colaborativo. |
+
+Para um relatório diário, escolha **Criar tarefa** e peça ao agente que publique o relatório como comentário na tarefa atribuída. Selecione a linha **Tarefa vinculada** no histórico de execuções para abrir a tarefa.
+
+No modo **Apenas executar**, as tarefas criadas separadamente pelo agente não são vinculadas automaticamente à execução. Peça ao agente que inclua um link Markdown para a tarefa na resposta final. Identificadores formatados como código em linha não são clicáveis.
 
 O modo **Criar tarefa** usa a mesma fila de execuções das tarefas normais: quando o runtime está offline, a tarefa ainda é criada e a execução começa assim que o runtime volta a ficar online. Na página da tarefa, a descrição gerada pela automação fica recolhida por padrão em uma barra compacta com o nome da automação, origem do acionamento, horário e tamanho aproximado (com link para a automação e botão **Expandir** / **Recolher**), mantendo o relatório do agente visível logo no topo; ao expandir, o payload do webhook também aparece em um bloco recolhível, e a busca na página (`⌘F` / `Ctrl+F`) revela automaticamente ocorrências dentro da descrição recolhida.
 
-O modo **Somente executar** exige que o runtime esteja disponível no momento do disparo; caso contrário, a execução aparece como ignorada e nenhuma tarefa pendente é deixada para trás.
+O modo **Apenas executar** exige que o runtime esteja disponível no momento do disparo; caso contrário, a execução aparece como ignorada e nenhuma tarefa pendente é deixada para trás.
 
 ## Executar em uma programação
 
@@ -148,7 +152,7 @@ Ao depurar um remetente, confira as respostas do Multica nesta tabela:
 | Status HTTP | Status da resposta | Significado |
 |---|---|---|
 | 200 | `accepted` | Aceito e uma execução foi criada; retorna os IDs da entrega e da execução. |
-| 200 | `skipped` | Aceito, mas esta execução foi ignorada (por exemplo, o runtime está offline no modo somente executar); inclui o motivo. |
+| 200 | `skipped` | Aceito, mas esta execução foi ignorada (por exemplo, o runtime está offline no modo apenas executar); inclui o motivo. |
 | 200 | `ignored` | Nenhuma execução criada: o gatilho está desabilitado, a automação está pausada ou arquivada, ou o evento foi filtrado; o campo `reason` explica o porquê. |
 | 200 | `duplicate` | A chave de idempotência correspondeu a uma entrega existente; retorna o ID da entrega original e não executa novamente. |
 | 400 | Mensagem de erro | O corpo está vazio, não é um JSON válido ou não é um objeto/array JSON. |
@@ -179,7 +183,7 @@ Uma entrega de webhook totalmente processada pode ser reproduzida (replay) a par
 
 ## Falhas, pausa e exclusão
 
-Uma execução com falha no modo somente executar não é tentada novamente de forma automática; a próxima programação ainda dispara normalmente. O modo criar tarefa gera execuções regulares de tarefa, e falhas de infraestrutura seguem as regras em [Execuções](/tasks#failures-and-automatic-retries).
+Uma execução com falha no modo apenas executar não é tentada novamente de forma automática; a próxima programação ainda dispara normalmente. O modo criar tarefa gera execuções regulares de tarefa, e falhas de infraestrutura seguem as regras em [Execuções](/tasks#failures-and-automatic-retries).
 
 O Multica verifica periodicamente se execuções recentes continuam falhando: quando os últimos 7 dias têm pelo menos 50 execuções concluídas ou com falha e uma taxa de falha de 90%, o sistema pausa a automação e notifica o criador dela; corrija a causa e retome manualmente.
 

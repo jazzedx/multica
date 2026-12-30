@@ -387,11 +387,11 @@
     "output_modes": {
       "create_issue": {
         "label": "Create issue",
-        "description": "Each run creates a tracked issue"
+        "description": "Each run creates an issue you can open from Run history."
       },
       "run_only": {
         "label": "Run only",
-        "description": "Silent run, no issue created"
+        "description": "Runs without creating an issue. Issues the agent creates separately aren’t linked to the run."
       }
     },
     "event_filter_condition_all": "And payload matches all conditions"

@@ -371,11 +371,11 @@
     "output_modes": {
       "create_issue": {
         "label": "Crear tarea",
-        "description": "Cada ejecución crea una tarea con seguimiento"
+        "description": "Cada ejecución crea una tarea que puedes abrir desde el historial de ejecuciones."
       },
       "run_only": {
         "label": "Solo ejecutar",
-        "description": "Ejecución silenciosa, sin crear tarea"
+        "description": "Se ejecuta sin crear una tarea. Las tareas que cree el agente por separado no se vinculan a la ejecución."
       }
     },
     "event_filter_condition_remove_label": "Eliminar condición",
