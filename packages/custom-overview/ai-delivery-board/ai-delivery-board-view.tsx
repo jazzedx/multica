@@ -18,6 +18,12 @@ export function AiDeliveryBoardView({ snapshot }: { snapshot: AiDeliverySnapshot
   const { pipeline } = snapshot;
   return (
     <div className="ai-delivery-board-view">
+      {snapshot.summary ? (
+        <div className="status-line">
+          <span className="dot" />
+          {snapshot.summary}
+        </div>
+      ) : null}
       <KpiRow kpis={snapshot.kpis} ariaLabel={t(($) => $.kpi_aria)} />
       <StageNav nav={snapshot.stageNav} />
       <div className="board" ref={boardRef}>

@@ -168,6 +168,7 @@ export interface AiDeliveryDeliveryStage {
   counts: { value: string; label: string }[];
   summaryTitle: string;
   summaryChecks: string[];
+  recentMerges?: { id: string; title: string; time: string }[];
 }
 
 export interface AiDeliveryClosureRule {
@@ -185,6 +186,7 @@ export interface AiDeliveryEvent {
 
 export interface AiDeliverySnapshot {
   generatedAt: string;
+  summary?: string;
   workspaceTotal: number;
   kpis: AiDeliveryKpi[];
   stageNav: AiDeliveryStageNav;

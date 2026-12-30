@@ -196,6 +196,12 @@ type AiDeliveryDeliveryCount struct {
 	Label string `json:"label"`
 }
 
+type AiDeliveryRecentMerge struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Time  string `json:"time"`
+}
+
 type AiDeliveryDeliveryStage struct {
 	Key           string                    `json:"key"`
 	Title         string                    `json:"title"`
@@ -205,6 +211,7 @@ type AiDeliveryDeliveryStage struct {
 	Counts        []AiDeliveryDeliveryCount `json:"counts"`
 	SummaryTitle  string                    `json:"summaryTitle"`
 	SummaryChecks []string                  `json:"summaryChecks"`
+	RecentMerges  []AiDeliveryRecentMerge   `json:"recentMerges"`
 }
 
 type AiDeliveryClosureSide struct {
@@ -243,6 +250,7 @@ type AiDeliveryEvent struct {
 
 type AiDeliverySnapshot struct {
 	GeneratedAt    string                `json:"generatedAt"`
+	Summary        string                `json:"summary"`
 	WorkspaceTotal int64                 `json:"workspaceTotal"`
 	KPIs           []AiDeliveryKpi       `json:"kpis"`
 	StageNav       AiDeliveryStageNav    `json:"stageNav"`
@@ -728,6 +736,39 @@ ORDER BY SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_toke
 	return out, rows.Err()
 }
 
+func (h *Handler) readAiDeliveryRecentMerges(ctx context.Context, loc *time.Location, now time.Time, limit int) ([]AiDeliveryRecentMerge, error) {
+	rows, err := h.DB.Query(ctx, `
+SELECT pr_number, title, pr_updated_at
+FROM vcs_pull_request
+WHERE state = 'merged'
+ORDER BY pr_updated_at DESC
+LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	today := now.In(loc).Format("2006-01-02")
+	out := []AiDeliveryRecentMerge{}
+	for rows.Next() {
+		var number int
+		var title string
+		var updated time.Time
+		if err := rows.Scan(&number, &title, &updated); err != nil {
+			return nil, err
+		}
+		stamp := updated.In(loc).Format("15:04")
+		if updated.In(loc).Format("2006-01-02") != today {
+			stamp = updated.In(loc).Format("01-02")
+		}
+		out = append(out, AiDeliveryRecentMerge{
+			ID:    fmt.Sprintf("!%d", number),
+			Title: aiTruncateRunes(title, 22),
+			Time:  stamp,
+		})
+	}
+	return out, rows.Err()
+}
+
 func (h *Handler) readAiDeliveryEvents(ctx context.Context, loc *time.Location, limit int) ([]AiDeliveryEvent, error) {
 	rows, err := h.DB.Query(ctx, `
 SELECT a.created_at, a.action, a.actor_type,
@@ -1110,6 +1151,11 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
+	recentMerges, err := h.readAiDeliveryRecentMerges(ctx, loc, now, 4)
+	if err != nil {
+		slog.Warn("ai delivery recent merges unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		recentMerges = []AiDeliveryRecentMerge{}
+	}
 
 	var repos, docs int64
 	if err := h.DB.QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(repos) = 'array' THEN jsonb_array_length(repos) ELSE 0 END), 0)::bigint FROM workspace`).Scan(&repos); err != nil {
@@ -1298,10 +1344,12 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("今日合并 %d 个", todayMerged),
 			fmt.Sprintf("已交付任务 %d 个", issues.Done),
 		},
+		RecentMerges: recentMerges,
 	}
 
 	snapshot := AiDeliverySnapshot{
 		GeneratedAt:    now.UTC().Format(time.RFC3339),
+		Summary:        fmt.Sprintf("今日已合入 %d 个合并请求 · 交付进度 %d%% · %d 项待人工审核 · %d 项阻塞", todayMerged, progress, issues.Test, issues.Blocked),
 		WorkspaceTotal: workspaceTotal,
 		KPIs:           kpis,
 		StageNav:       stageNav,

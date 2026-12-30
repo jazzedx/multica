@@ -17,7 +17,7 @@ export function StageNav({ nav }: { nav: AiDeliveryStageNav }) {
           const [devName = "开发实现", fixName = "问题修复"] = stage.name.split(" · ");
           return (
             <div key={stage.key} className="nav-stage-wrap">
-              <div className="nav-stage nav-stage-wide tone-blue-red">
+              <div className="nav-stage nav-stage-wide tone-blue-red is-active">
                 <span className="stage-num blue">03</span>
                 <span className="stage-name">{devName}</span>
                 <span className="stage-sep">·</span>

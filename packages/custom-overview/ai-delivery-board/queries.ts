@@ -187,6 +187,9 @@ const deliveryStageSchema = z
     counts: z.array(z.object({ value: text, label: text }).loose()).catch([]),
     summaryTitle: text,
     summaryChecks: z.array(text).catch([]),
+    recentMerges: z
+      .array(z.object({ id: text, title: text, time: text }).loose())
+      .catch([]),
   })
   .loose();
 const closureSchema = z
@@ -221,6 +224,7 @@ const eventSchema = z
 const snapshotSchema = z
   .object({
     generatedAt: text,
+    summary: z.string().optional(),
     workspaceTotal: count,
     kpis: z.array(kpiSchema).catch([]),
     stageNav: stageNavSchema,

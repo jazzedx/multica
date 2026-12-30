@@ -27,6 +27,7 @@
   --ai-stage-test: #06b6d4;
   --ai-flow: #d6338f;
   --ai-flow-weak: #cbd5e1;
+  --ai-flow-highlight: #ffd6ec;
   --ai-green-bg: color-mix(in srgb, var(--success) 9%, var(--surface));
   --ai-green-border: color-mix(in srgb, var(--success) 28%, var(--surface));
   --ai-green-text: color-mix(in srgb, var(--success) 80%, var(--foreground));
@@ -125,10 +126,10 @@
   border: 1px solid var(--border);
   border-radius: 13px;
   box-shadow: var(--shadow);
-  padding: 11px 11px 10px;
+  padding: 10px 8px 9px;
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 5px;
   overflow: hidden;
 }
 
@@ -145,8 +146,8 @@
 }
 
 .ai-delivery-board .kpi-icon {
-  width: 31px;
-  height: 31px;
+  width: 30px;
+  height: 30px;
   border-radius: 10px;
   flex: none;
   display: grid;
@@ -188,7 +189,7 @@
 }
 
 .ai-delivery-board .kpi-value {
-  font-size: calc(22px * var(--font-scale, 1));
+  font-size: calc(24px * var(--font-scale, 1));
   line-height: 1.1;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -206,14 +207,14 @@
   align-items: flex-end;
   gap: 3px;
   padding-top: 2px;
-  min-width: 62px;
+  min-width: 56px;
 }
 
 .ai-delivery-board .kpi-side {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: calc(10px * var(--font-scale, 1));
+  font-size: calc(9.5px * var(--font-scale, 1));
   color: var(--muted);
   white-space: nowrap;
 }
@@ -313,11 +314,11 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 34px;
-  padding: 0 9px 0 4px;
+  height: 38px;
+  padding: 0 10px 0 4px;
   border-radius: 999px;
   border: 1px solid;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
 }
@@ -354,6 +355,11 @@
   padding-right: 10px;
 }
 
+.ai-delivery-board .nav-stage.is-active {
+  border-color: color-mix(in srgb, var(--ai-stage-dev) 45%, var(--surface));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ai-stage-dev) 14%, transparent);
+}
+
 .ai-delivery-board .stage-sep {
   color: var(--muted);
   font-weight: 700;
@@ -381,12 +387,12 @@
 .ai-delivery-board .stage-num.red { background: var(--ai-stage-fix); }
 
 .ai-delivery-board .stage-name {
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 700;
 }
 
 .ai-delivery-board .stage-meta {
-  font-size: calc(9.5px * var(--font-scale, 1));
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 500;
   opacity: 0.78;
 }
@@ -395,7 +401,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: calc(10px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
 }
@@ -426,7 +432,7 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  font-size: calc(9.5px * var(--font-scale, 1));
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
@@ -476,7 +482,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: calc(11px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--green);
   white-space: nowrap;
@@ -486,8 +492,10 @@
 /* ---------- 主画布 ---------- */
 .ai-delivery-board .board {
   position: relative;
+  background-image: radial-gradient(color-mix(in srgb, var(--foreground) 12%, transparent) 1px, transparent 1.2px);
+  background-size: 16px 16px;
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) 110px minmax(0, 1.8fr) 78px minmax(0, 1.05fr);
+  grid-template-columns: minmax(0, 1.2fr) 110px minmax(0, 1.85fr) 78px minmax(0, 1.0fr);
   align-items: stretch;
   flex: 1;
   min-height: 0;
@@ -553,7 +561,9 @@
   display: flex;
   align-items: center;
   gap: 7px;
+  padding-bottom: 8px;
   margin-bottom: 10px;
+  border-bottom: 1px solid var(--border-soft);
   min-width: 0;
 }
 
@@ -787,7 +797,7 @@
 .ai-delivery-board .ai-avatar-status.is-idle { background: var(--ai-flow-weak); }
 
 .ai-delivery-board .ai-avatar-sm { --avatar-slot-size: 24px; --avatar-status-size: 7px; }
-.ai-delivery-board .ai-avatar-md { --avatar-slot-size: 28px; --avatar-status-size: 7px; }
+.ai-delivery-board .ai-avatar-md { --avatar-slot-size: 32px; --avatar-status-size: 8px; }
 .ai-delivery-board .ai-avatar-lg { --avatar-slot-size: 46px; --avatar-status-size: 11px; }
 
 .ai-delivery-board .agent-copy {
@@ -799,7 +809,7 @@
 }
 
 .ai-delivery-board .agent-name {
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12.5px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -926,6 +936,8 @@
   display: flex;
   align-items: center;
   gap: 7px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-soft);
   min-width: 0;
 }
 
@@ -1133,7 +1145,9 @@
   display: flex;
   align-items: center;
   gap: 7px;
+  padding-bottom: 7px;
   margin-bottom: 8px;
+  border-bottom: 1px solid var(--border-soft);
   min-width: 0;
 }
 
@@ -1707,7 +1721,7 @@
 
 @container ai-board (max-width: 1599px) {
   .ai-delivery-board .board {
-    grid-template-columns: minmax(0, 1.05fr) 104px minmax(0, 1.75fr) 74px minmax(0, 1.05fr);
+    grid-template-columns: minmax(0, 1.35fr) 104px minmax(0, 1.8fr) 74px minmax(0, 0.95fr);
   }
   .ai-delivery-board .loop-body {
     grid-template-columns: 140px minmax(0, 1fr) 100px;
@@ -1721,10 +1735,13 @@
     padding: 3px;
   }
   .ai-delivery-board .agent-name {
-    font-size: calc(11px * var(--font-scale, 1));
+    font-size: calc(12px * var(--font-scale, 1));
   }
   .ai-delivery-board .agent-desc {
-    font-size: calc(10px * var(--font-scale, 1));
+    font-size: calc(10.5px * var(--font-scale, 1));
+  }
+  .ai-delivery-board .nav-title {
+    display: none;
   }
   .ai-delivery-board .kpi-hint {
     display: none;
@@ -1802,5 +1819,135 @@
   .ai-delivery-board .closure-no {
     border-right: 0;
     border-bottom: 1px solid var(--ai-red-border);
+  }
+}
+
+
+/* Real-time summary line, mini bars, recent merges and subtle motion. */
+.ai-delivery-board .status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+  font-size: calc(13px * var(--font-scale, 1));
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-delivery-board .status-line .dot,
+.ai-delivery-board .live-pill .dot {
+  color: var(--success);
+  background: var(--success);
+  animation: ai-halo 2s infinite;
+}
+
+.ai-delivery-board .bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 30px;
+}
+
+.ai-delivery-board .bars i {
+  width: 7px;
+  border-radius: 2px 2px 0 0;
+  background: color-mix(in srgb, var(--teal) 45%, var(--surface));
+}
+
+.ai-delivery-board .bars i:nth-child(n + 4) {
+  background: color-mix(in srgb, var(--teal) 65%, var(--surface));
+}
+
+.ai-delivery-board .bars i:nth-child(n + 6) {
+  background: var(--teal);
+}
+
+.ai-delivery-board .recent-merges {
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ai-delivery-board .recent-merges-title {
+  font-size: calc(10.5px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ai-delivery-board .recent-merge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(10.5px * var(--font-scale, 1));
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ai-delivery-board .recent-merge-id {
+  color: var(--cyan);
+  font-weight: 700;
+  flex: none;
+}
+
+.ai-delivery-board .recent-merge-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-delivery-board .recent-merge-time {
+  color: var(--faint);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-delivery-board .flow-pulse {
+  animation: ai-flow-dash 2.4s linear infinite;
+}
+
+.ai-delivery-board .kpi-value {
+  animation: ai-bump 0.8s ease-out;
+}
+
+@keyframes ai-halo {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 40%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+@keyframes ai-flow-dash {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@keyframes ai-bump {
+  0% {
+    transform: translateY(-3px);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-delivery-board .flow-pulse,
+  .ai-delivery-board .status-line .dot,
+  .ai-delivery-board .live-pill .dot,
+  .ai-delivery-board .kpi-value {
+    animation: none;
   }
 }

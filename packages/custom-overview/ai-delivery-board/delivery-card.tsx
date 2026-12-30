@@ -37,6 +37,18 @@ export function DeliveryCard({ stage }: { stage: AiDeliveryDeliveryStage }) {
             </div>
           ))}
         </div>
+        {stage.recentMerges && stage.recentMerges.length > 0 ? (
+          <div className="recent-merges">
+            <div className="recent-merges-title">最近合入</div>
+            {stage.recentMerges.map((merge) => (
+              <div key={`${merge.id}-${merge.time}`} className="recent-merge">
+                <span className="recent-merge-id">{merge.id}</span>
+                <span className="recent-merge-title">{merge.title}</span>
+                <span className="recent-merge-time">{merge.time}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
     </section>
   );

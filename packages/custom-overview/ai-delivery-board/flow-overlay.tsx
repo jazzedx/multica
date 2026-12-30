@@ -169,6 +169,16 @@ export function FlowOverlay({
               strokeLinejoin="round"
             />
             <path
+              className="flow-pulse"
+              d={roundedPath(route.points, 10)}
+              fill="none"
+              stroke="var(--ai-flow-highlight)"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeDasharray="14 86"
+            />
+            <path
               d={arrowPath(route.points)}
               fill="none"
               stroke="var(--ai-flow)"
