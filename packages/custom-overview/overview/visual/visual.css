@@ -185,8 +185,38 @@
   .viz-ratio { display:grid; grid-template-columns:10px minmax(0,1fr) auto; align-items:center; gap:6px; padding:6px 10px; border-radius:var(--radius-md); text-align:left; color:var(--viz-muted); font-size:var(--text-caption); }
   .viz-ratio:has(.viz-benchmark) { grid-template-columns:10px minmax(0,1fr) auto auto; }
   .viz-ratio:hover, .viz-ratio[aria-pressed=true], .viz-work-legend button:hover, .viz-work-legend button[aria-pressed=true] { color:var(--viz-ink); background:var(--viz-tint); }
-  .viz-ratio b, .viz-work-bars b { color:var(--viz-ink); font-weight: 500; }
-  .viz-work-bars { padding:var(--viz-gap); display:flex; flex-direction:column; gap:13px; min-width:0; }
+  .viz-ratio b, .viz-work-projects b { color:var(--viz-ink); font-weight: 500; }
+  .viz-work-projects {
+    padding: var(--viz-gap);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    min-height: 0;
+    /* The project table uses app tokens; point them at this frame's palette
+       so it follows the day/night toggle like the rest of the plot. */
+    --background: var(--viz-bg);
+    --foreground: var(--viz-ink);
+    --card: var(--viz-bg);
+    --surface: var(--viz-bg);
+    --surface-hover: var(--viz-tint);
+    --surface-selected: var(--viz-active);
+    --muted: var(--viz-tint);
+    --muted-foreground: var(--viz-muted);
+    --border: var(--viz-line);
+    --input: var(--viz-line);
+    --ring: var(--viz-blue);
+    --brand: var(--viz-blue);
+    --brand-foreground: var(--viz-bg);
+    --destructive: var(--viz-red);
+    --warning: var(--viz-amber);
+    --success: var(--viz-green);
+    --info: var(--viz-blue);
+  }
+  .viz-work-projects > * { min-width: 0; }
+  .viz-work-projects [data-delivery-table] { max-height: 520px; overflow-y: auto; border: 0; border-radius: 0; background: transparent; }
+  .viz-work-projects [data-delivery-table] > :first-child { position: sticky; top: 0; z-index: 2; background: var(--viz-bg); }
+  .viz-frame[data-expanded] .viz-work-projects [data-delivery-table] { max-height: none; }
   .viz-work-legend { display:flex; align-items:center; gap:3px; flex-wrap:wrap; min-width:0; }
   .viz-work-legend button { display:flex; align-items:center; gap:6px; color:var(--viz-muted); font-size:var(--text-caption); border-radius:var(--radius-md); padding:4px 7px; }
   .viz-lanes { flex:1; display:grid; grid-auto-rows:minmax(44px,1fr); overflow:auto; max-height:310px; min-height:135px; scrollbar-width:thin; margin-inline:-5px; padding:4px; align-items:center; }
@@ -229,7 +259,7 @@
     .viz-work-gauge { flex-direction:row; gap:16px; }
     .viz-gauge-dial { flex:none; width:clamp(120px,40cqw,210px); }
     .viz-ratios { max-width:286px; }
-    .viz-work-bars { gap:8px; }
+    .viz-work-projects { gap:8px; }
   }
   @container plot (max-width: 560px) {
     .viz-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); padding-bottom:6px; }

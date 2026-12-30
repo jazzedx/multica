@@ -358,7 +358,7 @@
   "viz_model_mix": "モデル別",
   "viz_work": "Project overview",
   "viz_priced": "価格判明率",
-  "viz_work_hint": "ホバーで確認、クリックで固定",
+  "viz_work_hint": "下のメンバー明細をクリックして固定",
   "viz_inspect": "詳細を表示",
   "viz_earlier": "期間前に作成",
   "viz_in_window": "期間内に作成・完了",

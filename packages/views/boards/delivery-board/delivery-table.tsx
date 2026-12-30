@@ -87,17 +87,19 @@ export function DeliveryTable({
   });
   const groupItems = needsGroupRisks ? groupRisks.data?.items : undefined;
   return (
-    <section className="overflow-hidden rounded-xl border bg-card" aria-label={t(($) => $.delivery.title)}>
+    <section
+      data-delivery-table
+      className="overflow-hidden rounded-xl border bg-card"
+      aria-label={t(($) => $.delivery.title)}
+    >
       <div
         className={
-          deliveryGrid + " hidden bg-surface-hover/40 py-2 text-caption text-muted-foreground @2xl:grid"
+          deliveryGrid + " hidden bg-surface-hover/40 py-2 text-caption text-muted-foreground @xl:grid"
         }
       >
         <span className="pl-6">{t(($) => $.delivery.columns.title)}</span>
         <span>{t(($) => $.delivery.columns.risks)}</span>
-        <span>{t(($) => $.delivery.columns.owner)}</span>
         <span>{t(($) => $.delivery.columns.progress)}</span>
-        <span>{t(($) => $.delivery.columns.next)}</span>
       </div>
       {rows.map((row) => (
         <DeliveryRowGroup

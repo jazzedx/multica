@@ -9,6 +9,7 @@ import type {
   AiDeliveryWorkItem,
 } from "./ai-delivery-board-model";
 import { AgentAvatar } from "./agent-avatar";
+import { BotGlyph } from "./bot-glyph";
 import { useAiDeliveryBoardT } from "./i18n";
 
 function WorkItem({ item, tone }: { item: AiDeliveryWorkItem; tone: "blue" | "red" }) {
@@ -41,10 +42,11 @@ function WorkItem({ item, tone }: { item: AiDeliveryWorkItem; tone: "blue" | "re
 }
 
 function HubColumn({ hub }: { hub: AiDeliveryHub }) {
+  const { t } = useAiDeliveryBoardT();
   return (
     <aside className="hub-col">
       <div className="hub-card" data-flow="hub" data-bus="hub">
-        <AgentAvatar name={hub.title} avatarUrl={hub.avatarUrl} status={hub.status} size="lg" />
+        <BotGlyph size={72} tone="blue" />
         <div className="hub-title">{hub.title}</div>
         <div className="hub-sub">{hub.subtitle}</div>
       </div>
@@ -67,18 +69,23 @@ function HubColumn({ hub }: { hub: AiDeliveryHub }) {
       <div className="hub-meta">{hub.meta}</div>
       <div className="queue-title">{hub.queueTitle}</div>
       <div className="queue-list">
-        {hub.queue.map((item) => (
-          <div key={item.id} className="queue-item">
-            <span className="queue-id">{item.id}</span>
-            <span>{item.name}</span>
-          </div>
-        ))}
+        {hub.queue.length === 0 ? (
+          <div className="queue-empty">{t(($) => $.no_queue)}</div>
+        ) : (
+          hub.queue.map((item) => (
+            <div key={item.id} className="queue-item">
+              <span className="queue-id">{item.id}</span>
+              <span>{item.name}</span>
+            </div>
+          ))
+        )}
       </div>
     </aside>
   );
 }
 
 function WorkGroupCard({ group }: { group: AiDeliveryWorkGroup }) {
+  const { t } = useAiDeliveryBoardT();
   const isFix = group.tone === "red";
   return (
     <section
@@ -98,17 +105,23 @@ function WorkGroupCard({ group }: { group: AiDeliveryWorkGroup }) {
         </span>
       </header>
       <div className="work-list">
-        {group.items.map((item) => (
-          <WorkItem key={`${item.label}-${item.id}`} item={item} tone={group.tone} />
-        ))}
+        {group.items.length === 0 ? (
+          <div className="work-empty">{t(($) => $.no_active_tasks)}</div>
+        ) : (
+          group.items.map((item) => (
+            <WorkItem key={`${item.label}-${item.id}`} item={item} tone={group.tone} />
+          ))
+        )}
       </div>
     </section>
   );
 }
 
 function GateCard({ gate }: { gate: AiDeliveryGate }) {
+  const { t } = useAiDeliveryBoardT();
   return (
     <aside className="ci-card" data-flow="ci" data-bus="ci">
+      <BotGlyph size={64} tone="purple" />
       <div className="ci-head">
         <div>
           <div className="ci-title">{gate.title}</div>
@@ -129,6 +142,20 @@ function GateCard({ gate }: { gate: AiDeliveryGate }) {
         ))}
       </div>
       <div className="ci-footer">{gate.footer}</div>
+      {gate.recent && gate.recent.length > 0 ? (
+        <div className="ci-recent">
+          <div className="ci-recent-title">{t(($) => $.ci_recent_title)}</div>
+          {gate.recent.map((item) => (
+            <div key={`${item.sha}-${item.time}`} className="ci-recent-item">
+              <span className="ci-recent-sha">{item.sha}</span>
+              <span className={`ci-recent-state ${item.state === "passed" ? "is-passed" : "is-failed"}`}>
+                {item.state === "passed" ? t(($) => $.ci_passed) : t(($) => $.ci_failed)}
+              </span>
+              <span className="ci-recent-time">{item.time}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </aside>
   );
 }

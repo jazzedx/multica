@@ -11,6 +11,7 @@ import {
 
 export interface AiDeliveryBoardQuery {
   tz: string;
+  workflow?: string;
 }
 
 const text = z.string().catch("");
@@ -161,6 +162,9 @@ const gateSchema = z
     subtitle: text,
     checks: z.array(z.object({ name: text, desc: text }).loose()).catch([]),
     footer: text,
+    recent: z
+      .array(z.object({ sha: text, state: text, time: text }).loose())
+      .catch([]),
   })
   .loose();
 const testAgentSchema = agentSchema.extend({ queue: text, desc: text }).loose();
@@ -190,6 +194,8 @@ const deliveryStageSchema = z
     recentMerges: z
       .array(z.object({ id: text, title: text, time: text }).loose())
       .catch([]),
+    progress: count.optional(),
+    progressLabel: z.string().optional(),
   })
   .loose();
 const closureSchema = z
@@ -224,6 +230,14 @@ const eventSchema = z
 const snapshotSchema = z
   .object({
     generatedAt: text,
+    workflow: text,
+    workflows: z
+      .array(
+        z
+          .object({ name: text, count, isDefault: z.boolean().optional() })
+          .loose(),
+      )
+      .catch([]),
     summary: z.string().optional(),
     workspaceTotal: count,
     kpis: z.array(kpiSchema).catch([]),
@@ -237,8 +251,14 @@ const snapshotSchema = z
   })
   .loose();
 
-function formatYuan(value: number): string {
-  return `¥${Math.round(value).toLocaleString("zh-CN")}`;
+function formatMoney(value: number): { value: string; unit: string } {
+  if (value >= 10000) return { value: `¥${(value / 10000).toFixed(2)}`, unit: "万元" };
+  return { value: `¥${Math.round(value).toLocaleString("zh-CN")}`, unit: "元" };
+}
+
+function formatMoneyShort(value: number): string {
+  const money = formatMoney(value);
+  return money.unit === "万元" ? `${money.value} 万` : money.value;
 }
 
 /** Prices the real model-usage rows with the same rate table as the platform board. */
@@ -248,14 +268,14 @@ function enrichAiDeliveryBoard(snapshot: AiDeliverySnapshot): AiDeliverySnapshot
   const todayMerged = snapshot.todayMerged ?? 0;
   const kpis = snapshot.kpis.map((kpi) => {
     if (kpi.key !== "cost") return kpi;
-    const todayText = todayCost == null ? "—" : formatYuan(todayCost);
-    const totalText = totalCost == null ? "—" : formatYuan(totalCost);
+    const todayText = todayCost == null ? "—" : formatMoneyShort(todayCost);
+    const totalMoney = totalCost == null ? { value: "—", unit: "元" } : formatMoney(totalCost);
     const perMerge =
-      todayCost != null && todayMerged > 0 ? formatYuan(todayCost / todayMerged) : "—";
+      todayCost != null && todayMerged > 0 ? formatMoneyShort(todayCost / todayMerged) : "—";
     return {
       ...kpi,
-      value: totalText,
-      unit: "元",
+      value: totalMoney.value,
+      unit: totalMoney.unit,
       side: [
         { label: "今日", value: todayText },
         { label: "单次合入", value: perMerge },
@@ -267,6 +287,7 @@ function enrichAiDeliveryBoard(snapshot: AiDeliverySnapshot): AiDeliverySnapshot
 
 export async function getAiDeliveryBoard(query: AiDeliveryBoardQuery): Promise<AiDeliverySnapshot> {
   const search = new URLSearchParams({ tz: query.tz });
+  if (query.workflow && query.workflow !== "all") search.set("workflow", query.workflow);
   const raw = await api.request(`/api/company/ai-delivery-board?${search}`);
   const data = parseWithFallback<AiDeliverySnapshot | null>(
     raw,
@@ -278,10 +299,10 @@ export async function getAiDeliveryBoard(query: AiDeliveryBoardQuery): Promise<A
   return enrichAiDeliveryBoard(data);
 }
 
-export function aiDeliveryBoardOptions(wsId: string, tz: string) {
+export function aiDeliveryBoardOptions(wsId: string, tz: string, workflow = "all") {
   return queryOptions({
-    queryKey: ["ai-delivery-board", wsId, tz] as const,
-    queryFn: () => getAiDeliveryBoard({ tz }),
+    queryKey: ["ai-delivery-board", wsId, tz, workflow] as const,
+    queryFn: () => getAiDeliveryBoard({ tz, workflow }),
     enabled: !!wsId,
     staleTime: AI_DELIVERY_AUTO_REFRESH_MS,
     retry: false,

@@ -46,8 +46,12 @@ func TestGetAiDeliveryBoardAccess(t *testing.T) {
 		t.Fatalf("platform admin status = %d, body = %s", resp.Code, resp.Body.String())
 	}
 	var body struct {
-		KPIs     []json.RawMessage `json:"kpis"`
-		Pipeline json.RawMessage   `json:"pipeline"`
+		KPIs      []json.RawMessage `json:"kpis"`
+		Pipeline  json.RawMessage   `json:"pipeline"`
+		Workflow  string            `json:"workflow"`
+		Workflows []struct {
+			Name string `json:"name"`
+		} `json:"workflows"`
 	}
 	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode response: %v", err)
@@ -57,6 +61,30 @@ func TestGetAiDeliveryBoardAccess(t *testing.T) {
 	}
 	if len(body.Pipeline) == 0 {
 		t.Fatal("pipeline is missing")
+	}
+	if body.Workflow != "all" {
+		t.Fatalf("workflow = %q, want all", body.Workflow)
+	}
+	if len(body.Workflows) > 0 {
+		name := body.Workflows[0].Name
+		filtered := f.request(t, testHandler.GetAiDeliveryBoard, f.owner, f.adminID, "ai-delivery-board?workflow="+name)
+		if filtered.Code != http.StatusOK {
+			t.Fatalf("workflow %q status = %d, body = %s", name, filtered.Code, filtered.Body.String())
+		}
+		var filteredBody struct {
+			Workflow string `json:"workflow"`
+		}
+		if err := json.Unmarshal(filtered.Body.Bytes(), &filteredBody); err != nil {
+			t.Fatalf("decode filtered response: %v", err)
+		}
+		if filteredBody.Workflow != name {
+			t.Fatalf("filtered workflow = %q, want %q", filteredBody.Workflow, name)
+		}
+	}
+
+	unknown := f.request(t, testHandler.GetAiDeliveryBoard, f.owner, f.adminID, "ai-delivery-board?workflow=no-such-workflow")
+	if unknown.Code != http.StatusBadRequest {
+		t.Fatalf("unknown workflow status = %d, want 400; body = %s", unknown.Code, unknown.Body.String())
 	}
 
 	resp = f.request(t, testHandler.GetAiDeliveryBoard, f.member, f.adminID, "ai-delivery-board")

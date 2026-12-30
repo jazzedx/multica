@@ -40,7 +40,6 @@ afterEach(cleanup);
 it("renders the KPI band, stage nav, three columns, closure rule and event stream", () => {
   render(<AiDeliveryBoardView snapshot={AI_DELIVERY_MOCK} />);
   expect(screen.getAllByRole("article")).toHaveLength(6);
-  expect(screen.getByText("多智能体协同流水线")).toBeTruthy();
   expect(screen.getByText("执行闭环")).toBeTruthy();
   expect(screen.getByText("总调度中心")).toBeTruthy();
   expect(screen.getByText("门禁检查")).toBeTruthy();
@@ -48,7 +47,7 @@ it("renders the KPI band, stage nav, three columns, closure rule and event strea
   expect(screen.getAllByText("成果交付").length).toBeGreaterThan(0);
   expect(screen.getByText("功能测试 / 接口测试 发现问题 → 回流至 04 问题修复")).toBeTruthy();
   expect(screen.getByText("修复通过关闭缺陷 · 测试通过合入交付")).toBeTruthy();
-  expect(screen.getAllByTestId("ai-agent-avatar")).toHaveLength(14);
+  expect(screen.getAllByTestId("ai-agent-avatar")).toHaveLength(13);
   expect(screen.getByText("共享根因「镜像矩阵归一化」→ 开发 2 号 协同")).toBeTruthy();
 });
 

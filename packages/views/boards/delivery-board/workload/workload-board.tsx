@@ -149,20 +149,31 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
       : { key, direction: "desc" });
   };
 
-  // Projects lead the page in every mode; the people behind them follow. The
-  // key keeps the table mounted, with any open edit, while a range loads.
+  // The project section leads the page in compare mode and sits beside the
+  // gauge in the overview; the key keeps the table mounted, with any open
+  // edit, while a range loads.
   const projectsLead = <Fragment key="projects">{projectsSection}</Fragment>;
 
   if (workload.isPending || (projectId && projects.isPending)) {
     return (
       <div className="@container/workload space-y-4">
         <Skeleton className="h-9 rounded-lg" />
-        {projectsLead}
-        <div className="grid grid-cols-2 gap-2 @md/workload:grid-cols-3 @4xl/workload:grid-cols-6">
-          {[0, 1, 2, 3, 4, 5].map((item) => <Skeleton key={item} className="h-20 rounded-lg" />)}
-        </div>
-        <Skeleton className="h-64 rounded-xl" />
-        <Skeleton className="h-72 rounded-xl" />
+        <Fragment key="overview">
+          <WorkloadPlot
+            key="plot"
+            loading
+            rows={rows}
+            summary={summary}
+            codeStatus={codeStatus}
+            codeCoverage={codeCoverage}
+            codeProjectScoped={projectId !== null}
+            selected={selected}
+            onSelect={setSelectedId}
+            onDetails={focusRow}
+            projects={projectsSection}
+          />
+          <Skeleton className="h-72 rounded-xl" />
+        </Fragment>
         {/* Beside the projects, not around them: that section stays editable
             and its changes are no loading news. */}
         <span role="status" className="sr-only">{t(($) => $.wl_loading)}</span>
@@ -306,21 +317,24 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
         <p role="alert" className="text-caption text-destructive">{t(($) => $.wl_export_failed)}</p>
       ) : null}
 
-      {projectsLead}
-
       {compareMode ? (
-        <WorkloadCompareView
-          scope={scope}
-          today={today}
-          initialPreset={defaultComparePreset(range)}
-          unknownLabel={t(($) => $.wl_unknown)}
-        />
+        <Fragment key="compare">
+          {projectsLead}
+          <WorkloadCompareView
+            scope={scope}
+            today={today}
+            initialPreset={defaultComparePreset(range)}
+            unknownLabel={t(($) => $.wl_unknown)}
+          />
+        </Fragment>
       ) : (
-      <>
+      <Fragment key="overview">
       <WorkloadPlot
+        key="plot"
         rows={rows} summary={summary} codeStatus={codeStatus} codeCoverage={codeCoverage} selected={selected}
         codeProjectScoped={projectId !== null}
         onSelect={setSelectedId} onDetails={focusRow}
+        projects={projectsSection}
       />
 
       <div className="grid gap-4 @4xl/workload:grid-cols-3">
@@ -416,7 +430,10 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
                         type="button"
                         aria-expanded={open}
                         aria-label={t(($) => $.wl_member_expand, { name: row.name })}
-                        onClick={() => setExpandedMember(open ? null : row.member_id)}
+                        onClick={() => {
+                          setExpandedMember(open ? null : row.member_id);
+                          setSelectedId(open ? null : row.member_id);
+                        }}
                         className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <ChevronRight
@@ -499,7 +516,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
       </Card>
       <p className="text-caption text-muted-foreground">{t(($) => $.wl_priority_note)}</p>
       <p className="text-caption text-muted-foreground">{t(($) => $.wl_report_footer)}</p>
-      </>
+      </Fragment>
       )}
     </div>
   );

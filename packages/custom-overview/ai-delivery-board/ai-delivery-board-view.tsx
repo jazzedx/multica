@@ -18,15 +18,10 @@ export function AiDeliveryBoardView({ snapshot }: { snapshot: AiDeliverySnapshot
   const { pipeline } = snapshot;
   return (
     <div className="ai-delivery-board-view">
-      {snapshot.summary ? (
-        <div className="status-line">
-          <span className="dot" />
-          {snapshot.summary}
-        </div>
-      ) : null}
       <KpiRow kpis={snapshot.kpis} ariaLabel={t(($) => $.kpi_aria)} />
-      <StageNav nav={snapshot.stageNav} />
-      <div className="board" ref={boardRef}>
+      <section className="board-shell">
+        <StageNav nav={snapshot.stageNav} />
+        <div className="board" ref={boardRef}>
         <div className="col-left">
           <StageCard stage={pipeline.requirement} flowName="req-doc" busPrefix="req" />
           <StageCard stage={pipeline.design} flowName="design-spec" busPrefix="design" />
@@ -47,7 +42,8 @@ export function AiDeliveryBoardView({ snapshot }: { snapshot: AiDeliverySnapshot
           <DeliveryCard stage={pipeline.delivery} />
         </div>
         <FlowOverlay boardRef={boardRef} labels={snapshot.flowLabels} />
-      </div>
+        </div>
+      </section>
       <EventStream events={snapshot.events} />
     </div>
   );

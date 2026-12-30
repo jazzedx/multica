@@ -31,5 +31,17 @@
   "coverage_title": "Test coverage",
   "nav_mr_test": "MR → Test",
   "nav_bug_return": "← Bug return",
-  "parallel_label": "5/5 parallel"
+  "parallel_label": "5/5 parallel",
+  "pipeline_title": "Multi-agent delivery pipeline",
+  "workflow_label": "Workflow",
+  "workflow_all": "All workflows",
+  "ci_recent_title": "Recent checks",
+  "ci_passed": "Passed",
+  "ci_failed": "Failed",
+  "workflow_scope_line": "Workspaces · {{n}}",
+  "no_active_tasks": "No active tasks",
+  "no_queue": "No queued tasks",
+  "no_test_agents": "No test agents",
+  "no_merges": "No merged requests",
+  "recent_merges_title": "Recent merges"
 }

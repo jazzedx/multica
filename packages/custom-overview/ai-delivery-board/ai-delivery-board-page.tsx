@@ -29,6 +29,7 @@ export function AiDeliveryBoardPage() {
   const access = usePlatformBoardAccess();
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
+  const [workflow, setWorkflow] = useState("all");
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -38,7 +39,7 @@ export function AiDeliveryBoardPage() {
   }, [access.ready, access.allowed, navigation, paths]);
 
   const query = useQuery({
-    ...aiDeliveryBoardOptions(wsId, timezone),
+    ...aiDeliveryBoardOptions(wsId, timezone, workflow),
     enabled: access.allowed && !!wsId,
   });
   const data = query.data;
@@ -68,41 +69,52 @@ export function AiDeliveryBoardPage() {
     }
   }, []);
 
+  const workflows = data?.workflows ?? [];
   const header = (
-    <PageHeader>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 self-stretch">
-        <h1 className="flex min-w-0 items-center gap-2 text-title font-medium">
-          <Bot aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
-          <span className="truncate">{t(($) => $.title)}</span>
-        </h1>
-        <span className="live-pill">
-          <span className="dot" />
+    <PageHeader className="ai-board-header">
+      <div className="board-head">
+        <h1 className="board-title">{t(($) => $.pipeline_title)}</h1>
+        <span className="tag live">
+          <i className="dot on" />
           {t(($) => $.live)}
         </span>
         {data ? (
-          <span className="hidden truncate text-caption text-muted-foreground sm:inline">
-            {t(($) => $.scope_line, { n: data.workspaceTotal })}
+          <span className="tag scope">
+            {workflow === "all"
+              ? t(($) => $.scope_line, { n: data.workspaceTotal })
+              : t(($) => $.workflow_scope_line, { n: data.workspaceTotal })}
           </span>
         ) : null}
-        <span className="hidden text-caption text-muted-foreground md:inline">
-          {t(($) => $.permission_hint)}
-        </span>
-        {access.allowed && data ? (
-          <BoardLiveSync
-            variant="ai-delivery"
-            layout="title"
-            updatedAt={query.dataUpdatedAt}
-            syncing={query.isFetching}
-            onRefresh={refresh}
-            autoRefresh={autoRefresh}
-            intervalMs={AI_DELIVERY_AUTO_REFRESH_MS}
-            intervalLabel={t(($) => $.refresh_hint)}
-          />
-        ) : null}
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <span className="hidden text-caption text-muted-foreground lg:inline">
-            {t(($) => $.refresh_hint)}
-          </span>
+        <span className="tag perm">{t(($) => $.permission_hint)}</span>
+        <p className="say">{data?.summary ?? ""}</p>
+        <label className="workflow-picker">
+          <span>{t(($) => $.workflow_label)}</span>
+          <select
+            aria-label={t(($) => $.workflow_label)}
+            value={workflow}
+            onChange={(event) => setWorkflow(event.target.value)}
+          >
+            <option value="all">{t(($) => $.workflow_all)}</option>
+            {workflows.map((item) => (
+              <option key={item.name} value={item.name}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="board-actions">
+          {access.allowed && data ? (
+            <BoardLiveSync
+              variant="ai-delivery"
+              layout="title"
+              updatedAt={query.dataUpdatedAt}
+              syncing={query.isFetching}
+              onRefresh={refresh}
+              autoRefresh={autoRefresh}
+              intervalMs={AI_DELIVERY_AUTO_REFRESH_MS}
+              intervalLabel={t(($) => $.refresh_hint)}
+            />
+          ) : null}
           <Button data-testid="ai-refresh" variant="outline" size="sm" onClick={refresh} disabled={query.isFetching}>
             <RefreshCw aria-hidden="true" className="size-3.5" />
             {t(($) => $.refresh)}

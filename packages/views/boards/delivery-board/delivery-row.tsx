@@ -1,10 +1,9 @@
 "use client";
 
-import { useActorName } from "@multica/core/workspace/hooks";
 import type { DeliveryRiskItem, DeliveryRiskProjectCount, DeliveryRow, ProjectProgress } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
-import { ChevronRight, Lock, Pencil, ArrowRight } from "@multica/ui/icons";
+import { ChevronRight, Lock, Pencil } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
 import type { CollaborationIndex } from "../boards-model";
@@ -23,7 +22,7 @@ import {
 } from "./delivery-model";
 
 export const deliveryGrid =
-  "grid-cols-2 items-center gap-x-4 gap-y-2 px-3 @2xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.75fr)_minmax(0,1.25fr)] @2xl:px-4";
+  "grid-cols-2 items-center gap-x-4 gap-y-2 px-3 @xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,0.85fr)] @xl:px-4";
 
 function DeliveryRisk({ row, ctx }: { row: DeliveryRow; ctx: DeliveryCtx }) {
   const { t } = useBoardsT();
@@ -103,37 +102,15 @@ export function DeliveryRowGroup({
   onOpenIssue: (id: string) => void;
 }) {
   const { t } = useBoardsT();
-  const { getActorName } = useActorName();
-  const { project, health, delivery } = row;
+  const { project, delivery } = row;
   const progress = project.progress;
   const tone = toneOf(row);
   const closed = tone === "done" || tone === "cancelled";
-  const owner =
-    project.lead_type && project.lead_id
-      ? getActorName(project.lead_type, project.lead_id)
-      : t(($) => $.delivery.unassigned);
-  const next = closed ? undefined : health.next;
-  const handler =
-    next?.assignee_type && next.assignee_id
-      ? getActorName(next.assignee_type, next.assignee_id)
-      : t(($) => $.delivery.unassigned);
   const category = delivery?.category_id;
   const categoryLabel =
     category === "pipeline" || category === "product" || category === "delivery" || category === "toolkit"
       ? t(($) => $.delivery.category[category])
       : t(($) => $.delivery.category.none);
-  const pending = project.progress?.scope ? t(($) => $.delivery.next.check) : t(($) => $.delivery.next.plan);
-  const fallback = closed
-    ? t(($) => $.delivery.next.end)
-    : health.unavailable
-      ? t(($) => $.delivery.risk.unknown)
-      : pending;
-  const subtitle =
-    next?.kind === "mine"
-      ? t(($) => $.delivery.next.mine)
-      : next
-        ? t(($) => $.delivery.next[next.kind], { name: handler })
-        : owner;
 
   return (
     <Collapsible
@@ -149,7 +126,7 @@ export function DeliveryRowGroup({
         )}
       >
         <CollapsibleTrigger
-          className="col-span-2 flex min-w-0 cursor-pointer items-center gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring @2xl:col-span-1"
+          className="col-span-2 flex min-w-0 cursor-pointer items-center gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring @xl:col-span-1"
           aria-label={t(($) => $.delivery.columns.toggle, { title: project.title })}
         >
           <ChevronRight
@@ -164,7 +141,7 @@ export function DeliveryRowGroup({
             <DeliveryRisk row={row} ctx={ctx} />
           </span>
         </CollapsibleTrigger>
-        <div className="col-span-2 min-w-0 pl-6 @2xl:col-span-1 @2xl:pl-0">
+        <div className="col-span-2 min-w-0 pl-6 @xl:col-span-1 @xl:pl-0">
           <DeliveryRiskCounts
             title={project.title}
             items={risks}
@@ -173,19 +150,8 @@ export function DeliveryRowGroup({
             onClick={() => onOpenRisks(project.id)}
           />
         </div>
-        <div className="min-w-0 pl-6 @2xl:pl-0">
-          <div className="truncate font-medium" title={owner}>
-            {owner}
-          </div>
-          <time
-            className="mt-1 block tabular-nums text-muted-foreground"
-            dateTime={project.due_date ?? undefined}
-          >
-            {project.due_date ?? t(($) => $.delivery.no_due)}
-          </time>
-        </div>
         {progress?.scope ? (
-          <div className="grid min-w-0 gap-1.5">
+          <div className="col-span-2 grid min-w-0 gap-1.5 pl-6 @xl:col-span-1 @xl:pl-0">
             <span className="tabular-nums">
               {t(($) => $.delivery.progress.caption, { done: progress.completed, total: progress.scope })}
             </span>
@@ -196,36 +162,12 @@ export function DeliveryRowGroup({
             />
           </div>
         ) : (
-          <span className="text-muted-foreground">
+          <span className="col-span-2 pl-6 text-muted-foreground @xl:col-span-1 @xl:pl-0">
             {progress?.cancelled
               ? t(($) => $.delivery.progress.excluded)
               : t(($) => $.delivery.progress.no_tasks)}
           </span>
         )}
-        <div className="col-span-2 min-w-0 pl-6 @2xl:col-span-1 @2xl:pl-0">
-          {next ? (
-            <button
-              type="button"
-              className="group flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => onOpenIssue(next.id)}
-            >
-              <span className="min-w-0">
-                <span
-                  className="line-clamp-2 break-words font-medium text-brand group-hover:underline"
-                  title={next.title}
-                >
-                  {next.title}
-                </span>
-                <span className="mt-1 block truncate text-muted-foreground" title={subtitle}>
-                  {subtitle}
-                </span>
-              </span>
-              <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            </button>
-          ) : (
-            <span className="text-muted-foreground">{fallback}</span>
-          )}
-        </div>
       </div>
       <CollapsibleContent className="bg-surface-hover/30">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-caption">
@@ -317,7 +259,7 @@ export function NoProjectRowGroup({
         )}
       >
         <CollapsibleTrigger
-          className="col-span-2 flex min-w-0 cursor-pointer items-center gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring @2xl:col-span-1"
+          className="col-span-2 flex min-w-0 cursor-pointer items-center gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring @xl:col-span-1"
           aria-label={t(($) => $.delivery.risk_section.no_project)}
         >
           <ChevronRight
@@ -339,7 +281,7 @@ export function NoProjectRowGroup({
             </span>
           </span>
         </CollapsibleTrigger>
-        <div className="col-span-2 min-w-0 pl-6 @2xl:col-span-1 @2xl:pl-0">
+        <div className="col-span-2 min-w-0 pl-6 @xl:col-span-1 @xl:pl-0">
           <DeliveryRiskCounts
             title={t(($) => $.delivery.risk_section.no_project)}
             items={risks}
@@ -348,10 +290,7 @@ export function NoProjectRowGroup({
             onClick={() => onOpenRisks(NO_PROJECT_GROUP_ID)}
           />
         </div>
-        <div className="min-w-0 pl-6 @2xl:pl-0">
-          <span className="block truncate font-medium text-muted-foreground">—</span>
-        </div>
-        <div className="min-w-0">
+        <div className="col-span-2 min-w-0 pl-6 @xl:col-span-1 @xl:pl-0">
           {isError && total === 0 ? (
             <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.error)}</span>
           ) : isLoading && total === 0 ? (
@@ -379,7 +318,6 @@ export function NoProjectRowGroup({
             </span>
           )}
         </div>
-        <div className="col-span-2 min-w-0 pl-6 text-muted-foreground @2xl:col-span-1 @2xl:pl-0">—</div>
       </div>
       <CollapsibleContent className="bg-surface-hover/30">
         <DeliveryDrilldown risks={risks} index={index} onOpenIssue={onOpenIssue} />
