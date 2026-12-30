@@ -349,18 +349,21 @@ it("keeps one accordion open at a time", async () => {
   expect(screen.getByTestId("section-agents").getAttribute("data-open")).toBe("false");
 });
 
-it("matches the delivery board width and keeps a stable scrollbar gutter", async () => {
+it("fills the right canvas and keeps a stable page scrollbar gutter", async () => {
   answer();
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("activity-ranking")).toBeTruthy());
   const content = screen.getByTestId("board-content");
-  expect(content.className).toContain("max-w-400");
+  expect(content.className).toContain("w-full");
   expect(content.className).toContain("p-5");
+  expect(content.className).not.toContain("max-w-400");
   expect(content.className).not.toContain("max-w-[1240px]");
   const scroll = screen.getByTestId("board-scroll");
   expect(scroll.className).toContain("[scrollbar-gutter:stable]");
   const rankList = screen.getByTestId("activity-ranking").querySelector('[role="list"]');
-  expect(rankList?.className).toContain("[scrollbar-gutter:stable]");
+  expect(rankList?.className).toContain("flex-col");
+  expect(rankList?.className).not.toContain("max-h-[520px]");
+  expect(rankList?.className).not.toContain("overflow-y-auto");
 });
 
 it("hides the header summary for KPI-panel accordions once open", async () => {

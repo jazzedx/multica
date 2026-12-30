@@ -326,7 +326,7 @@ export function PlatformBoardPage() {
     <div className="flex h-full min-h-0 flex-col">
       {header}
       <div ref={scrollRef} data-testid="board-scroll" className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-        <div data-testid="board-content" className="mx-auto flex w-full max-w-400 flex-col gap-3 p-5">
+        <div data-testid="board-content" className="flex w-full flex-col gap-3 p-5">
           {!query.isPending && data ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="board-controls">
               <CompanyControl
@@ -1247,7 +1247,7 @@ function ActivityRanking({
         </span>
         <HelpTip text={t(($) => $.activity.help)} />
       </div>
-      <div className="flex max-h-[520px] flex-col overflow-y-auto [scrollbar-gutter:stable]" role="list" aria-label={t(($) => $.activity.rank_label)}>
+      <div className="flex flex-col" role="list" aria-label={t(($) => $.activity.rank_label)}>
         {visible.map((row, index) => {
           const open = openRowId === row.id;
           const percent = activePercent(row.active_members, row.members);

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { api } from "@multica/core/api";
 import { parseWithFallback } from "@multica/core/api/schema";
 import { CompanyModelUsageSchema } from "@multica/core/company-usage";
-import type { SiliconBoardSnapshot } from "./silicon-board-model";
+import type { SiliconAgent, SiliconBoardSnapshot } from "./silicon-board-model";
 
 export const SILICON_BOARD_AUTO_REFRESH_MS = 30_000;
 
@@ -107,6 +107,26 @@ export async function getSiliconBoard(query: SiliconBoardQuery): Promise<Silicon
   });
   if (!data) throw new Error("Invalid silicon board response");
   return data;
+}
+
+export async function getSiliconAgent(agentId: string, query: SiliconBoardQuery): Promise<SiliconAgent> {
+  const search = new URLSearchParams({ tz: query.tz });
+  const raw = await api.request(`/api/company/silicon-board/agent/${encodeURIComponent(agentId)}?${search}`);
+  const data = parseWithFallback<SiliconAgent | null>(raw, agentSchema, null, {
+    endpoint: "GET /api/company/silicon-board/agent",
+  });
+  if (!data) throw new Error("Invalid silicon board agent response");
+  return { ...data, task: data.task ? { ...data.task, trajectory: data.task.trajectory ?? [] } : null };
+}
+
+export function siliconAgentDetailOptions(wsId: string, agentId: string, tz: string) {
+  return queryOptions({
+    queryKey: ["silicon-board", "agent", wsId, agentId, tz] as const,
+    queryFn: () => getSiliconAgent(agentId, { tz }),
+    enabled: !!wsId && !!agentId,
+    staleTime: 15_000,
+    retry: false,
+  });
 }
 
 export function siliconBoardOptions(wsId: string, tz: string) {
