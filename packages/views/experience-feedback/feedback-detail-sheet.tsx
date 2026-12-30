@@ -182,7 +182,13 @@ export function FeedbackDetailSheet({
   });
 
   const commentMutation = useMutation({
-    mutationFn: (content: string) => api.createExperienceFeedbackComment(workspaceId, refId!, content),
+    mutationFn: ({
+      content,
+      attachmentIds,
+    }: {
+      content: string;
+      attachmentIds?: string[];
+    }) => api.createExperienceFeedbackComment(workspaceId, refId!, content, attachmentIds),
     onSuccess: async () => {
       setComment("");
       // Refresh the detail, comments, list and summary together so the list's
@@ -595,14 +601,22 @@ export function FeedbackDetailSheet({
                 ) : null}
               </div>
 
-              {tab === "comments" ? (
+              {/* Keep the composer mounted across tabs: uploaded images live
+                  in its draft, and switching to another tab must not discard
+                  them. `hidden` also keeps it out of the accessibility tree. */}
+              <div hidden={tab !== "comments"}>
                 <FeedbackCommentComposer
+                  key={refId ?? ""}
                   value={comment}
                   onChange={setComment}
                   pending={commentMutation.isPending}
-                  onSubmit={(content) => commentMutation.mutate(content)}
+                  onSubmit={(content, attachmentIds) =>
+                    commentMutation
+                      .mutateAsync({ content, attachmentIds })
+                      .then(() => undefined)
+                  }
                 />
-              ) : null}
+              </div>
             </div>
           </>
         )}

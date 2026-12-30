@@ -2067,3 +2067,16 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 - `server/migrations/20261230033624_welink_log_workspace_page_idx.{up,down}.sql` — workspace cursor ordering.
 - `server/migrations/20261230033641_welink_log_attempt_idx.{up,down}.sql` — latest attempt per delivery.
 - `server/cmd/migrate/index_cleanups_fork.go` — register retry cleanup for both concurrent indexes.
+
+## Feedback comment images (VTX-549)
+
+- `server/migrations/20261230120000_experience_feedback_comment_attachment.{up,down}.sql` — add `attachment.feedback_comment_id`; images bind to both the comment and its feedback so hub access and feedback deletion cleanup reuse the existing path.
+- `server/migrations/20261230120100_attachment_feedback_comment_idx.{up,down}.sql` — partial index on `feedback_comment_id`; registered in `server/cmd/migrate/index_cleanups_fork.go`.
+- `server/migrations/20261230120200_experience_feedback_comment_allow_empty.{up,down}.sql` — allow an image-only comment with empty text; the handler still requires text or an image.
+- `server/pkg/db/queries/attachment.sql`, `server/pkg/db/generated/attachment.sql.go` — `ListFeedbackCommentAttachments` and `BindAttachmentsToFeedbackComment`; `ListFeedbackAttachments` excludes comment images.
+- `server/internal/handler/experience_feedback_detail.go` — create comments accepts `attachment_ids` (images only, ≤9, ≤10 MiB, uploader-owned, unbound), lists comment images with the same per-file visibility as feedback attachments, and allows image-only comments.
+- `server/internal/handler/experience_feedback_comment_images_test.go` — comment image create/list/validation and cross-workspace access tests.
+- `packages/core/experience-feedback/types.ts`, `packages/core/api/client.ts` — parse comment attachments and send `attachment_ids`.
+- `packages/views/experience-feedback/feedback-comment-composer.tsx`, `feedback-errors.ts` — pick/paste/drop image upload (PNG/JPEG/GIF/WebP/BMP/AVIF, ≤9, ≤10 MiB) with validation toasts; submits active attachment ids.
+- `packages/views/experience-feedback/feedback-comment-thread.tsx`, `feedback-comment-content.tsx` — render inline images and standalone thumbnails with click-to-preview original; plain text comments unchanged.
+- `packages/views/experience-feedback/feedback-detail-sheet.tsx` — keeps the composer mounted across tabs so an unsent image draft survives tab switches.

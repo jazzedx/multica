@@ -325,6 +325,36 @@ export type ExperienceFeedbackDetail = ExperienceFeedbackListItem & {
   attachments: ExperienceFeedbackAttachment[];
 };
 
+/**
+ * An image posted with a feedback comment (VTX-549). The server omits the
+ * field on plain text comments, so an older server and a text comment both
+ * read as an empty list.
+ */
+export const ExperienceFeedbackCommentAttachmentSchema = z.object({
+  id: z.string(),
+  workspace_id: z.string().catch(""),
+  issue_id: z.string().nullable().catch(null),
+  comment_id: z.string().nullable().catch(null),
+  chat_session_id: z.string().nullable().catch(null),
+  chat_message_id: z.string().nullable().catch(null),
+  uploader_type: z.string().catch(""),
+  uploader_id: z.string().catch(""),
+  filename: z.string().catch(""),
+  url: z.string().catch(""),
+  download_url: z.string().catch(""),
+  markdown_url: z.string().catch(""),
+  content_type: z.string().catch(""),
+  size_bytes: z.number().catch(0),
+  created_at: z.string().catch(""),
+  width: z.number().optional().catch(undefined),
+  height: z.number().optional().catch(undefined),
+  thumbnail_url: z.string().optional().catch(undefined),
+}).loose();
+
+export type ExperienceFeedbackCommentAttachment = z.infer<
+  typeof ExperienceFeedbackCommentAttachmentSchema
+>;
+
 export const ExperienceFeedbackCommentSchema = z.object({
   id: z.string(),
   author_type: z.string(),
@@ -332,6 +362,10 @@ export const ExperienceFeedbackCommentSchema = z.object({
   author_name: z.string().optional().catch(undefined),
   content: z.string(),
   created_at: z.string(),
+  attachments: z
+    .array(ExperienceFeedbackCommentAttachmentSchema)
+    .catch([])
+    .default([]),
 });
 
 export type ExperienceFeedbackComment = z.infer<typeof ExperienceFeedbackCommentSchema>;

@@ -673,7 +673,8 @@ func (h *Handler) feedbackCommentAttachmentsByComment(
 // feedbackCommentAttachmentResponses renders comment images for the viewer.
 // An image lives in the workspace that accepted the upload, which may differ
 // from the feedback's storage workspace; files the viewer cannot read keep no
-// URL.
+// URL. The access decision mirrors the feedback's own attachments: membership
+// of the upload workspace, or a feedback grant for this exact file.
 func (h *Handler) feedbackCommentAttachmentResponses(
 	r *http.Request,
 	acc experienceFeedbackAccess,
@@ -685,16 +686,14 @@ func (h *Handler) feedbackCommentAttachmentResponses(
 	}
 	mode := attachmentURLModeFromRequest(r)
 	out := make([]AttachmentResponse, 0, len(attachments))
-	visible := map[pgtype.UUID]bool{acc.requestWS: true}
+	member := map[pgtype.UUID]bool{acc.requestWS: true}
 	for _, a := range attachments {
-		if _, known := visible[a.WorkspaceID]; !known {
-			visible[a.WorkspaceID] = h.feedbackWorkspaceMember(r, a.WorkspaceID)
-		}
-		if !visible[a.WorkspaceID] && feedbackAttachmentVisibleFromHubAccess(acc, row, a) {
-			visible[a.WorkspaceID] = true
+		if _, known := member[a.WorkspaceID]; !known {
+			member[a.WorkspaceID] = h.feedbackWorkspaceMember(r, a.WorkspaceID)
 		}
 		resp := h.attachmentToResponse(a, mode)
-		if !visible[a.WorkspaceID] {
+		if !member[a.WorkspaceID] && (!canUseFeedbackWebLink(r, a.WorkspaceID) ||
+			!acc.canReadHubFile(feedbackattachment.Reviewer, row, a)) {
 			resp.URL = ""
 			resp.DownloadURL = ""
 			resp.MarkdownURL = ""
@@ -748,10 +747,6 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		return
 	}
 	req.Content = strings.TrimSpace(req.Content)
-	if req.Content == "" {
-		writeError(w, http.StatusBadRequest, "content required")
-		return
-	}
 	if utf8.RuneCountInString(req.Content) > experienceFeedbackCommentMaxChars {
 		writeError(w, http.StatusBadRequest, "content too long")
 		return
@@ -774,6 +769,11 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		}
 		seenAttachment[key] = struct{}{}
 		attachmentIDs = append(attachmentIDs, id)
+	}
+	// An image-only comment is valid; a text-only one still needs text.
+	if req.Content == "" && len(attachmentIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "content required")
+		return
 	}
 	tx, err := h.TxStarter.Begin(r.Context())
 	if err != nil {
@@ -821,7 +821,7 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		for _, id := range attachmentIDs {
 			a, ok := byID[uuidToString(id)]
 			if !ok || !feedbackActorOwnsAttachment(a, actor) ||
-				a.FeedbackID.Valid || a.FeedbackCommentID.Valid || feedbackAttachmentHasOtherBinding(a) ||
+				a.FeedbackID.Valid || a.FeedbackCommentID.Valid || feedbackattachment.HasOtherBinding(a) ||
 				!experienceFeedbackCommentImageContentType(a.ContentType) ||
 				a.SizeBytes > experienceFeedbackCommentAttachmentMaxBytes {
 				writeError(w, http.StatusBadRequest, "invalid attachment_ids")
