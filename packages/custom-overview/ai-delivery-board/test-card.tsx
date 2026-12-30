@@ -23,6 +23,9 @@ export function TestCard({ stage }: { stage: AiDeliveryTestStage }) {
       </header>
       <div className="test-body">
         <div className="test-agents">
+          {stage.agents.length === 0 ? (
+            <div className="work-empty">{t(($) => $.no_test_agents)}</div>
+          ) : null}
           {stage.agents.map((agent, index) => {
             const pct = stage.coverage[index]?.value ?? 0;
             const filled = Math.round((pct / 100) * 12);

@@ -38,5 +38,10 @@
   "ci_recent_title": "最近放行",
   "ci_passed": "通过",
   "ci_failed": "失败",
-  "workflow_scope_line": "涉及工作区 · {n} 个"
+  "workflow_scope_line": "涉及工作区 · {{n}} 个",
+  "no_active_tasks": "暂无进行中的任务",
+  "no_queue": "暂无排队任务",
+  "no_test_agents": "暂无测试智能体",
+  "no_merges": "暂无合入记录",
+  "recent_merges_title": "最近合入"
 }

@@ -2127,3 +2127,21 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+.ai-delivery-board .work-empty,
+.ai-delivery-board .queue-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px;
+  border: 1px dashed #dbe4ee;
+  border-radius: 10px;
+  color: var(--mute);
+  font-size: 12px;
+  text-align: center;
+}
+
+.ai-delivery-board .recent-merges .work-empty {
+  min-height: 40px;
+}

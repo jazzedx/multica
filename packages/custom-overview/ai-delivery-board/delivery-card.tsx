@@ -1,8 +1,10 @@
 "use client";
 
 import type { AiDeliveryDeliveryStage } from "./ai-delivery-board-model";
+import { useAiDeliveryBoardT } from "./i18n";
 
 export function DeliveryCard({ stage }: { stage: AiDeliveryDeliveryStage }) {
+  const { t } = useAiDeliveryBoardT();
   return (
     <section className="delivery-card" data-flow="deliver">
       <header className="stage-head">
@@ -34,18 +36,20 @@ export function DeliveryCard({ stage }: { stage: AiDeliveryDeliveryStage }) {
             </div>
           </div>
         ) : null}
-        {stage.recentMerges && stage.recentMerges.length > 0 ? (
-          <div className="recent-merges">
-            <div className="recent-merges-title">最近合入</div>
-            {stage.recentMerges.map((merge) => (
+        <div className="recent-merges">
+          <div className="recent-merges-title">{t(($) => $.recent_merges_title)}</div>
+          {stage.recentMerges && stage.recentMerges.length > 0 ? (
+            stage.recentMerges.map((merge) => (
               <div key={`${merge.id}-${merge.time}`} className="recent-merge">
                 <span className="recent-merge-id">{merge.id}</span>
                 <span className="recent-merge-title">{merge.title}</span>
                 <span className="recent-merge-time">{merge.time}</span>
               </div>
-            ))}
-          </div>
-        ) : null}
+            ))
+          ) : (
+            <div className="work-empty">{t(($) => $.no_merges)}</div>
+          )}
+        </div>
       </div>
     </section>
   );
