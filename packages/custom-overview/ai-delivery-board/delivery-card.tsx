@@ -1,6 +1,5 @@
 "use client";
 
-import { Check } from "@multica/ui/icons";
 import type { AiDeliveryDeliveryStage } from "./ai-delivery-board-model";
 
 export function DeliveryCard({ stage }: { stage: AiDeliveryDeliveryStage }) {
@@ -26,17 +25,15 @@ export function DeliveryCard({ stage }: { stage: AiDeliveryDeliveryStage }) {
             </div>
           ))}
         </div>
-        <div className="delivery-summary">
-          <div className="delivery-summary-title">{stage.summaryTitle}</div>
-          {stage.summaryChecks.map((check) => (
-            <div key={check} className="delivery-check">
-              <span>
-                <Check aria-hidden="true" />
-              </span>
-              {check}
+        <div className="delivery-summary-title">{stage.summaryTitle}</div>
+        {stage.progress != null ? (
+          <div className="delivery-progress">
+            <span>{stage.progressLabel}</span>
+            <div className="pb">
+              <i style={{ width: `${Math.max(0, Math.min(100, stage.progress))}%` }} />
             </div>
-          ))}
-        </div>
+          </div>
+        ) : null}
         {stage.recentMerges && stage.recentMerges.length > 0 ? (
           <div className="recent-merges">
             <div className="recent-merges-title">最近合入</div>

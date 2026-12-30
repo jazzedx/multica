@@ -38,13 +38,13 @@ function KpiCard({ kpi }: { kpi: AiDeliveryKpi }) {
           {ring != null ? (
             <div className="kpi-ring" style={{ "--pct": ring } as CSSProperties}>
               <svg viewBox="0 0 44 44" aria-hidden="true">
-                <circle cx="22" cy="22" r="17" fill="none" stroke="var(--border)" strokeWidth="4" />
+                <circle cx="22" cy="22" r="17" fill="none" stroke="var(--line)" strokeWidth="4" />
                 <circle
                   cx="22"
                   cy="22"
                   r="17"
                   fill="none"
-                  stroke="var(--purple)"
+                  stroke="var(--blue)"
                   strokeWidth="4"
                   strokeLinecap="round"
                   strokeDasharray={`${(ring / 100) * 106.8} 106.8`}

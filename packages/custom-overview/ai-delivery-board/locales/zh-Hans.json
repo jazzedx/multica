@@ -31,5 +31,8 @@
   "coverage_title": "测试覆盖率",
   "nav_mr_test": "MR → 测试",
   "nav_bug_return": "← 缺陷回流",
-  "parallel_label": "并行 5/5"
+  "parallel_label": "并行 5/5",
+  "pipeline_title": "多智能体协同流水线",
+  "workflow_label": "工作流",
+  "workflow_all": "全部工作流"
 }

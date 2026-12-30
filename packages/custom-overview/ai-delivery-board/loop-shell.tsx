@@ -9,6 +9,7 @@ import type {
   AiDeliveryWorkItem,
 } from "./ai-delivery-board-model";
 import { AgentAvatar } from "./agent-avatar";
+import { BotGlyph } from "./bot-glyph";
 import { useAiDeliveryBoardT } from "./i18n";
 
 function WorkItem({ item, tone }: { item: AiDeliveryWorkItem; tone: "blue" | "red" }) {
@@ -44,7 +45,7 @@ function HubColumn({ hub }: { hub: AiDeliveryHub }) {
   return (
     <aside className="hub-col">
       <div className="hub-card" data-flow="hub" data-bus="hub">
-        <AgentAvatar name={hub.title} avatarUrl={hub.avatarUrl} status={hub.status} size="lg" />
+        <BotGlyph size={72} tone="blue" />
         <div className="hub-title">{hub.title}</div>
         <div className="hub-sub">{hub.subtitle}</div>
       </div>
@@ -109,6 +110,7 @@ function WorkGroupCard({ group }: { group: AiDeliveryWorkGroup }) {
 function GateCard({ gate }: { gate: AiDeliveryGate }) {
   return (
     <aside className="ci-card" data-flow="ci" data-bus="ci">
+      <BotGlyph size={64} tone="purple" />
       <div className="ci-head">
         <div>
           <div className="ci-title">{gate.title}</div>

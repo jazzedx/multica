@@ -150,44 +150,53 @@ export function FlowOverlay({
         {layout.gray.map((points, index) => (
           <path
             key={`gray-${index}`}
+            className="flow-weak"
             d={roundedPath(points, 4)}
             fill="none"
             stroke="var(--ai-flow-weak)"
-            strokeWidth={1}
+            strokeWidth={1.6}
             strokeLinecap="round"
             strokeLinejoin="round"
+            strokeDasharray="2 5"
           />
         ))}
-        {layout.magenta.map((route) => (
-          <g key={route.id} data-flow-line={route.id}>
-            <path
-              d={roundedPath(route.points, 10)}
-              fill="none"
-              stroke="var(--ai-flow)"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              className="flow-pulse"
-              d={roundedPath(route.points, 10)}
-              fill="none"
-              stroke="var(--ai-flow-highlight)"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeDasharray="14 86"
-            />
-            <path
-              d={arrowPath(route.points)}
-              fill="none"
-              stroke="var(--ai-flow)"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </g>
-        ))}
+        {layout.magenta.map((route) => {
+          const isReturn = route.id === "bug-return";
+          return (
+            <g key={route.id} data-flow-line={route.id}>
+              <path
+                d={roundedPath(route.points, 10)}
+                fill="none"
+                stroke={isReturn ? "var(--ai-flow-return)" : "var(--ai-flow-line)"}
+                strokeWidth={isReturn ? 3 : 5.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeDasharray={isReturn ? "6 5" : undefined}
+                className={isReturn ? "flow-return" : undefined}
+              />
+              {isReturn ? null : (
+                <path
+                  className="flow-pulse"
+                  d={roundedPath(route.points, 10)}
+                  fill="none"
+                  stroke="var(--ai-flow-highlight)"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray="3 19"
+                />
+              )}
+              <path
+                d={arrowPath(route.points, isReturn ? 8 : 9)}
+                fill="none"
+                stroke={isReturn ? "var(--ai-flow-return)" : "var(--ai-flow)"}
+                strokeWidth={isReturn ? 2.5 : 2.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          );
+        })}
       </svg>
       <div className="flow-labels" aria-hidden="true">
         {layout.magenta.map((route) => {
@@ -196,7 +205,7 @@ export function FlowOverlay({
           return (
             <span
               key={route.id}
-              className="flow-label"
+              className={`flow-label${route.id === "bug-return" ? " is-return" : ""}`}
               data-flow-label={route.id}
               style={{ left: route.labelAt[0], top: route.labelAt[1] }}
             >

@@ -31,5 +31,8 @@
   "coverage_title": "Test coverage",
   "nav_mr_test": "MR → Test",
   "nav_bug_return": "← Bug return",
-  "parallel_label": "5/5 parallel"
+  "parallel_label": "5/5 parallel",
+  "pipeline_title": "Multi-agent delivery pipeline",
+  "workflow_label": "Workflow",
+  "workflow_all": "All workflows"
 }

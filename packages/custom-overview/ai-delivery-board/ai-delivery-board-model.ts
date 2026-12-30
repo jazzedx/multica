@@ -169,6 +169,8 @@ export interface AiDeliveryDeliveryStage {
   summaryTitle: string;
   summaryChecks: string[];
   recentMerges?: { id: string; title: string; time: string }[];
+  progress?: number;
+  progressLabel?: string;
 }
 
 export interface AiDeliveryClosureRule {
@@ -184,8 +186,16 @@ export interface AiDeliveryEvent {
   tone: "blue" | "green" | "amber" | "red";
 }
 
+export interface AiDeliveryWorkflowOption {
+  name: string;
+  count: number;
+  isDefault?: boolean;
+}
+
 export interface AiDeliverySnapshot {
   generatedAt: string;
+  workflow?: string;
+  workflows?: AiDeliveryWorkflowOption[];
   summary?: string;
   workspaceTotal: number;
   kpis: AiDeliveryKpi[];
