@@ -1,3 +1,5 @@
+import type { CompanyUsageModel } from "@multica/core/company-usage";
+
 export type AiDeliveryAgentStatus = "online" | "idle";
 
 export type AiDeliveryTone =
@@ -33,7 +35,8 @@ export interface AiDeliveryKpi {
   icon: string;
   tone: AiDeliveryTone;
   side: AiDeliveryKpiSide[];
-  ring?: number;
+  ring?: number | null;
+  spark?: number[];
 }
 
 export interface AiDeliveryStageNavStage {
@@ -153,6 +156,7 @@ export interface AiDeliveryTestStage {
   status: string;
   agents: AiDeliveryTestAgent[];
   coverage: { value: number; label: string }[];
+  coverageTitle?: string;
 }
 
 export interface AiDeliveryDeliveryStage {
@@ -198,6 +202,10 @@ export interface AiDeliverySnapshot {
     closureRule: AiDeliveryClosureRule;
   };
   events: AiDeliveryEvent[];
+  /** Model usage rows used by the client to price today's and the total cost. */
+  modelsToday?: CompanyUsageModel[];
+  modelsTotal?: CompanyUsageModel[];
+  todayMerged?: number;
 }
 
 export const AI_DELIVERY_AUTO_REFRESH_MS = 5_000;

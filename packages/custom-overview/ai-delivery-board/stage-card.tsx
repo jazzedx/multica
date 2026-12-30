@@ -1,6 +1,5 @@
 "use client";
 
-import { Check } from "@multica/ui/icons";
 import type { AiDeliveryStage } from "./ai-delivery-board-model";
 import { AgentAvatar } from "./agent-avatar";
 import { useAiDeliveryBoardT } from "./i18n";
@@ -64,13 +63,6 @@ export function StageCard({
                   <span className="agent-name">{agent.name}</span>
                   <span className="agent-desc">{agent.desc}</span>
                 </span>
-                {agent.done ? (
-                  <span className="agent-ok">
-                    <Check aria-hidden="true" />
-                  </span>
-                ) : (
-                  <span className="agent-dot" />
-                )}
               </div>
             ))}
           </div>

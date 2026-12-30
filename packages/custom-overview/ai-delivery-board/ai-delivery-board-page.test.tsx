@@ -38,6 +38,15 @@ vi.mock("../platform-board/use-platform-board-access", () => ({
 vi.mock("@multica/core/workspace/avatar-url", () => ({
   resolvePublicFileUrl: (url: string | null | undefined) => url ?? null,
 }));
+vi.mock("./queries", async () => {
+  const { AI_DELIVERY_MOCK } = await import("./ai-delivery-board-mock");
+  return {
+    aiDeliveryBoardOptions: () => ({
+      queryKey: ["ai-delivery-board-test"],
+      queryFn: () => Promise.resolve(AI_DELIVERY_MOCK),
+    }),
+  };
+});
 vi.mock("@multica/views/i18n", async () => {
   const zh = (await import("./locales/zh-Hans.json")).default as Record<string, unknown>;
   const lookup = (obj: unknown, path: string): unknown =>

@@ -1,8 +1,8 @@
 import type { AiDeliverySnapshot } from "./ai-delivery-board-model";
 
-// Mock data for the AI delivery board. The board reads this snapshot through
-// queries.ts; replacing the query function with the real endpoint later keeps
-// the components unchanged. Agent avatars use the system avatar URLs.
+// Fixture for the AI delivery board's unit tests and local previews. The live
+// board reads GET /api/company/ai-delivery-board (see queries.ts); the fixture
+// keeps the same snapshot shape as the real API contract.
 export const AI_DELIVERY_MOCK = {
 
   generatedAt: "2026-12-30T09:41:07+08:00",

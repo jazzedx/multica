@@ -50,7 +50,7 @@
   --ai-flow-text: color-mix(in srgb, var(--ai-flow) 80%, var(--foreground));
   --shadow: var(--surface-shadow);
   color: var(--text);
-  font-size: calc(11px * var(--font-scale, 1));
+  font-size: calc(14px * var(--font-scale, 1));
   line-height: 1.4;
 }
 .ai-delivery-board * { box-sizing: border-box; }
@@ -79,11 +79,11 @@
   background: var(--ai-green-bg);
   border: 1px solid var(--ai-green-border);
   color: var(--ai-green-text);
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
 }
-.ai-delivery-board .refresh-hint { font-size: calc(9px * var(--font-scale, 1)); color: var(--faint); }
+.ai-delivery-board .refresh-hint { font-size: calc(11.5px * var(--font-scale, 1)); color: var(--faint); }
 .ai-delivery-board .ghost-btn {
   height: 26px;
   padding: 0 9px;
@@ -91,7 +91,7 @@
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-2);
-  font-size: calc(9.5px * var(--font-scale, 1));
+  font-size: calc(12.5px * var(--font-scale, 1));
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -166,7 +166,7 @@
 }
 
 .ai-delivery-board .kpi-label {
-  font-size: calc(9.5px * var(--font-scale, 1));
+  font-size: calc(12.5px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--text-2);
   white-space: nowrap;
@@ -188,14 +188,14 @@
 }
 
 .ai-delivery-board .kpi-value {
-  font-size: calc(20px * var(--font-scale, 1));
+  font-size: calc(26px * var(--font-scale, 1));
   line-height: 1.1;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .ai-delivery-board .kpi-unit {
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   color: var(--muted);
 }
 
@@ -213,7 +213,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--muted);
   white-space: nowrap;
 }
@@ -255,7 +255,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   font-weight: 700;
   color: var(--purple);
 }
@@ -280,7 +280,7 @@
 
 /* ---------- 阶段导航 ---------- */
 .ai-delivery-board .stage-nav {
-  min-height: 46px;
+  min-height: 50px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 13px;
@@ -289,14 +289,14 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  overflow: hidden;
+  overflow-x: auto;
 }
 
 .ai-delivery-board .nav-title {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: calc(10px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
   padding-right: 3px;
@@ -313,11 +313,11 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 30px;
+  height: 34px;
   padding: 0 9px 0 4px;
   border-radius: 999px;
   border: 1px solid;
-  font-size: calc(10px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
 }
@@ -367,7 +367,7 @@
   display: grid;
   place-items: center;
   color: var(--surface);
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 700;
   background: var(--green);
   flex: none;
@@ -381,12 +381,12 @@
 .ai-delivery-board .stage-num.red { background: var(--ai-stage-fix); }
 
 .ai-delivery-board .stage-name {
-  font-size: calc(10px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 700;
 }
 
 .ai-delivery-board .stage-meta {
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(9.5px * var(--font-scale, 1));
   font-weight: 500;
   opacity: 0.78;
 }
@@ -395,7 +395,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
 }
@@ -426,7 +426,7 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(9.5px * var(--font-scale, 1));
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
@@ -476,7 +476,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: calc(9.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--green);
   white-space: nowrap;
@@ -487,7 +487,7 @@
 .ai-delivery-board .board {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) 96px minmax(0, 1.85fr) 68px minmax(0, 0.9fr);
+  grid-template-columns: minmax(0, 1.05fr) 110px minmax(0, 1.8fr) 78px minmax(0, 1.05fr);
   align-items: stretch;
   flex: 1;
   min-height: 0;
@@ -564,7 +564,7 @@
   display: grid;
   place-items: center;
   color: var(--surface);
-  font-size: calc(10px * var(--font-scale, 1));
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 700;
   background: var(--green);
   flex: none;
@@ -584,7 +584,7 @@
 
 .ai-delivery-board .stage-heading h2 {
   margin: 0;
-  font-size: calc(13.5px * var(--font-scale, 1));
+  font-size: calc(17.5px * var(--font-scale, 1));
   line-height: 1.2;
   font-weight: 700;
   white-space: nowrap;
@@ -592,7 +592,7 @@
 
 .ai-delivery-board .stage-heading p {
   margin: 2px 0 0;
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -601,7 +601,7 @@
 
 .ai-delivery-board .pill {
   flex: none;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 999px;
@@ -619,7 +619,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--green);
   white-space: nowrap;
@@ -655,7 +655,7 @@
 }
 
 .ai-delivery-board .col-label {
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--faint);
   letter-spacing: 0.04em;
@@ -700,13 +700,13 @@
 }
 
 .ai-delivery-board .input-name {
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
 }
 
 .ai-delivery-board .input-count {
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 700;
   white-space: nowrap;
 }
@@ -799,7 +799,7 @@
 }
 
 .ai-delivery-board .agent-name {
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -807,7 +807,7 @@
 }
 
 .ai-delivery-board .agent-desc {
-  font-size: calc(7.8px * var(--font-scale, 1));
+  font-size: calc(10px * var(--font-scale, 1));
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -854,12 +854,12 @@
 }
 
 .ai-delivery-board .output-title {
-  font-size: calc(11px * var(--font-scale, 1));
+  font-size: calc(14.5px * var(--font-scale, 1));
   font-weight: 700;
 }
 
 .ai-delivery-board .output-meta {
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--faint);
   margin-top: 1px;
 }
@@ -874,7 +874,7 @@
 }
 
 .ai-delivery-board .output-checks li {
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   color: var(--text-2);
   padding-left: 11px;
   position: relative;
@@ -907,7 +907,7 @@
   background: var(--ai-amber-bg);
   border: 1px solid var(--ai-amber-border);
   color: var(--ai-amber-text);
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
 }
 
@@ -936,7 +936,7 @@
 
 .ai-delivery-board .loop-shell-heading h2 {
   margin: 0;
-  font-size: calc(13.5px * var(--font-scale, 1));
+  font-size: calc(17.5px * var(--font-scale, 1));
   line-height: 1.2;
   font-weight: 700;
   white-space: nowrap;
@@ -944,7 +944,7 @@
 
 .ai-delivery-board .loop-shell-heading p {
   margin: 2px 0 0;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -996,12 +996,12 @@
 }
 
 .ai-delivery-board .hub-title {
-  font-size: calc(12px * var(--font-scale, 1));
+  font-size: calc(15.5px * var(--font-scale, 1));
   font-weight: 700;
 }
 
 .ai-delivery-board .hub-sub {
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--muted);
   line-height: 1.35;
 }
@@ -1016,7 +1016,7 @@
   background: var(--ai-blue-bg);
   border: 1px solid var(--ai-blue-border);
   color: var(--ai-blue-text);
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1043,17 +1043,17 @@
 
 .ai-delivery-board .hub-stat b {
   display: block;
-  font-size: calc(15px * var(--font-scale, 1));
+  font-size: calc(19.5px * var(--font-scale, 1));
   line-height: 1.15;
 }
 
 .ai-delivery-board .hub-stat span {
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   color: var(--muted);
 }
 
 .ai-delivery-board .hub-meta {
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   color: var(--muted);
   text-align: center;
   line-height: 1.4;
@@ -1061,7 +1061,7 @@
 
 .ai-delivery-board .queue-title {
   margin-top: 2px;
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--muted);
 }
@@ -1080,7 +1080,7 @@
   background: var(--surface-soft);
   border-radius: 8px;
   padding: 5px 6px;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   white-space: nowrap;
   overflow: hidden;
 }
@@ -1144,7 +1144,7 @@
 
 .ai-delivery-board .loop-heading h3 {
   margin: 0;
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(16px * var(--font-scale, 1));
   line-height: 1.2;
   font-weight: 700;
   white-space: nowrap;
@@ -1152,7 +1152,7 @@
 
 .ai-delivery-board .loop-heading p {
   margin: 2px 0 0;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1189,7 +1189,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: calc(9.5px * var(--font-scale, 1));
+  font-size: calc(12.5px * var(--font-scale, 1));
   white-space: nowrap;
   overflow: hidden;
 }
@@ -1205,7 +1205,7 @@
 
 .ai-delivery-board .work-id {
   color: var(--faint);
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
 }
 
 .ai-delivery-board .work-name {
@@ -1214,7 +1214,7 @@
 
 .ai-delivery-board .work-meta {
   color: var(--muted);
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1223,7 +1223,7 @@
   margin-left: auto;
   font-weight: 700;
   color: var(--blue);
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
 }
 
 .ai-delivery-board .work-item.tone-red .work-pct {
@@ -1237,7 +1237,7 @@
 }
 
 .ai-delivery-board .step {
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   line-height: 1.4;
   padding: 1px 5px;
   border-radius: 999px;
@@ -1286,7 +1286,7 @@
 }
 
 .ai-delivery-board .work-log {
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1306,12 +1306,12 @@
 }
 
 .ai-delivery-board .ci-title {
-  font-size: calc(11px * var(--font-scale, 1));
+  font-size: calc(14.5px * var(--font-scale, 1));
   font-weight: 700;
 }
 
 .ai-delivery-board .ci-sub {
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   color: var(--faint);
   margin-top: 1px;
 }
@@ -1352,14 +1352,14 @@
 
 .ai-delivery-board .ci-copy b {
   display: block;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
 }
 
 .ai-delivery-board .ci-copy small {
   display: block;
-  font-size: calc(7.5px * var(--font-scale, 1));
+  font-size: calc(10px * var(--font-scale, 1));
   color: var(--muted);
   white-space: nowrap;
 }
@@ -1368,7 +1368,7 @@
   border-top: 1px dashed var(--border);
   padding-top: 6px;
   text-align: center;
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   color: var(--faint);
 }
 
@@ -1387,7 +1387,7 @@
   align-items: center;
   gap: 6px;
   padding: 6px 9px;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
   line-height: 1.3;
 }
@@ -1405,7 +1405,7 @@
 
 .ai-delivery-board .closure-badge {
   flex: none;
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   font-weight: 700;
   color: var(--surface);
   padding: 2px 5px;
@@ -1446,7 +1446,7 @@
 }
 
 .ai-delivery-board .coverage-heading {
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--muted);
   text-align: center;
@@ -1471,7 +1471,7 @@
 
 .ai-delivery-board .test-queue {
   margin-left: 5px;
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--ai-cyan-text);
   background: var(--ai-cyan-bg);
@@ -1511,13 +1511,13 @@
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: calc(13px * var(--font-scale, 1));
+  font-size: calc(17px * var(--font-scale, 1));
   font-weight: 700;
   color: var(--cyan);
 }
 
 .ai-delivery-board .coverage-label {
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--muted);
 }
 
@@ -1546,13 +1546,13 @@
 
 .ai-delivery-board .delivery-count b {
   display: block;
-  font-size: calc(20px * var(--font-scale, 1));
+  font-size: calc(26px * var(--font-scale, 1));
   line-height: 1.15;
   color: var(--ai-green-text);
 }
 
 .ai-delivery-board .delivery-count span {
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--muted);
 }
 
@@ -1565,7 +1565,7 @@
 }
 
 .ai-delivery-board .delivery-summary-title {
-  font-size: calc(9.5px * var(--font-scale, 1));
+  font-size: calc(12.5px * var(--font-scale, 1));
   font-weight: 700;
   margin-bottom: 5px;
 }
@@ -1574,7 +1574,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   margin-top: 3px;
 }
 
@@ -1603,7 +1603,7 @@
   gap: 12px;
   padding: 0 12px;
   overflow: hidden;
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(11.5px * var(--font-scale, 1));
 }
 
 .ai-delivery-board .events-label {
@@ -1646,7 +1646,7 @@
 }
 
 .ai-delivery-board .event-tag {
-  font-size: calc(8px * var(--font-scale, 1));
+  font-size: calc(10.5px * var(--font-scale, 1));
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 999px;
@@ -1681,7 +1681,7 @@
   background: var(--surface);
   border: 1px solid var(--ai-flow-border);
   color: var(--ai-flow-text);
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 700;
   line-height: 1;
   padding: 4px 6px;
@@ -1707,10 +1707,10 @@
 
 @container ai-board (max-width: 1599px) {
   .ai-delivery-board .board {
-    grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1.85fr) 48px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.05fr) 104px minmax(0, 1.75fr) 74px minmax(0, 1.05fr);
   }
   .ai-delivery-board .loop-body {
-    grid-template-columns: 140px minmax(0, 1fr) 96px;
+    grid-template-columns: 140px minmax(0, 1fr) 100px;
     column-gap: 16px;
   }
   .ai-delivery-board .stage-body {
@@ -1721,21 +1721,17 @@
     padding: 3px;
   }
   .ai-delivery-board .agent-name {
-    font-size: calc(7.8px * var(--font-scale, 1));
+    font-size: calc(11px * var(--font-scale, 1));
+  }
+  .ai-delivery-board .agent-desc {
+    font-size: calc(10px * var(--font-scale, 1));
   }
   .ai-delivery-board .kpi-hint {
     display: none;
   }
-  .ai-delivery-board .agent-desc {
-    font-size: calc(7.4px * var(--font-scale, 1));
-  }
-  .ai-delivery-board .agent-ok {
-    width: 11px;
-    height: 11px;
-  }
   .ai-delivery-board .flow-label {
-    font-size: calc(7.5px * var(--font-scale, 1));
-    padding: 3px 4px;
+    font-size: calc(10.5px * var(--font-scale, 1));
+    padding: 3px 5px;
   }
   .ai-delivery-board .kpi-row {
     gap: 8px;

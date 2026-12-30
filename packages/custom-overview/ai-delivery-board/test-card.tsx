@@ -36,7 +36,7 @@ export function TestCard({ stage }: { stage: AiDeliveryTestStage }) {
             </div>
           ))}
         </div>
-        <div className="coverage-heading">{t(($) => $.coverage_title)}</div>
+        <div className="coverage-heading">{stage.coverageTitle ?? t(($) => $.coverage_title)}</div>
         <div className="coverage-row">
           {stage.coverage.map((item) => (
             <div key={item.label} className="coverage-item">

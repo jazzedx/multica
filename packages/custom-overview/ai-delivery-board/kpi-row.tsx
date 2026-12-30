@@ -4,22 +4,21 @@ import type { CSSProperties } from "react";
 import type { AiDeliveryKpi } from "./ai-delivery-board-model";
 import { KPI_ICONS } from "./icons";
 
-function Sparkline({ label }: { label: string }) {
+function Sparkline({ label, values }: { label: string; values?: number[] }) {
+  const series = values && values.length > 1 ? values : [0, 0, 0, 0, 0, 0, 0];
+  const max = Math.max(...series, 1);
+  const points = series.map((value, index) => {
+    const x = series.length > 1 ? 1 + (index / (series.length - 1)) * 62 : 32;
+    const y = 20 - (value / max) * 16;
+    return `${x.toFixed(1)} ${y.toFixed(1)}`;
+  });
+  const line = points.map((point, index) => `${index === 0 ? "M" : "L"}${point}`).join(" ");
   return (
     <div className="kpi-side spark-wrap">
       <span className="kpi-side-label">{label}</span>
       <svg className="spark" viewBox="0 0 64 22" preserveAspectRatio="none" aria-hidden="true">
-        <path
-          d="M1 17 C8 15, 10 10, 17 12 S 27 18, 33 11 S 43 4, 49 8 S 58 5, 63 2"
-          fill="none"
-          stroke="var(--teal)"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-        <path
-          d="M1 17 C8 15, 10 10, 17 12 S 27 18, 33 11 S 43 4, 49 8 S 58 5, 63 2 L63 22 L1 22Z"
-          fill="url(#ai-spark-fill)"
-        />
+        <path d={line} fill="none" stroke="var(--teal)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d={`${line} L63 22 L1 22Z`} fill="url(#ai-spark-fill)" />
         <defs>
           <linearGradient id="ai-spark-fill" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="var(--teal)" stopOpacity="0.18" />
@@ -71,7 +70,7 @@ function KpiCard({ kpi }: { kpi: AiDeliveryKpi }) {
       <div className="kpi-side-wrap">
         {kpi.side.map((side, index) =>
           side.tone === "spark" ? (
-            <Sparkline key={index} label={side.label} />
+            <Sparkline key={index} label={side.label} values={kpi.spark} />
           ) : (
             <div key={index} className={`kpi-side ${side.tone === "green" ? "is-green" : ""}`}>
               <span className="kpi-side-label">{side.label}</span>

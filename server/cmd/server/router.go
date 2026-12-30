@@ -3339,6 +3339,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Use(handler.RequireHumanActor)
 				r.Get("/access", h.GetCompanyAccess)
 				r.Get("/member-activity", h.GetCompanyMemberActivity)
+				r.Get("/ai-delivery-board", h.GetAiDeliveryBoard)
 			})
 
 			// WeLink notification settings (VTX-329 A-1): the global

@@ -71,8 +71,8 @@ export function AiDeliveryBoardPage() {
   const header = (
     <PageHeader>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 self-stretch">
-        <h1 className="flex min-w-0 items-center gap-2 text-body font-medium">
-          <Bot aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <h1 className="flex min-w-0 items-center gap-2 text-title font-medium">
+          <Bot aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
           <span className="truncate">{t(($) => $.title)}</span>
         </h1>
         <span className="live-pill">
@@ -188,7 +188,7 @@ export function AiDeliveryBoardPage() {
       >
         <div
           data-testid="board-content"
-          className="ai-board-canvas mx-auto w-full max-w-400"
+          className="ai-board-canvas mx-auto w-full w-full"
         >
           <AiDeliveryBoardView snapshot={data} />
         </div>
@@ -207,7 +207,7 @@ export function AiDeliveryBoardPage() {
 function BoardLoading({ label }: { label: string }) {
   return (
     <div
-      className="ai-board-canvas mx-auto w-full max-w-400"
+      className="ai-board-canvas mx-auto w-full w-full"
       data-testid="board-loading"
       role="status"
       aria-label={label}
