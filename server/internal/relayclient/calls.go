@@ -448,6 +448,7 @@ func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, c
 	var body io.Reader
 	issued := ""
 	code := ""
+	upstreamStatus := 0
 	if callErr == nil && res != nil {
 		status = res.StatusCode
 		media = res.Header.Get("Content-Type")
@@ -486,6 +487,7 @@ func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, c
 			body, media = bytes.NewReader(data), "application/json"
 		case errors.As(callErr, &upstream):
 			status = upstream.Status
+			upstreamStatus = upstream.Status
 		}
 		if code != "" {
 			data, _ := json.Marshal(map[string]string{"error": code})
@@ -494,9 +496,10 @@ func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, c
 
 	}
 	ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
-	if ws.WriteJSON(relayprotocol.Response{Type: "response", Status: status, ContentType: media, ActivityNextPage: nextPage, Token: issued}) != nil {
+	if ws.WriteJSON(relayprotocol.Response{Type: "response", Status: status, ContentType: media, ActivityNextPage: nextPage, Token: issued, UpstreamStatus: upstreamStatus}) != nil {
 		return
 	}
+	endErr := ""
 	if body != nil {
 		buf := make([]byte, relayprotocol.MaxFrameBytes)
 		for {
@@ -511,10 +514,11 @@ func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, c
 				break
 			}
 			if err != nil {
-				return
+				endErr = "upstream response interrupted"
+				break
 			}
 		}
 	}
 	ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
-	ws.WriteJSON(relayprotocol.End{Type: "end"})
+	ws.WriteJSON(relayprotocol.End{Type: "end", Error: endErr})
 }

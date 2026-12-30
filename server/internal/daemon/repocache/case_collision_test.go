@@ -389,3 +389,52 @@ func TestSyncSkipsCaseCollidingRefsOnCaseInsensitiveFS(t *testing.T) {
 		t.Error("CreateWorktree returned an empty branch name")
 	}
 }
+
+// TestCloneBareWithCaseCollisionSkipsOnCaseInsensitiveFS covers the cold-clone
+// path: git clone itself fails the whole fetch transaction on a remote with
+// DEV/dev refs, before the fetch-only fallback can run.
+func TestCloneBareWithCaseCollisionSkipsOnCaseInsensitiveFS(t *testing.T) {
+	root := t.TempDir()
+	if !dirIsCaseInsensitive(t, root) {
+		t.Skip("requires a case-insensitive filesystem")
+	}
+	source, _ := createCaseCollidingSourceRepo(t)
+	url := "file://" + filepath.ToSlash(source)
+	dest := filepath.Join(root, "cold.git")
+	if err := cloneBareWithCaseCollisionSkips(context.Background(), url, dest, false, testLogger()); err != nil {
+		t.Fatalf("cloneBareWithCaseCollisionSkips: %v", err)
+	}
+	originRefs := refsOf(t, dest, "refs/remotes/origin/")
+	for _, want := range []string{"refs/remotes/origin/DEV", "refs/remotes/origin/main"} {
+		if !containsString(originRefs, want) {
+			t.Errorf("origin refs %v missing %q", originRefs, want)
+		}
+	}
+	if containsString(originRefs, "refs/remotes/origin/dev") {
+		t.Errorf("origin refs %v contain the skipped colliding ref", originRefs)
+	}
+	if got := refsOf(t, dest, "refs/tags/"); !containsString(got, "refs/tags/T1") || containsString(got, "refs/tags/t1") {
+		t.Errorf("tag refs = %v, want T1 only", got)
+	}
+}
+
+func TestCloneBareWithCaseCollisionSkipsFetchesRefsAndTags(t *testing.T) {
+	t.Parallel()
+	source := createTestRepo(t)
+	runGitAuthored(t, source, "tag", "v1.0")
+	url := "file://" + filepath.ToSlash(source)
+	dest := filepath.Join(t.TempDir(), "cold.git")
+	if err := cloneBareWithCaseCollisionSkips(context.Background(), url, dest, false, testLogger()); err != nil {
+		t.Fatalf("cloneBareWithCaseCollisionSkips: %v", err)
+	}
+	originRefs := refsOf(t, dest, "refs/remotes/origin/")
+	if len(originRefs) == 0 {
+		t.Fatal("no origin refs fetched")
+	}
+	if tags := refsOf(t, dest, "refs/tags/"); !containsString(tags, "refs/tags/v1.0") {
+		t.Fatalf("tags = %v, want v1.0", tags)
+	}
+	if head := bareHeadBranchContext(context.Background(), dest); head == "" {
+		t.Fatal("bare HEAD not set to a valid default branch")
+	}
+}

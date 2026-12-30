@@ -11119,7 +11119,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if !botMode {
 		applyCommitIdentityEnv(agentEnv, task)
 	}
-	relayConfigKeys := applyRelayGitEnv(agentEnv, task.RelayGitTokens)
+	relayConfigKeys := applyRelayGitEnvWithFile(agentEnv, task.RelayGitTokens, filepath.Join(taskTempDir, "relay.gitconfig"))
 	managedGHActive := !ghShimReady && managedGHToken != "" && !customSetsGHToken && agentEnv["GH_TOKEN"] == managedGHToken
 	gitHubCLIAuthMode := execenv.GitHubCLIAuthDefault
 

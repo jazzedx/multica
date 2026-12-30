@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -147,6 +148,16 @@ func disableInteractiveGitCredentials(env map[string]string) {
 }
 
 func applyRelayGitEnv(env map[string]string, tokens map[string]string) []string {
+	return applyRelayGitEnvWithFile(env, tokens, "")
+}
+
+// relayGitEnvBudget keeps the env-scoped config well under Windows' 32,767
+// character variable limit. A project can attach dozens of repositories; one
+// GIT_CONFIG_PARAMETERS value with an Authorization header per repository
+// quickly grows past that limit and is truncated or dropped before git sees it.
+const relayGitEnvBudget = 16 << 10
+
+func applyRelayGitEnvWithFile(env map[string]string, tokens map[string]string, configPath string) []string {
 	if len(tokens) == 0 {
 		return nil
 	}
@@ -167,10 +178,83 @@ func applyRelayGitEnv(env map[string]string, tokens map[string]string) []string 
 			gitenv.Pair{Key: "http." + raw + ".followRedirects", Value: "false"},
 		)
 	}
+	if configPath != "" && relayGitPairsSize(pairs) > relayGitEnvBudget {
+		if err := writeRelayGitConfig(env, pairs, configPath); err == nil {
+			env["GIT_CONFIG_GLOBAL"] = configPath
+			return []string{"GIT_CONFIG_GLOBAL"}
+		}
+	}
 	// AppendPairs repairs any malformed counted config inherited from the
 	// daemon environment (for example an empty GIT_CONFIG_KEY_<n>) instead of
 	// numbering new entries after a broken count.
 	return gitenv.AppendPairs(env, os.Environ(), pairs)
+}
+
+func relayGitPairsSize(pairs []gitenv.Pair) int {
+	size := 0
+	for _, p := range pairs {
+		size += len(p.Key) + len(p.Value) + 4
+	}
+	return size
+}
+
+// writeRelayGitConfig writes the relay headers into a per-task config file
+// (mode 0600, inside the task's private temp directory) and keeps the user's
+// own global config by including it first. The file replaces GIT_CONFIG_GLOBAL
+// for this task only; the system config is still read normally.
+func writeRelayGitConfig(env map[string]string, pairs []gitenv.Pair, path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	var includes []string
+	existing := strings.TrimSpace(env["GIT_CONFIG_GLOBAL"])
+	if existing == "" {
+		existing = strings.TrimSpace(os.Getenv("GIT_CONFIG_GLOBAL"))
+	}
+	if existing != "" && existing != "/dev/null" {
+		includes = append(includes, existing)
+	} else {
+		includes = append(includes, "~/.gitconfig", "~/.config/git/config")
+	}
+	var b strings.Builder
+	if len(includes) > 0 {
+		b.WriteString("[include]\n")
+		for _, include := range includes {
+			b.WriteString("\tpath = \"")
+			b.WriteString(gitConfigEscape(include))
+			b.WriteString("\"\n")
+		}
+	}
+	for _, p := range pairs {
+		switch {
+		case strings.HasPrefix(p.Key, "http.") && strings.HasSuffix(p.Key, ".extraHeader"):
+			url := strings.TrimSuffix(strings.TrimPrefix(p.Key, "http."), ".extraHeader")
+			b.WriteString("[http \"")
+			b.WriteString(gitConfigEscape(url))
+			b.WriteString("\"]\n\textraHeader = ")
+			b.WriteString(gitConfigEscape(p.Value))
+			b.WriteByte('\n')
+		case strings.HasPrefix(p.Key, "http.") && strings.HasSuffix(p.Key, ".followRedirects"):
+			url := strings.TrimSuffix(strings.TrimPrefix(p.Key, "http."), ".followRedirects")
+			b.WriteString("[http \"")
+			b.WriteString(gitConfigEscape(url))
+			b.WriteString("\"]\n\tfollowRedirects = ")
+			b.WriteString(gitConfigEscape(p.Value))
+			b.WriteByte('\n')
+		case strings.HasPrefix(p.Key, "credential.") && strings.HasSuffix(p.Key, ".helper"):
+			origin := strings.TrimSuffix(strings.TrimPrefix(p.Key, "credential."), ".helper")
+			b.WriteString("[credential \"")
+			b.WriteString(gitConfigEscape(origin))
+			b.WriteString("\"]\n\thelper =\n")
+		}
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o600)
+}
+
+func gitConfigEscape(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	return strings.ReplaceAll(s, "\n", `\n`)
 }
 
 // relayGitOrigin returns the scheme and host of a relay repository URL, the

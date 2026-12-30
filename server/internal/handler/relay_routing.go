@@ -324,9 +324,10 @@ func relayAttempt(ctx context.Context, id string, split bool, send func(context.
 	child, cancel := context.WithCancel(ctx)
 	timer := time.AfterFunc(budget, cancel)
 	res, err := send(child, id)
+	stopped := timer.Stop()
 	// Never turn an explicit denial into a retryable timeout if the timer
 	// and response arrive together.
-	if !timer.Stop() && res == nil && errors.Is(err, context.Canceled) {
+	if !stopped && res == nil && errors.Is(err, context.Canceled) {
 		cancel()
 		return nil, context.DeadlineExceeded
 	}

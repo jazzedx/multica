@@ -263,6 +263,9 @@ func (s *Sessions) Dispatch(ctx context.Context, workspaceID, relayID string, re
 	if response.ContentType != "" {
 		headers.Set("Content-Type", response.ContentType)
 	}
+	if response.UpstreamStatus != 0 {
+		headers.Set("X-Multica-Relay-Upstream-Status", strconv.Itoa(response.UpstreamStatus))
+	}
 	return &http.Response{StatusCode: response.Status, Header: headers, Body: result, ContentLength: -1}, nil
 }
 
@@ -356,6 +359,9 @@ func (b *responseBody) Read(p []byte) (int, error) {
 			b.ended = true
 			if json.Unmarshal(data, &end) != nil || end.Type != "end" {
 				return 0, errProtocol
+			}
+			if end.Error != "" {
+				return 0, errors.New("relay response interrupted: " + end.Error)
 			}
 			return 0, io.EOF
 		}

@@ -446,6 +446,14 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 		if res.StatusCode == 502 || res.StatusCode == 503 || res.StatusCode == 504 {
 			stage = relayprotocol.GitDeniedRelayForward
 		}
+		if upstream := res.Header.Get("X-Multica-Relay-Upstream-Status"); upstream != "" {
+			slog.Warn("relay git upstream failed",
+				"status", res.StatusCode,
+				"upstream_status", upstream,
+				"connection_id", conn.ID.String(),
+				"repository", repo,
+			)
+		}
 		logRelayGitDenied(r, stage, "", conn.ID.String(), repo)
 		switch res.StatusCode {
 		case 401:
@@ -465,6 +473,11 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 	w.Header().Set("Content-Type", media)
 	w.WriteHeader(200)
 	if _, err := io.Copy(w, res.Body); err != nil {
+		slog.Warn("relay git response interrupted",
+			"connection_id", conn.ID.String(),
+			"repository", repo,
+			"error", err,
+		)
 		panic(http.ErrAbortHandler)
 	}
 }

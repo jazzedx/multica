@@ -191,6 +191,10 @@ type Response struct {
 	// Token is a service token the station issued during this call for the
 	// personal account; the server caches it for the next call.
 	Token string `json:"token,omitempty"`
+	// UpstreamStatus is the code host's own HTTP status when the station
+	// reports a non-2xx response from it, so the server can distinguish an
+	// upstream 5xx from a relay forwarding failure.
+	UpstreamStatus int `json:"upstream_status,omitempty"`
 }
 
 // IssuedTokenHeader carries an issued token from a station operation to the
@@ -198,5 +202,6 @@ type Response struct {
 const IssuedTokenHeader = "X-Relay-Issued-Token"
 
 type End struct {
-	Type string `json:"type"`
+	Type  string `json:"type"`
+	Error string `json:"error,omitempty"`
 }

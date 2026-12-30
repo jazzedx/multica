@@ -74,6 +74,13 @@ func gitEnvWithConfig(extra [][2]string) []string {
 		}
 	}
 
+	// Git for Windows enforces MAX_PATH unless core.longpaths is enabled, and
+	// gitEnvWithAuth deliberately hides the machine's global/system config
+	// for authenticated remotes. Set it per command so deep task workdirs and
+	// branch ref lock files still work on Windows.
+	if runtime.GOOS == "windows" {
+		extra = append([][2]string{{"core.longpaths", "true"}}, extra...)
+	}
 	idx := strconv.Itoa(existing)
 	env := append(base,
 		"GIT_TERMINAL_PROMPT=0",
@@ -886,12 +893,85 @@ func gitCloneBareWithOptionsContext(ctx context.Context, url, dest string, parti
 	return finishBareCloneContextWithLogger(ctx, dest, logger)
 }
 
+// cloneBareWithCaseCollisionSkips builds a bare cache by init + fetch with
+// negative refspecs for the refs that collide only by case. It is the cold
+// clone counterpart of runRelaySeedFetchContext: `git clone` fails the whole
+// fetch transaction on a case-insensitive filesystem when the remote has
+// DEV and dev branches, before any fetch-only fallback can run.
+func cloneBareWithCaseCollisionSkips(ctx context.Context, url, dest string, partialClone bool, logger *slog.Logger) error {
+	if out, err := runGitCombinedOutputContext(ctx, "init", "--bare", dest); err != nil {
+		os.RemoveAll(dest)
+		return fmt.Errorf("git init --bare: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	if out, err := runGitCombinedOutputContext(ctx, "-C", dest, "remote", "add", "origin", url); err != nil {
+		os.RemoveAll(dest)
+		return fmt.Errorf("add origin remote: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	if err := configureRepoCABundleContext(ctx, dest); err != nil {
+		os.RemoveAll(dest)
+		return err
+	}
+	if partialClone {
+		if err := configurePromisorRemoteContext(ctx, dest); err != nil {
+			os.RemoveAll(dest)
+			return err
+		}
+	}
+	if err := setFetchRefspecContext(ctx, dest, modernFetchRefspec); err != nil {
+		os.RemoveAll(dest)
+		return err
+	}
+	// Fetch tags explicitly; addCaseCollisionFetchExclusions can add a
+	// negative tag refspec when tags collide.
+	if err := addFetchRefspecContext(ctx, dest, "+refs/tags/*:refs/tags/*"); err != nil {
+		os.RemoveAll(dest)
+		return err
+	}
+	skipped, defaultBranch, err := detectCaseCollisionSkips(ctx, dest)
+	if err != nil {
+		os.RemoveAll(dest)
+		return fmt.Errorf("inspect case-colliding refs: %w", err)
+	}
+	if err := addCaseCollisionFetchExclusions(ctx, dest, skipped); err != nil {
+		os.RemoveAll(dest)
+		return err
+	}
+	logCaseCollisionSkips(logger, dest, skipped)
+	if out, err := runGitCombinedOutputContext(ctx, "-C", dest, "fetch", "--atomic", "--prune", "--no-tags", "--no-auto-maintenance", "origin"); err != nil {
+		os.RemoveAll(dest)
+		return fmt.Errorf("git fetch --bare: %s: %w", scrubGitSecrets(strings.TrimSpace(string(out))), err)
+	}
+	refreshOriginHeadContext(ctx, dest)
+	head := defaultBranch
+	if kept, ok := skipped[head]; ok {
+		head = kept
+	}
+	if head != "" {
+		branch := strings.TrimPrefix(head, "refs/heads/")
+		if oid, oidErr := runGitOutputContext(ctx, "-C", dest, "rev-parse", "--verify", "refs/remotes/origin/"+branch); oidErr == nil {
+			_ = runGitContext(ctx, "-C", dest, "update-ref", "refs/heads/"+branch, strings.TrimSpace(string(oid)))
+			_ = runGitContext(ctx, "-C", dest, "symbolic-ref", "HEAD", "refs/heads/"+branch)
+		}
+	}
+	return nil
+}
+
 func cloneBareSource(ctx context.Context, url, dest string, partialClone bool, logger *slog.Logger) error {
 	if partialClone {
 		args := append(caCloneArgs(), "clone", "--bare", "--filter="+partialCloneFilter, url, dest)
 		out, err := runGitCombinedOutputContext(ctx, args...)
 		if err != nil {
 			os.RemoveAll(dest)
+			if ctx.Err() == nil && isCaseCollisionOutput(string(out)) {
+				if logger != nil {
+					logger.Warn("repo cache: clone hit case-colliding refs, retrying without them", "url", url)
+				}
+				if retryErr := cloneBareWithCaseCollisionSkips(ctx, url, dest, partialClone, logger); retryErr == nil {
+					return nil
+				} else {
+					return retryErr
+				}
+			}
 			if ctx.Err() == nil && isPartialCloneUnsupportedOutput(string(out)) {
 				if logger != nil {
 					logger.Info("repo cache: remote rejected partial clone, falling back to full bare clone", "url", url)
@@ -920,6 +1000,9 @@ func gitCloneBareFullContext(ctx context.Context, url, dest string) error {
 	if out, err := runGitCombinedOutputContext(ctx, args...); err != nil {
 		// Clean up partial clone.
 		os.RemoveAll(dest)
+		if ctx.Err() == nil && isCaseCollisionOutput(string(out)) {
+			return cloneBareWithCaseCollisionSkips(ctx, url, dest, false, nil)
+		}
 		return fmt.Errorf("git clone --bare: %s: %w", scrubGitSecrets(strings.TrimSpace(string(out))), err)
 	}
 	return nil
@@ -1569,6 +1652,69 @@ func (c *Cache) suppressRelayCredentialPromptsContext(ctx context.Context, check
 	return nil
 }
 
+// enableCoreLongpathsContext records core.longpaths in a checkout so git
+// processes started inside the workdir (the agent shell, editors, hooks) also
+// accept paths beyond MAX_PATH on Windows. The daemon's own git commands get
+// the same setting through gitEnvWithConfig.
+func enableCoreLongpathsContext(ctx context.Context, repoPath string) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	if out, err := runGitCombinedOutputContext(ctx, "-C", repoPath, "config", "--local", "core.longpaths", "true"); err != nil {
+		return fmt.Errorf("enable core.longpaths: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	return nil
+}
+
+// verifyFullCheckoutContext checks that every tracked, non-skip-worktree file
+// is actually present in the worktree. A checkout can return success while a
+// long path was skipped (or a lazy fetch left a file unwritten); without this
+// check the caller reports a clean checkout that the agent later sees as
+// deleted. Submodule gitlinks (mode 160000) are not expected to be populated
+// by a non-recursive checkout and are ignored.
+func verifyFullCheckoutContext(ctx context.Context, repoPath string) error {
+	missingOut, err := runGitOutputContext(ctx, "-C", repoPath, "ls-files", "-z", "--deleted")
+	if err != nil {
+		return fmt.Errorf("verify checkout: list deleted files: %w", err)
+	}
+	if len(missingOut) == 0 {
+		return nil
+	}
+	stageOut, err := runGitOutputContext(ctx, "-C", repoPath, "ls-files", "--stage", "-z")
+	if err != nil {
+		return fmt.Errorf("verify checkout: list index modes: %w", err)
+	}
+	modes := make(map[string]string)
+	for _, rec := range strings.Split(string(stageOut), "\x00") {
+		if rec == "" {
+			continue
+		}
+		meta, path, ok := strings.Cut(rec, "\t")
+		if !ok {
+			continue
+		}
+		if fields := strings.Fields(meta); len(fields) >= 3 {
+			modes[path] = fields[0]
+		}
+	}
+	var missing []string
+	for _, path := range strings.Split(string(missingOut), "\x00") {
+		if path == "" || modes[path] == "160000" {
+			continue
+		}
+		missing = append(missing, path)
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	shown := missing
+	const maxListed = 5
+	if len(shown) > maxListed {
+		shown = shown[:maxListed]
+	}
+	return fmt.Errorf("checkout incomplete: %d tracked path(s) missing from worktree, e.g. %s", len(missing), strings.Join(shown, ", "))
+}
+
 // materializeWorktreeDeps populates configured gitignored dependencies/caches
 // (`.multica/worktree.toml` or `.worktreeinclude`) into a freshly created
 // worktree. CoW paths are cloned from a lockfile-matched sibling worktree of
@@ -1872,6 +2018,9 @@ func createIsolatedCheckoutContext(ctx context.Context, barePath, repoURL, check
 			_ = os.RemoveAll(checkoutPath)
 		}
 	}()
+	if err := enableCoreLongpathsContext(ctx, checkoutPath); err != nil {
+		return "", err
+	}
 
 	// The origin swap has to happen before the first checkout when the cache
 	// is a partial clone. A local clone links or copies the available objects
@@ -1934,6 +2083,9 @@ func createIsolatedCheckoutContext(ctx context.Context, barePath, repoURL, check
 
 	actualBranch, err := checkoutNewBranchContext(ctx, checkoutPath, branchName, baseCommit)
 	if err != nil {
+		return "", err
+	}
+	if err := verifyFullCheckoutContext(ctx, checkoutPath); err != nil {
 		return "", err
 	}
 	cleanup = false
@@ -2191,6 +2343,12 @@ func createWorktreeWithSparseContext(ctx context.Context, gitRoot, worktreePath,
 			}
 		}
 	}
+	if err == nil {
+		err = enableCoreLongpathsContext(ctx, worktreePath)
+	}
+	if err == nil {
+		err = verifyFullCheckoutContext(ctx, worktreePath)
+	}
 	if err != nil {
 		// A cancelled git is killed before it can clean up, and the leftover
 		// tree would otherwise be reused by every later checkout of this
@@ -2380,7 +2538,10 @@ func updateExistingCheckoutContext(ctx context.Context, barePath, path, branchNa
 			if activeSparse, sparseErr := readSparseCheckoutPathsContext(ctx, path); sparseErr == nil {
 				state.SparsePaths = activeSparse
 			}
-			return state, nil
+			if err := verifyFullCheckoutContext(ctx, path); err == nil {
+				return state, nil
+			}
+			state.Kept = ""
 		}
 	}
 	actualBranch, err := updateExistingWorktreeContext(ctx, barePath, path, branchName, baseRef, sparsePaths)
@@ -2465,6 +2626,9 @@ func isTaskBranch(branch, branchName string) bool {
 }
 
 func updateExistingWorktreeContext(ctx context.Context, barePath, worktreePath, branchName, baseRef string, sparsePaths []string) (string, error) {
+	if err := enableCoreLongpathsContext(ctx, worktreePath); err != nil {
+		return "", err
+	}
 	// Discard any leftover uncommitted changes from the previous task.
 	if out, err := runGitCombinedOutputContext(ctx, "-C", worktreePath, "reset", "--hard"); err != nil {
 		return "", fmt.Errorf("git reset --hard: %s: %w", strings.TrimSpace(string(out)), err)
@@ -2512,6 +2676,9 @@ func updateExistingWorktreeContext(ctx context.Context, barePath, worktreePath, 
 		if err := disableSparseCheckoutContext(ctx, worktreePath); err != nil {
 			return "", err
 		}
+	}
+	if err := verifyFullCheckoutContext(ctx, worktreePath); err != nil {
+		return "", err
 	}
 	return actualBranch, nil
 }

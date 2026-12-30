@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +95,36 @@ func TestWorkspaceRelayDaemonCredentials(t *testing.T) {
 	}
 	if d.resolveWorkspaceRepoURL(ws, repo) != "" {
 		t.Fatal("completed task's proxied repository still resolves")
+	}
+}
+
+func TestApplyRelayGitEnvWritesLargeHeaderSetToConfigFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "relay.gitconfig")
+	tokens := map[string]string{}
+	for i := 0; i < 40; i++ {
+		repo := fmt.Sprintf("https://public.example.test/api/relay/git/01a2a663-a898-7d85-8b11-5ae0ab8dedc0/8e4a2f5a-64fa-4277-bac4-147bb097660a/group/repo-%02d.git", i)
+		tokens[repo] = strings.Repeat("x", 900)
+	}
+	env := map[string]string{}
+	keys := applyRelayGitEnvWithFile(env, tokens, path)
+	if len(keys) != 1 || keys[0] != "GIT_CONFIG_GLOBAL" || env["GIT_CONFIG_GLOBAL"] != path {
+		t.Fatalf("large relay headers did not move to config file: keys=%v env=%v", keys, env)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "extraHeader = Authorization: Bearer ") {
+		t.Fatalf("config file missing relay header: %s", data)
+	}
+	// Git must be able to read the header back from the generated file.
+	repo := "https://public.example.test/api/relay/git/01a2a663-a898-7d85-8b11-5ae0ab8dedc0/8e4a2f5a-64fa-4277-bac4-147bb097660a/group/repo-00.git"
+	out, err := exec.Command("git", "config", "--includes", "--file", path, "--get", "http."+repo+".extraHeader").CombinedOutput()
+	if err != nil {
+		t.Fatalf("git could not parse generated config: %v: %s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != "Authorization: Bearer "+tokens[repo] {
+		t.Fatalf("extraHeader = %q, want %q", got, tokens[repo])
 	}
 }
