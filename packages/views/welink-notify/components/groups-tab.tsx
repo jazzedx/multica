@@ -342,7 +342,6 @@ export function WelinkGroupsTab({
                     setDraft((current) => ({ ...current, webhook_url: event.target.value }));
                     setError(null);
                   }}
-                  placeholder={t(($) => $.groups.webhook_placeholder)}
                   data-testid="welink-group-webhook-input"
                 />
                 <p className="text-caption text-muted-foreground">

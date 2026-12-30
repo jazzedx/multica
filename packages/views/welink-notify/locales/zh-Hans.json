@@ -72,7 +72,6 @@
     "mode_members": "按成员",
     "mode_webhook": "群机器人",
     "webhook_label": "群机器人 Webhook",
-    "webhook_placeholder": "https://open.welink.huaweicloud.com/api/werobot/v1/webhook/send?token=…",
     "webhook_hint": "填写 WeLink 群助手生成的群机器人 Webhook 地址，通知将直接发送到该群。",
     "webhook_required": "请填写群机器人 Webhook 地址",
     "webhook_invalid": "请填写有效的 WeLink 群机器人 Webhook 地址（需包含 token 参数）",
