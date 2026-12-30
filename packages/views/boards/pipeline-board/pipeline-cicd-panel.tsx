@@ -196,9 +196,7 @@ export function PipelineCicdPanel({
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
         <h3 className="text-label font-medium">{t(($) => $.pipeline.cicd_title)}</h3>
         {building ? (
-          <span className="inline-flex h-4.5 items-center rounded-full bg-warning/15 px-1.5 text-caption text-warning">
-            {t(($) => $.pipeline.cicd_building)}
-          </span>
+          <Badge variant="warning">{t(($) => $.pipeline.cicd_building)}</Badge>
         ) : null}
         <BusStatusLine records={records} building={building} />
         {records.length > 0 ? <BusHelp stats={durationStats} /> : null}
@@ -281,16 +279,20 @@ export function PipelineCicdPanel({
                               title={t(($) => $.pipeline.cicd_batch_tip, { count: batchCount })}
                               items={busCommitLines(row, passengers)}
                               trigger={
-                                <button
-                                  type="button"
-                                  aria-label={t(($) => $.pipeline.cicd_batch_tip, {
-                                    count: batchCount,
-                                  })}
-                                  // eslint-disable-next-line no-restricted-syntax -- count chip: a named exception, counts stay round
-                                  className="ml-1.5 inline-flex h-4.5 items-center rounded-full bg-surface-hover px-1.5 font-sans font-medium text-caption text-muted-foreground"
+                                <Badge
+                                  variant="neutral"
+                                  className="ml-1.5 font-sans"
+                                  render={
+                                    <button
+                                      type="button"
+                                      aria-label={t(($) => $.pipeline.cicd_batch_tip, {
+                                        count: batchCount,
+                                      })}
+                                    />
+                                  }
                                 >
                                   {t(($) => $.pipeline.cicd_batch_commits, { count: batchCount })}
-                                </button>
+                                </Badge>
                               }
                             />
                           ) : null}
@@ -323,9 +325,9 @@ export function PipelineCicdPanel({
                               </Badge>
                             )
                           ) : (
-                            <span
+                            <Badge
                               className={cn(
-                                "inline-flex h-4.5 items-center whitespace-nowrap rounded-md px-1.5 text-caption",
+                                "h-4.5 whitespace-nowrap rounded-md px-1.5",
                                 deploymentStatusClass(row.status),
                               )}
                             >
@@ -347,7 +349,7 @@ export function PipelineCicdPanel({
                                 />
                               ) : null}
                               {t(($) => $.pipeline.cicd_status[row.status])}
-                            </span>
+                            </Badge>
                           )}
                           {row.is_express ? <ExpressChip downgraded={row.express_downgraded} /> : null}
                         </td>
@@ -433,12 +435,13 @@ function AwaitingDeploysLine({ count }: { count?: number | null }) {
             t(($) => $.pipeline.cicd_pending_deploy_caveat),
           ]}
           trigger={
-            <span
+            <Badge
+              variant="warning"
               tabIndex={0}
-              className="inline-flex h-4.5 cursor-help items-center rounded-full bg-warning-soft px-1.5 text-warning outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="cursor-help outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {label}
-            </span>
+            </Badge>
           }
         />
       </p>
@@ -528,14 +531,18 @@ function ExpressChip({ downgraded }: { downgraded: boolean }) {
           : t(($) => $.pipeline.cicd_express_note),
       ]}
       trigger={
-        <button
-          type="button"
-          // eslint-disable-next-line no-restricted-syntax -- status chip: an existing round pill trigger, unchanged in shape
-          className="ml-1.5 inline-flex h-4.5 items-center rounded-full border border-warning/50 px-1.5 text-caption font-medium text-warning"
-          aria-label={t(($) => $.pipeline.cicd_express_chip)}
+        <Badge
+          variant="warning"
+          className="ml-1.5 cursor-help"
+          render={
+            <button
+              type="button"
+              aria-label={t(($) => $.pipeline.cicd_express_chip)}
+            />
+          }
         >
           {t(($) => $.pipeline.cicd_express_chip)}
-        </button>
+        </Badge>
       }
     />
   );

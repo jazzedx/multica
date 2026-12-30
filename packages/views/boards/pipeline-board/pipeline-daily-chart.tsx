@@ -145,7 +145,7 @@ export function PipelineDailyChart({ buckets, loading }: { buckets: PipelineDayB
                       <div className="flex h-full w-[30%] max-w-3 flex-col items-center justify-end" title={t(($) => $.pipeline.origin.multica)}>
                         {c.multica > 0 ? (
                           <>
-                            <span className="relative z-2 mb-0.5 rounded-sm bg-card px-0.5 text-micro leading-none tabular-nums text-brand">{c.multica}</span>
+                            <span className="relative z-2 mb-0.5 rounded-sm bg-card px-0.5 text-caption font-mono font-medium leading-none tabular-nums text-muted-foreground">{c.multica}</span>
                             <div className={cn("w-full rounded-t-md", ORIGIN_STYLE.multica.bar)} style={{ height: aH }} />
                           </>
                         ) : (
@@ -155,7 +155,7 @@ export function PipelineDailyChart({ buckets, loading }: { buckets: PipelineDayB
                       <div className="flex h-full w-[30%] max-w-3 flex-col items-center justify-end" title={t(($) => $.pipeline.origin.other)}>
                         {c.other > 0 ? (
                           <>
-                            <span className="relative z-2 mb-0.5 rounded-sm bg-card px-0.5 text-micro leading-none tabular-nums text-muted-foreground">{c.other}</span>
+                            <span className="relative z-2 mb-0.5 rounded-sm bg-card px-0.5 text-caption font-mono font-medium leading-none tabular-nums text-muted-foreground">{c.other}</span>
                             <div className={cn("w-full rounded-t-md", ORIGIN_STYLE.other.bar)} style={{ height: bH }} />
                           </>
                         ) : (

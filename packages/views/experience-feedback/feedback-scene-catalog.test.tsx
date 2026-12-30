@@ -54,7 +54,7 @@ it("groups the Boards scenes like the Boards panel, with the current board names
     [
       "看板 · 研发与运维",
       [
-        "boards.collab.pipeline=代码流水线",
+        "boards.collab.pipeline=代码活动",
         "boards.collab.ops=运维看板",
         "boards.overview.usage=用量与成本",
       ],

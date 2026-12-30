@@ -29,6 +29,7 @@ import {
   aggregateActivitySummary,
   aggregateAuthors,
   aggregateDayBuckets,
+  countContributors,
   rowsFromQueries,
   sumOriginTotals,
 } from "./pipeline-activity-aggregate";
@@ -152,6 +153,7 @@ export function usePipelineActivity(filters: PipelineFilterState) {
   const share = useMemo(() => originShare(origin), [origin]);
   const buckets = useMemo(() => aggregateDayBuckets(datasets), [datasets]);
   const authorRows = useMemo(() => aggregateAuthors(datasets), [datasets]);
+  const memberCount = useMemo(() => countContributors(datasets), [datasets]);
   const authorOrigins = useMemo(() => {
     // An author row without origin counts (an older backend) reads as "not
     // reported", the same as a missing author.
@@ -219,6 +221,12 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     repositoryId,
     ambiguousNames,
     repoRows,
+    repoCount: scopedRepos.length,
+    memberCount,
+    lineChanges: {
+      added: summary.commit_additions,
+      removed: summary.commit_deletions,
+    },
     merges,
     commits: ownCommits,
     authors,

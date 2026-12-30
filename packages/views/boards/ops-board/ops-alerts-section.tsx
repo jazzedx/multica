@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronRight, CircleAlert, CircleCheck, CircleDashed } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { cn } from "@multica/ui/lib/utils";
 import { BoardAccordionSection } from "../board-accordion-section";
 import { useBoardsT } from "../i18n";
@@ -42,7 +43,7 @@ export function OpsAlertsSection({
   if (groups.length === 0) {
     return (
       <section
-        className="flex items-center gap-4 rounded-xl border border-border bg-surface px-5 py-5"
+        className="flex items-center gap-4 rounded-xl border border-border bg-card px-5 py-5"
         aria-label={t(($) => $.ops.alerts_title)}
       >
         <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-success/10">
@@ -95,16 +96,17 @@ export function OpsAlertsSection({
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="text-label font-medium">{group.server.name}</span>
-                    <span
-                      className={cn(
-                        "rounded-md px-1.5 py-px text-caption font-medium",
-                        group.server.severity === "bad" && "bg-destructive/10 text-destructive",
-                        group.server.severity === "lost" && "bg-warning/10 text-warning",
-                        group.server.severity === "warn" && "bg-warning/10 text-warning",
-                      )}
+                    <Badge
+                      variant={
+                        group.server.severity === "bad"
+                          ? "destructive"
+                          : group.server.severity === "lost" || group.server.severity === "warn"
+                            ? "warning"
+                            : "neutral"
+                      }
                     >
                       {badge}
-                    </span>
+                    </Badge>
                   </span>
                   <span className="mt-1 block text-caption leading-5 text-muted-foreground">
                     {group.items.map((item, i) => (

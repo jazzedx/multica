@@ -8,12 +8,13 @@ import { GitMerge } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { AppLink } from "../../navigation";
 import { CollectionPageState } from "../../layout/collection-page";
-import { TeachingEmptyState } from "../../explain";
+import { TeachingEmptyState, useWorkspaceAdmin } from "../../explain";
 import { useBoardsT } from "../i18n";
 import { PipelineSummaryStrip } from "./pipeline-summary-strip";
 import { PipelineMergeTable, type PipelineMergeTab } from "./pipeline-merge-table";
 import { PipelineBoardHeader } from "./pipeline-board-header";
 import { PipelineDailyChart } from "./pipeline-daily-chart";
+import { PipelineRepositoryList } from "./pipeline-repository-list";
 import { PipelineContributors } from "./pipeline-contributors";
 import { PipelineCommitTable } from "./pipeline-commit-table";
 import { PipelineCicdPanel, liveBuild } from "./pipeline-cicd-panel";
@@ -39,6 +40,7 @@ export function PipelineBoardView({
   const { t } = useBoardsT();
   const clock = useBoardClock();
   const paths = useWorkspacePaths();
+  const admin = useWorkspaceAdmin();
   const locale = useLocale();
   const filters = usePipelineFilters();
   const activity = usePipelineActivity(filters);
@@ -243,6 +245,9 @@ export function PipelineBoardView({
         current={currentDeployment}
         currentVersionSub={currentVersionSub}
         share={activity.share}
+        repos={activity.repoCount}
+        lineChanges={activity.lineChanges}
+        members={activity.memberCount}
         onVersionFocus={() => scrollToId("pipeline-cicd-section")}
       />
 
@@ -258,6 +263,14 @@ export function PipelineBoardView({
       />
 
       <PipelineDailyChart buckets={activity.buckets} loading={reposPending} />
+
+      <PipelineRepositoryList
+        repositories={activity.allRepos}
+        rows={activity.repoRows}
+        loading={reposPending}
+        admin={admin === true}
+        settingsHref={`${paths.settings()}?tab=code&section=repositories`}
+      />
 
       <PipelineContributors rows={activity.repoRows} loading={reposPending} />
 
