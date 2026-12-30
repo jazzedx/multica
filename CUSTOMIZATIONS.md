@@ -2036,12 +2036,16 @@ passkeys are available with the upstream email-code and Google sign-in flow.
 ## server/internal/custom/feedbackattachment
 
 The feedback hub grants access per file. Reviewers can recover eligible legacy
-inline images. Hub tasks require explicit source bindings and use CLI metadata.
-Run the package tests and the handler tests matching `TestFeedbackHub`.
+inline images. Hub tasks use CLI metadata for source-bound files. For historical inline
+images the server checks the human trigger and the uploader's original
+submission without writing data on read. New images are bound when the
+reporter saves a feedback body in the source workspace.
+Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 
 | Integration point | Rationale |
 | --- | --- |
-| `server/internal/handler/experience_feedback_hub.go` | Check viewer and workspace eligibility before applying the shared file policy to web and task requests. |
-| `server/internal/handler/experience_feedback_detail.go` | Recover legacy references and emit cross-workspace web links only for eligible reviewers. |
-| `server/internal/handler/experience_feedback.go` | Reuse the same unrelated-binding check during upload replay cleanup. |
+| `server/internal/handler/experience_feedback_hub.go` | Verify membership and the human trigger for historical images before issuing a scoped download. |
+| `server/internal/handler/experience_feedback_detail.go` | Bind new inline uploads in the edit transaction and check web link eligibility per file. |
+| `server/internal/handler/experience_feedback.go` | Bind pasted images during creation and check unrelated bindings during upload replay cleanup. |
 | `server/internal/handler/experience_feedback_attachment_access_test.go` | Exercise real detail, download and metadata handlers with mixed evidence and different credentials. |
+| `server/internal/handler/experience_feedback_inline_test.go` | Exercise the CLI download capability, history, creation, edit and replay paths using an isolated database. |

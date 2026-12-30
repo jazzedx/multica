@@ -1204,6 +1204,10 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, "failed to update feedback")
 		return
 	}
+	if err := h.feedbackImages().BindNew(r.Context(), qtx, updated, row.Body, wsUUID, actor.imageAuthor(), experienceFeedbackMaxCreateAttachments); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to bind feedback images")
+		return
+	}
 	editPayload, _ := json.Marshal(map[string]any{"action": "updated", "changes": changes})
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
 		WorkspaceID: storageWS,
