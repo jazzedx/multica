@@ -229,6 +229,7 @@ export function WelinkGroupsTab({
                 {members.map((member) => {
                   const selected = draft.member_ids.includes(member.user_id);
                   const otherGroups = otherGroupsByMember.get(member.user_id) ?? [];
+                  const locked = otherGroups.length > 0;
                   const name = member.name || member.email;
                   return (
                     <li key={member.user_id}>
@@ -236,8 +237,11 @@ export function WelinkGroupsTab({
                         type="button"
                         role="checkbox"
                         aria-checked={selected}
+                        aria-disabled={locked || undefined}
+                        disabled={locked}
                         data-testid={`welink-group-member-${member.user_id}`}
                         onClick={() => {
+                          if (locked) return;
                           setDraft((current) => ({
                             ...current,
                             member_ids: selected
@@ -246,18 +250,29 @@ export function WelinkGroupsTab({
                           }));
                           setError(null);
                         }}
-                        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted"
+                        className={cn(
+                          "flex w-full items-center gap-2 px-3 py-2 text-left transition-colors",
+                          locked ? "cursor-not-allowed opacity-60" : "hover:bg-muted",
+                        )}
                       >
                         <span
                           className={cn(
                             "flex size-4 shrink-0 items-center justify-center rounded-sm border border-input",
                             selected && "border-primary bg-primary text-primary-foreground",
+                            locked && "border-muted-foreground/30 bg-muted",
                           )}
                         >
                           {selected ? <Check className="size-3" aria-hidden="true" /> : null}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-label text-foreground">{name}</span>
-                        {otherGroups.length > 0 ? (
+                        <span
+                          className={cn(
+                            "min-w-0 flex-1 truncate text-label",
+                            locked ? "text-muted-foreground" : "text-foreground",
+                          )}
+                        >
+                          {name}
+                        </span>
+                        {locked ? (
                           <span className="shrink-0 text-caption text-muted-foreground">
                             {t(($) => $.groups.member_also_in, { groups: otherGroups.join("、") })}
                           </span>

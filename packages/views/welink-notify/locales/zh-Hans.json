@@ -55,7 +55,6 @@
     "no_groups_available": "还没有接收组，请先到「接收组」新建。"
   },
   "events_tab": {
-    "enabled": "启用",
     "title_label": "标题",
     "body_label": "正文（每行一段）",
     "variables_label": "变量：",
@@ -179,9 +178,8 @@
     "tab_employee": "工号绑定"
   },
   "triggers": {
-    "a": "监测到A",
-    "b": "监测到B",
-    "c": "监测到C"
+    "critical": "监测到严重",
+    "warning": "监测到警告"
   },
   "frequency": {
     "once": "每单一次",
@@ -189,5 +187,9 @@
     "30m": "同键 30m 去重",
     "2h": "同键 2h 去重",
     "24h": "同键 24h 去重"
+  },
+  "sources": {
+    "ops_alert": "来自运维看板，采样周期 60s 内可触发",
+    "blocked_task": "来自工作区任务面板，任务阻塞时可触发"
   }
 }

@@ -107,7 +107,6 @@ type WelinkNotifyGroup struct {
 // the event.
 type WelinkNotifyTemplate struct {
 	Event     string   `json:"event"`
-	Enabled   bool     `json:"enabled"`
 	Title     string   `json:"title"`
 	Body      []string `json:"body"`
 	Variables []string `json:"variables"`
@@ -121,10 +120,9 @@ type SaveWelinkNotifyTemplatesRequest struct {
 
 // WelinkNotifyTemplateInp is one template in a save request.
 type WelinkNotifyTemplateInp struct {
-	Event   string   `json:"event"`
-	Enabled *bool    `json:"enabled,omitempty"`
-	Title   string   `json:"title"`
-	Body    []string `json:"body"`
+	Event string   `json:"event"`
+	Title string   `json:"title"`
+	Body  []string `json:"body"`
 }
 
 // WelinkNotifyMember is a member of the selected workspace with the WeLink
@@ -1038,17 +1036,9 @@ func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Reques
 			keepIDs = append(keepIDs, input.ID)
 		}
 	}
-	for i, input := range req.Policies {
-		if strings.TrimSpace(input.ID) != "" {
-			if _, err := tx.Exec(ctx, `
-				DELETE FROM welink_notify_policy WHERE workspace_id = $1 AND id = $2`, req.WorkspaceID, input.ID); err != nil {
-				slog.Warn("welink notify policy replace failed", append(logger.RequestAttrs(r), "error", err)...)
-				writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
-				return
-			}
-		}
-		_ = i
-	}
+	// Rows left out of the request are removed; submitted rows keep their
+	// existing id and are updated in place (deleting them first would make
+	// the update touch nothing and silently drop the policy).
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM welink_notify_policy WHERE workspace_id = $1 AND NOT (id::text = ANY($2::text[]))`,
 		req.WorkspaceID, keepIDs); err != nil {
@@ -1657,7 +1647,7 @@ func (h *Handler) welinkNotifyTemplates(ctx context.Context, workspaceID string)
 	catalog := welink.EventCatalog()
 	overrides := map[string]WelinkNotifyTemplate{}
 	rows, err := h.DB.Query(ctx, `
-		SELECT event, enabled, title, body
+		SELECT event, title, body
 		FROM welink_notify_template
 		WHERE workspace_id = $1`, workspaceID)
 	if err != nil {
@@ -1667,7 +1657,7 @@ func (h *Handler) welinkNotifyTemplates(ctx context.Context, workspaceID string)
 	for rows.Next() {
 		var item WelinkNotifyTemplate
 		var rawBody []byte
-		if err := rows.Scan(&item.Event, &item.Enabled, &item.Title, &rawBody); err != nil {
+		if err := rows.Scan(&item.Event, &item.Title, &rawBody); err != nil {
 			return nil, err
 		}
 		body := []string{}
@@ -1686,13 +1676,11 @@ func (h *Handler) welinkNotifyTemplates(ctx context.Context, workspaceID string)
 	for _, def := range catalog {
 		item := WelinkNotifyTemplate{
 			Event:     def.Event,
-			Enabled:   true,
 			Title:     def.Template.Title,
 			Body:      append([]string{}, def.Template.Body...),
 			Variables: append([]string{}, def.Template.Variables...),
 		}
 		if override, ok := overrides[def.Event]; ok {
-			item.Enabled = override.Enabled
 			if strings.TrimSpace(override.Title) != "" {
 				item.Title = override.Title
 			}
@@ -1734,10 +1722,6 @@ func (h *Handler) SaveWelinkNotifyTemplates(w http.ResponseWriter, r *http.Reque
 			writeError(w, http.StatusBadRequest, "unknown event: "+input.Event)
 			return
 		}
-		enabled := true
-		if input.Enabled != nil {
-			enabled = *input.Enabled
-		}
 		body := input.Body
 		if body == nil {
 			body = []string{}
@@ -1748,14 +1732,13 @@ func (h *Handler) SaveWelinkNotifyTemplates(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO welink_notify_template (workspace_id, event, enabled, title, body, updated_at)
-			VALUES ($1, $2, $3, $4, $5::jsonb, now())
+			INSERT INTO welink_notify_template (workspace_id, event, title, body, updated_at)
+			VALUES ($1, $2, $3, $4::jsonb, now())
 			ON CONFLICT (workspace_id, event) DO UPDATE SET
-				enabled = EXCLUDED.enabled,
 				title = EXCLUDED.title,
 				body = EXCLUDED.body,
 				updated_at = now()`,
-			req.WorkspaceID, input.Event, enabled, strings.TrimSpace(input.Title), string(raw)); err != nil {
+			req.WorkspaceID, input.Event, strings.TrimSpace(input.Title), string(raw)); err != nil {
 			slog.Warn("welink notify template save failed", append(logger.RequestAttrs(r), "error", err)...)
 			writeError(w, http.StatusInternalServerError, "failed to save weLink notification templates")
 			return

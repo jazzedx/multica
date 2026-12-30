@@ -61,11 +61,9 @@ func Enqueue(ctx context.Context, db DBTX, cfg Config, ws Workspace, in EventInp
 	if !ok {
 		return 0, fmt.Errorf("weLink queue: unknown event %q", in.Event)
 	}
-	// A workspace can override the catalog template and switch the event off.
-	if overridden, enabled, err := loadWorkspaceTemplate(ctx, db, ws.ID, def); err != nil {
+	// A workspace can override the catalog template copy.
+	if overridden, err := loadWorkspaceTemplate(ctx, db, ws.ID, def); err != nil {
 		return 0, err
-	} else if !enabled {
-		return 0, nil
 	} else {
 		def = overridden
 	}
@@ -275,26 +273,23 @@ func expandPolicyRecipients(ctx context.Context, db DBTX, workspaceID string, gr
 // enqueues an ops_alert per alert that matches the workspace policy. Each
 // alert dedupes by the policy's frequency, so the 60-second sampler does not
 // re-notify about the same condition every minute.
-// loadWorkspaceTemplate applies a workspace's saved template override (and its
-// event-level enable switch) to the catalog definition.
-func loadWorkspaceTemplate(ctx context.Context, db DBTX, workspaceID string, def EventDefinition) (EventDefinition, bool, error) {
+// loadWorkspaceTemplate applies a workspace's saved template override to the
+// catalog definition. Whether the event sends at all is decided by the policy
+// rows' enabled state, not by the template.
+func loadWorkspaceTemplate(ctx context.Context, db DBTX, workspaceID string, def EventDefinition) (EventDefinition, error) {
 	if workspaceID == "" {
-		return def, true, nil
+		return def, nil
 	}
-	var enabled bool
 	var title string
 	var rawBody []byte
 	err := db.QueryRow(ctx, `
-		SELECT enabled, title, body FROM welink_notify_template
-		WHERE workspace_id = $1 AND event = $2`, workspaceID, def.Event).Scan(&enabled, &title, &rawBody)
+		SELECT title, body FROM welink_notify_template
+		WHERE workspace_id = $1 AND event = $2`, workspaceID, def.Event).Scan(&title, &rawBody)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return def, true, nil
+		return def, nil
 	}
 	if err != nil {
-		return def, true, err
-	}
-	if !enabled {
-		return def, false, nil
+		return def, err
 	}
 	if strings.TrimSpace(title) != "" {
 		def.Template.Title = title
@@ -302,13 +297,13 @@ func loadWorkspaceTemplate(ctx context.Context, db DBTX, workspaceID string, def
 	if len(rawBody) > 0 {
 		var body []string
 		if err := json.Unmarshal(rawBody, &body); err != nil {
-			return def, true, fmt.Errorf("weLink template: %w", err)
+			return def, fmt.Errorf("weLink template: %w", err)
 		}
 		if len(body) > 0 {
 			def.Template.Body = body
 		}
 	}
-	return def, true, nil
+	return def, nil
 }
 
 func EnqueueOpsSample(ctx context.Context, db DBTX, cfg Config, ws Workspace, serverID, serverName string, sample serverconn.Sample, urlPath string, now time.Time) (int, error) {

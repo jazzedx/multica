@@ -7,16 +7,15 @@ import type {
   WelinkNotifyTemplate,
 } from "@multica/core/welink-notify";
 
-/** The custom ops-alert trigger wording: 监测到A / 监测到B / 监测到C. */
-export const OPS_TRIGGER_LEVELS: { value: WelinkAlertLevel; labelKey: "a" | "b" | "c" }[] = [
-  { value: "critical", labelKey: "a" },
-  { value: "warning", labelKey: "b" },
-  { value: "info", labelKey: "c" },
+/** The ops-alert trigger wording: 监测到严重 / 监测到警告. */
+export const OPS_TRIGGER_LEVELS: { value: WelinkAlertLevel; labelKey: "critical" | "warning" }[] = [
+  { value: "critical", labelKey: "critical" },
+  { value: "warning", labelKey: "warning" },
 ];
 
-export function opsTriggerLabelKey(level: string | null | undefined): "a" | "b" | "c" {
-  const match = OPS_TRIGGER_LEVELS.find((item) => item.value === level);
-  return match?.labelKey ?? "b";
+/** Trigger levels offered by the ops alert event (info is not a trigger). */
+export function opsTriggerKey(level: string | null | undefined): "critical" | "warning" {
+  return level === "critical" ? "critical" : "warning";
 }
 
 export const FREQUENCY_WINDOWS: WelinkFrequencyWindow[] = ["once", "15m", "30m", "2h", "24h"];
@@ -32,10 +31,11 @@ export function normalizeFrequencyWindow(value: string | null | undefined): Weli
 export function policyTriggerLevel(policy: {
   condition?: Record<string, { op: string; val: string }>;
   min_level?: WelinkAlertLevel | null;
-}): WelinkAlertLevel {
+}): "critical" | "warning" {
   const val = policy.condition?.level?.val;
-  if (val === "critical" || val === "warning" || val === "info") return val;
-  if (policy.min_level) return policy.min_level;
+  if (val === "critical") return "critical";
+  if (val === "warning") return "warning";
+  if (policy.min_level === "critical") return "critical";
   return "warning";
 }
 
@@ -71,7 +71,6 @@ export function defaultTemplateFor(event: WelinkNotifyEvent): WelinkNotifyTempla
   if (event === "ops_alert") {
     return {
       event,
-      enabled: true,
       title: "【Multica通知】您有一条{事件名}",
       body: [
         "{工作区} · {场景} · {对象}",
@@ -84,7 +83,6 @@ export function defaultTemplateFor(event: WelinkNotifyEvent): WelinkNotifyTempla
   }
   return {
     event,
-    enabled: true,
     title: "【Multica通知】您有一条{事件名}",
     body: ["{工作区} · 任务 {任务号} · {标题}", "详细请访问: {站点}"],
     variables: ["工作区", "事件名", "任务号", "标题", "站点"],

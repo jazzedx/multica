@@ -455,7 +455,7 @@ func (f welinkNotifyFixture) saveTemplates(t *testing.T, userID string, template
 }
 
 // VTX-524: notification templates are per-workspace overrides of the catalog
-// defaults (title/body + event enable switch).
+// defaults (title/body).
 func TestWelinkNotifyTemplates_SaveAndReadBack(t *testing.T) {
 	f := newWelinkNotifyFixture(t, "templates")
 	cfg := f.config(t, f.root, f.otherID)
@@ -469,9 +469,8 @@ func TestWelinkNotifyTemplates_SaveAndReadBack(t *testing.T) {
 	if resp.Templates[0].Title == "" || len(resp.Templates[0].Body) == 0 {
 		t.Errorf("default template = %+v, want title and body", resp.Templates[0])
 	}
-	disabled := false
 	w := f.saveTemplates(t, f.root, []WelinkNotifyTemplateInp{
-		{Event: welinkEventOpsAlert, Enabled: &disabled, Title: "自定义标题", Body: []string{"{工作区} · {场景}", "自定义正文"}},
+		{Event: welinkEventOpsAlert, Title: "自定义标题", Body: []string{"{工作区} · {场景}", "自定义正文"}},
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("save templates status = %d: %s", w.Code, w.Body.String())
@@ -486,12 +485,67 @@ func TestWelinkNotifyTemplates_SaveAndReadBack(t *testing.T) {
 			ops = item
 		}
 	}
-	if ops.Enabled || ops.Title != "自定义标题" || len(ops.Body) != 2 || ops.Body[1] != "自定义正文" {
+	if ops.Title != "自定义标题" || len(ops.Body) != 2 || ops.Body[1] != "自定义正文" {
 		t.Errorf("saved template = %+v", ops)
 	}
 	// Unknown events are refused.
 	bad := f.saveTemplates(t, f.root, []WelinkNotifyTemplateInp{{Event: "unknown"}})
 	if bad.Code != http.StatusBadRequest {
 		t.Errorf("unknown event template status = %d, want 400", bad.Code)
+	}
+}
+
+// VTX-524 regression: saving a policy that already has an id must update it
+// in place instead of deleting it and leaving the update with no row, which
+// silently dropped every existing policy on save.
+func TestWelinkNotifyPolicies_SaveKeepsUpdatedRows(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "keep-rows")
+	disabled := false
+	w := f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{
+		{Event: welinkEventOpsAlert, RecipientIDs: []string{f.otherMember}},
+		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.otherMember}},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("initial save status = %d: %s", w.Code, w.Body.String())
+	}
+	cfg := f.config(t, f.root, f.otherID)
+	var resp WelinkNotifyConfigResponse
+	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Policies) != 2 {
+		t.Fatalf("policies = %d, want 2", len(resp.Policies))
+	}
+	// Toggle the ops_alert row off while keeping the blocked_task row; both
+	// must still exist after the save.
+	var ops, blocked WelinkNotifyPolicy
+	for _, p := range resp.Policies {
+		if p.Event == welinkEventOpsAlert {
+			ops = p
+		} else {
+			blocked = p
+		}
+	}
+	w = f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{
+		{ID: ops.ID, Event: welinkEventOpsAlert, Enabled: &disabled, RecipientIDs: ops.RecipientIDs},
+		{ID: blocked.ID, Event: welinkEventBlockedTask, RecipientIDs: blocked.RecipientIDs},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("toggle save status = %d: %s", w.Code, w.Body.String())
+	}
+	cfg = f.config(t, f.root, f.otherID)
+	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Policies) != 2 {
+		t.Fatalf("policies after toggle = %+v, want both rows kept", resp.Policies)
+	}
+	for _, p := range resp.Policies {
+		if p.Event == welinkEventOpsAlert && p.Enabled {
+			t.Errorf("ops_alert should be disabled after toggle: %+v", p)
+		}
+		if p.ID != ops.ID && p.ID != blocked.ID {
+			t.Errorf("policy id changed: %+v", p)
+		}
 	}
 }

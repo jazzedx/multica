@@ -14,7 +14,6 @@ import {
 import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import type {
-  WelinkAlertLevel,
   WelinkEventDefinition,
   WelinkFrequencyWindow,
   WelinkNotifyDelivery,
@@ -28,7 +27,7 @@ import {
   FREQUENCY_WINDOWS,
   OPS_TRIGGER_LEVELS,
   normalizeFrequencyWindow,
-  opsTriggerLabelKey,
+  opsTriggerKey,
   policyToDraft,
   policyTriggerLevel,
 } from "../lib";
@@ -96,7 +95,7 @@ export function WelinkPolicyTab({
 
   const triggerLabel = (row: WelinkNotifyPolicy): string =>
     row.event === "ops_alert"
-      ? t(($) => $.triggers[opsTriggerLabelKey(policyTriggerLevel(row))])
+      ? t(($) => $.triggers[opsTriggerKey(policyTriggerLevel(row))])
       : t(($) => $.policies.enter_blocked);
 
   const lastDelivery = (event: WelinkNotifyEvent) =>
@@ -208,16 +207,16 @@ export function WelinkPolicyTab({
               value={trigger}
               onValueChange={(value) => {
                 if (!value) return;
-                const level = value as WelinkAlertLevel;
+                const next = opsTriggerKey(value);
                 updateRow(key, {
-                  condition: { level: { op: ">=", val: level } },
-                  min_level: level,
+                  condition: { level: { op: ">=", val: next } },
+                  min_level: next,
                 });
               }}
             >
               <SelectTrigger className="h-8 w-full" data-testid="welink-policy-edit-condition">
                 <SelectValue>
-                  {() => t(($) => $.triggers[opsTriggerLabelKey(trigger)])}
+                  {() => t(($) => $.triggers[opsTriggerKey(trigger)])}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>

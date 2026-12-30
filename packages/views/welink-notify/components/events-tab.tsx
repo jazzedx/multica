@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { ChevronDown } from "@multica/ui/icons";
 import { Input } from "@multica/ui/components/ui/input";
-import { Switch } from "@multica/ui/components/ui/switch";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import {
   Collapsible,
@@ -63,7 +62,7 @@ export function WelinkEventsTab({
   const labelOf = (event: WelinkNotifyEvent) =>
     events.find((item) => item.event === event)?.label || t(($) => $.events[event].label);
   const sourceOf = (event: WelinkNotifyEvent) =>
-    events.find((item) => item.event === event)?.source || "";
+    t(($) => $.sources[event]) || events.find((item) => item.event === event)?.source || "";
 
   return (
     <div className="space-y-4" data-testid="welink-templates-tab">
@@ -93,7 +92,7 @@ export function WelinkEventsTab({
                 <EventIcon event={event} />
                 <span className="shrink-0 text-label font-medium text-foreground">{label}</span>
                 <span className="flex-1 truncate text-caption text-muted-foreground">
-                  {source ? `source: ${source}` : null}
+                  {source}
                 </span>
                 <ChevronDown
                   aria-hidden="true"
@@ -105,21 +104,6 @@ export function WelinkEventsTab({
               </CollapsibleTrigger>
               <CollapsibleContent className="border-t border-border">
                 <div className="space-y-4 px-4 py-4">
-                  <div className="flex items-center gap-3">
-                    <Switch
-                      checked={draft.enabled}
-                      disabled={!canWrite || saving}
-                      onCheckedChange={(checked) => {
-                        const next = { ...draft, enabled: checked };
-                        updateDraft(event, { enabled: checked });
-                        saveDraft(event, next);
-                      }}
-                      aria-label={t(($) => $.events_tab.enabled)}
-                      data-testid={`welink-event-enabled-${event}`}
-                    />
-                    <span className="text-label text-foreground">{t(($) => $.events_tab.enabled)}</span>
-                  </div>
-
                   <div className="space-y-3">
                     <div className="space-y-1">
                       <label

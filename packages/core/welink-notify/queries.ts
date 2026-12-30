@@ -89,7 +89,6 @@ const EventDefinitionSchema = z
 const WelinkTemplateSchema = z
   .object({
     event: z.enum(WELINK_NOTIFY_EVENTS),
-    enabled: z.boolean().catch(true),
     title: z.string().catch(""),
     body: z.array(z.string()).catch([]),
     variables: z.array(z.string()).catch([]),
@@ -182,7 +181,6 @@ export interface WelinkRecipientGroupInput {
 
 export interface WelinkNotifyTemplateInput {
   event: WelinkNotifyEvent;
-  enabled: boolean;
   title: string;
   body: string[];
 }

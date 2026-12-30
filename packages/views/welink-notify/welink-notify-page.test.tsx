@@ -33,6 +33,7 @@ const members = [
   { user_id: "u-1", name: "Zhang San", email: "zhang@example.test", role: "member", binding_status: "unbound" },
   { user_id: "u-2", name: "Li Si", email: "li@example.test", role: "admin", binding_status: "bound" },
   { user_id: "u-3", name: "Wang Wu", email: "wang@example.test", role: "member", binding_status: "bound" },
+  { user_id: "u-4", name: "Zhao Liu", email: "zhao@example.test", role: "member", binding_status: "bound" },
 ];
 
 const groups = [
@@ -96,8 +97,8 @@ const writeConfig = {
     { event: "blocked_task", label: "Blocked tasks", source: "状态转换 · 进入阻塞时", scene: "阻塞任务", template: blockedTemplate },
   ],
   templates: [
-    { event: "ops_alert", enabled: true, ...opsTemplate },
-    { event: "blocked_task", enabled: true, ...blockedTemplate },
+    { event: "ops_alert", ...opsTemplate },
+    { event: "blocked_task", ...blockedTemplate },
   ],
   deliveries: [
     {
@@ -219,7 +220,7 @@ it("renders the five tabs and the display-state policy table without dropdowns o
   expect(screen.getByTestId("welink-notify-page")).toBeTruthy();
   // Display state: plain text and read-only chips only.
   expect(screen.getByTestId("welink-policy-row-p-1").textContent).toContain("Operations alerts");
-  expect(screen.getByTestId("welink-policy-row-p-1").textContent).toContain("B detected");
+  expect(screen.getByTestId("welink-policy-row-p-1").textContent).toContain("Warning alert");
   expect(screen.getByTestId("welink-policy-row-p-1").textContent).toContain("Dedupe same key 2h");
   expect(screen.getByTestId("welink-policy-row-p-2").textContent).toContain("Vertex小队");
   expect(screen.getByTestId("welink-policy-row-p-2").textContent).toContain("PM组");
@@ -234,7 +235,7 @@ it("edits a policy inline, picks groups and saves the whole policy list in the n
   await waitFor(() => expect(screen.getByTestId("welink-policy-edit-p-1")).toBeTruthy());
 
   await userEvent.click(screen.getByTestId("welink-policy-edit-p-1"));
-  expect(screen.getByTestId("welink-policy-edit-condition").textContent).toContain("B detected");
+  expect(screen.getByTestId("welink-policy-edit-condition").textContent).toContain("Warning alert");
 
   await userEvent.click(screen.getByTestId("welink-policy-edit-groups"));
   await userEvent.click(await screen.findByTestId("welink-policy-group-option-g-2"));
@@ -307,10 +308,14 @@ it("renders the notification template tab without trigger conditions and saves a
   expect(screen.getByTestId("welink-templates-tab")).toBeTruthy();
   expect(screen.getByTestId("welink-event-card-ops_alert")).toBeTruthy();
   expect(screen.getByTestId("welink-event-card-blocked_task")).toBeTruthy();
-  // Trigger-condition UI is gone.
+  // Trigger-condition UI and the event-level enable switch are gone.
   expect(screen.queryByTestId("welink-condition-row-ops_alert-0")).toBeNull();
   expect(screen.queryByTestId("welink-condition-add-ops_alert")).toBeNull();
-  expect(screen.queryByTestId("welink-templates-tab")).toBeTruthy();
+  expect(screen.queryByTestId("welink-event-enabled-ops_alert")).toBeNull();
+  expect(document.querySelector("[data-slot=switch]")).toBeNull();
+  // Accordion subtitle is the localized "from ..." copy, not "source: ...".
+  expect(screen.getByTestId("welink-event-card-ops_alert").textContent).toContain("From the ops board");
+  expect(screen.getByTestId("welink-event-card-ops_alert").textContent).not.toContain("source:");
 
   const title = screen.getByTestId("welink-template-title-ops_alert");
   await userEvent.clear(title);
@@ -329,6 +334,7 @@ it("renders the notification template tab without trigger conditions and saves a
   expect(body.templates[0].event).toBe("ops_alert");
   expect(body.templates[0].title).toBe("Alert rule");
   expect(body.templates[0].body).toEqual(opsTemplate.body);
+  expect(body.templates[0].enabled).toBeUndefined();
 });
 
 it("creates a recipient group from the dialog and saves it", async () => {
@@ -340,7 +346,7 @@ it("creates a recipient group from the dialog and saves it", async () => {
   expect(screen.getByTestId("welink-group-g-1").textContent).toContain("告警值班");
   await userEvent.click(screen.getByTestId("welink-group-new"));
   await userEvent.type(screen.getByTestId("welink-group-name-input"), "平台运维");
-  await userEvent.click(screen.getByTestId("welink-group-member-u-2"));
+  await userEvent.click(screen.getByTestId("welink-group-member-u-4"));
   await userEvent.click(screen.getByTestId("welink-group-submit"));
 
   await waitFor(() =>
@@ -352,7 +358,22 @@ it("creates a recipient group from the dialog and saves it", async () => {
   const call = request.mock.calls.find((entry) => entry[0] === "/api/welink/notify/groups")!;
   const body = JSON.parse(call[1].body as string);
   expect(body.groups.map((group: { name: string }) => group.name)).toContain("平台运维");
-  expect(body.groups.find((group: { name: string }) => group.name === "平台运维").member_ids).toEqual(["u-2"]);
+  expect(body.groups.find((group: { name: string }) => group.name === "平台运维").member_ids).toEqual(["u-4"]);
+});
+
+it("disables members that already belong to another recipient group", async () => {
+  answer(writeConfig);
+  renderWithI18n(withQueries(<WelinkNotifyPage />));
+  await waitFor(() => expect(screen.getByTestId("welink-tab-groups")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-tab-groups"));
+  await userEvent.click(screen.getByTestId("welink-group-new"));
+
+  const taken = screen.getByTestId("welink-group-member-u-1") as HTMLButtonElement;
+  expect(taken.disabled).toBe(true);
+  expect(taken.textContent).toContain("Currently in 告警值班");
+  await userEvent.click(taken);
+  expect(taken.getAttribute("aria-checked")).toBe("false");
+  expect((screen.getByTestId("welink-group-member-u-4") as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("renders KPI cards, delivery content and the minimal status set with group chips", async () => {

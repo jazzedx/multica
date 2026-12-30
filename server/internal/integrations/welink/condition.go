@@ -10,9 +10,9 @@ import (
 // An empty condition matches every occurrence of the event.
 //
 // Only the ops alert event filters, and only by its alert level, which the
-// notification trigger dropdown exposes as 监测到A / 监测到B / 监测到C
-// (A = critical, B = warning, C = info). This is a customization until the
-// events have enough samples for a shared schema.
+// notification trigger dropdown exposes as 监测到严重 / 监测到警告
+// (critical / warning). This is a customization until the events have enough
+// samples for a shared schema.
 type Condition map[string]ConditionExpr
 
 // ConditionExpr is one field comparison: operator and value.
@@ -21,8 +21,9 @@ type ConditionExpr struct {
 	Val string `json:"val"`
 }
 
-// optsAlertLevels ranks the ops alert levels low to high.
-var opsAlertLevels = []string{LevelInfo, LevelWarning, LevelCritical}
+// opsAlertLevels ranks the ops alert levels low to high. Only warning and
+// critical are offered: the "info" level is not a notification trigger.
+var opsAlertLevels = []string{LevelWarning, LevelCritical}
 
 func levelRank(level string) (int, bool) {
 	level = strings.TrimSpace(level)

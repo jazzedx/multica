@@ -96,7 +96,6 @@ export function WelinkNotifyPage() {
         templates: [
           {
             event: template.event,
-            enabled: template.enabled,
             title: template.title,
             body: template.body,
           },

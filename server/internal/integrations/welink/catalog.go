@@ -43,7 +43,7 @@ var eventCatalog = []EventDefinition{
 	{
 		Event:  EventOpsAlert,
 		Label:  "运维告警",
-		Source: "采样告警 · 每 60s 评估",
+		Source: "来自运维看板，采样周期 60s 内可触发",
 		Scene:  OpsBoardScene,
 		Template: EventTemplate{
 			Title: "【Multica通知】您有一条{事件名}",
@@ -59,7 +59,7 @@ var eventCatalog = []EventDefinition{
 	{
 		Event:  EventBlockedTask,
 		Label:  "阻塞任务",
-		Source: "状态转换 · 进入阻塞时",
+		Source: "来自工作区任务面板，任务阻塞时可触发",
 		Scene:  "阻塞任务",
 		Template: EventTemplate{
 			Title: "【Multica通知】您有一条{事件名}",

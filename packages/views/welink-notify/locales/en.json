@@ -55,7 +55,6 @@
     "no_groups_available": "No recipient groups yet. Create one on the Recipient groups tab."
   },
   "events_tab": {
-    "enabled": "Enabled",
     "title_label": "Title",
     "body_label": "Body (one paragraph per line)",
     "variables_label": "Variables:",
@@ -179,9 +178,8 @@
     "tab_employee": "Bind with employee number"
   },
   "triggers": {
-    "a": "A detected",
-    "b": "B detected",
-    "c": "C detected"
+    "critical": "Critical alert",
+    "warning": "Warning alert"
   },
   "frequency": {
     "once": "Once per occurrence",
@@ -189,5 +187,9 @@
     "30m": "Dedupe same key 30m",
     "2h": "Dedupe same key 2h",
     "24h": "Dedupe same key 24h"
+  },
+  "sources": {
+    "ops_alert": "From the ops board, triggered within a 60s sample cycle",
+    "blocked_task": "From the workspace task board, triggered when a task is blocked"
   }
 }

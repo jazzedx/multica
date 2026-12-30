@@ -1,0 +1,1 @@
+ALTER TABLE welink_notify_template ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT true;
