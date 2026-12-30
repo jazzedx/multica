@@ -178,6 +178,48 @@ func (h *Handler) feedbackWorkspaceMember(r *http.Request, ws pgtype.UUID) bool 
 	return err == nil && !projectaccess.IsGuestRole(member.Role)
 }
 
+// feedbackAttachmentForHubTask resolves a metadata miss for a task bound to
+// the feedback hub. Never use the runtime owner's source workspace membership
+// or a link in the feedback body as authorization.
+func (h *Handler) feedbackAttachmentForHubTask(r *http.Request, ws, id pgtype.UUID) (db.Attachment, error) {
+	ctx := r.Context()
+	if !isTaskTokenRequest(r) || !featureflags.ExperienceFeedbackV1Enabled(ctx, h.FeatureFlags) {
+		return db.Attachment{}, pgx.ErrNoRows
+	}
+	userID := requestUserID(r)
+	acc, err := h.experienceFeedbackAccessFor(r, ws, userID)
+	if err != nil {
+		return db.Attachment{}, err
+	}
+	if !acc.hubEnabled || !acc.isHub {
+		return db.Attachment{}, pgx.ErrNoRows
+	}
+	// The generic attachment route permits guests, but feedback does not.
+	// Recheck membership with the role cap for all people behind the run.
+	member, err := h.getWorkspaceMember(ctx, userID, uuidToString(ws))
+	if err != nil || projectaccess.IsGuestRole(member.Role) {
+		return db.Attachment{}, pgx.ErrNoRows
+	}
+	att, err := h.Queries.GetAttachmentByIDOnly(ctx, id)
+	if err != nil {
+		return db.Attachment{}, err
+	}
+	if !att.FeedbackID.Valid || feedbackAttachmentHasOtherBinding(att) {
+		return db.Attachment{}, pgx.ErrNoRows
+	}
+	row, err := h.Queries.GetExperienceFeedbackByID(ctx, db.GetExperienceFeedbackByIDParams{
+		WorkspaceID: acc.storageWS, ID: att.FeedbackID,
+	})
+	if err != nil {
+		return db.Attachment{}, err
+	}
+	if !row.SourceWorkspaceID.Valid || row.SourceWorkspaceID != att.WorkspaceID ||
+		!feedbackAttachmentVisibleFromHubAccess(acc, row, att) {
+		return db.Attachment{}, pgx.ErrNoRows
+	}
+	return att, nil
+}
+
 // canReadFeedbackAttachmentFromHub grants a hub member access to an attachment
 // that is explicitly bound to a feedback row they can already read. It does
 // not grant access to arbitrary files in the source workspace, and it does not
