@@ -161,3 +161,75 @@ func TestScheduledCommentOnMemberSquadIssuePreservesRequesterWithoutAuthority(t 
 		t.Fatal("member action must keep its own identity")
 	}
 }
+
+// The accepted-comment delivery path (MUL-9560) bypassed the monitor handoff
+// rule that lived only in attributionFromComment, so a scheduled monitor's
+// comment on a member-created squad issue attributed the delegated run (and
+// every later commit) to the autopilot trigger owner instead of the issue
+// creator. Both paths must preserve the requester's credit.
+func TestAcceptedScheduledCommentOnMemberSquadIssuePreservesRequester(t *testing.T) {
+	f, owner := newPrincipalFixture(t)
+	requester := f.member(t, "requester")
+	monitor := f.privateAgentOwnedBy(t, owner, "monitor")
+	leader := f.privateAgentOwnedBy(t, owner, "leader")
+	worker := f.privateAgentOwnedBy(t, owner, "worker")
+	for _, agentID := range []string{leader, worker} {
+		f.Exec(t, "UPDATE agent SET permission_mode='public_to' WHERE id=$1", agentID)
+		f.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": agentID, "target_type": "workspace", "target_id": f.WorkspaceID})
+	}
+	squad := f.Squad(t, "review", leader)
+	id := f.Issue(t, "member request", testutil.Cols{"creator_id": requester, "assignee_type": "squad", "assignee_id": squad})
+	ctx := t.Context()
+	issue, err := f.q.GetIssue(ctx, util.MustParseUUID(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, trigger := f.autopilotWithTrigger(t, monitor, owner, owner)
+	run := f.Insert(t, "autopilot_run", testutil.Cols{"autopilot_id": rule, "trigger_id": trigger, "source": "schedule", "status": "running"})
+	monitorAgent, err := f.q.GetAgent(ctx, util.MustParseUUID(monitor))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := f.Task(t, monitor, testutil.Cols{"runtime_id": monitorAgent.RuntimeID, "status": "completed", "autopilot_run_id": run, "originator_source": "trigger_owner", "originator_user_id": owner, "accountable_user_id": owner, "trigger_evidence_kind": "autopilot_run", "trigger_evidence_ref_id": run})
+	commentID := f.Comment(t, id, "resume", testutil.Cols{"author_type": "agent", "author_id": monitor, "source_task_id": parent})
+	comment, err := f.q.GetComment(ctx, util.MustParseUUID(commentID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := f.svc.TaskSvc
+	check := func(task db.AgentTaskQueue, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Cleanup(t, "DELETE FROM agent_task_queue WHERE id=$1", task.ID)
+		if task.OriginatorUserID.Valid || task.InitiatorUserID.Valid || task.AccountableUserID != util.MustParseUUID(requester) || task.OriginatorSource.String != "delegation" {
+			t.Fatalf("expected requester credit only, got originator %v accountable %v source %s", task.OriginatorUserID, task.AccountableUserID, task.OriginatorSource.String)
+		}
+	}
+	claim := func(comment db.Comment, agentID, originator, authoringTask pgtype.UUID) db.CommentDeliveryObligation {
+		t.Helper()
+		f.InsertNoID(t, "comment_delivery_obligation", testutil.Cols{
+			"workspace_id": issue.WorkspaceID, "issue_id": issue.ID, "comment_id": comment.ID, "agent_id": agentID,
+			"comment_revision": comment.Revision, "comment_content": comment.Content, "input_updated_at": comment.CreatedAt,
+			"actor_type": comment.AuthorType, "actor_id": comment.AuthorID, "originator_user_id": originator,
+			"authoring_task_id": authoringTask, "lease_until": time.Now().Add(time.Minute),
+		}, "comment_id=$1 AND agent_id=$2", comment.ID, agentID)
+		obligation, err := f.q.GetCommentDeliveryObligation(ctx, db.GetCommentDeliveryObligationParams{
+			WorkspaceID: issue.WorkspaceID, CommentID: comment.ID, AgentID: agentID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return obligation
+	}
+	first, err := s.EnqueueAcceptedComment(ctx, issue, claim(comment, util.MustParseUUID(worker), util.MustParseUUID(owner), util.MustParseUUID(parent)), false, pgtype.UUID{}, OriginNamed)
+	check(first, err)
+	nextID := f.Comment(t, id, "delegate", testutil.Cols{"author_type": "agent", "author_id": worker, "source_task_id": first.ID})
+	next, err := f.q.GetComment(ctx, util.MustParseUUID(nextID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.EnqueueAcceptedComment(ctx, issue, claim(next, util.MustParseUUID(leader), pgtype.UUID{}, first.ID), false, pgtype.UUID{}, OriginNamed)
+	check(second, err)
+}
