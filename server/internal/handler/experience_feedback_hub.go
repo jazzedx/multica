@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -14,8 +13,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/custom/feedbackattachment"
 	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/logger"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -30,8 +31,6 @@ const defaultExperienceFeedbackHubSlug = "vertex-ai"
 // workspace that is created, renamed or deleted while the server runs takes
 // effect within this window instead of waiting for a restart.
 const feedbackHubCacheTTL = 30 * time.Second
-
-var feedbackAttachmentURLPattern = regexp.MustCompile(`(?i)(?:https?://[^)\s]+)?/api/attachments/[0-9a-f-]{36}/download(?:[?#][^)\s]*)?`)
 
 // feedbackHubCache remembers which workspace the configured hub slug resolved
 // to, so a request does not look the hub up again. The answer expires after
@@ -178,27 +177,101 @@ func (h *Handler) feedbackWorkspaceMember(r *http.Request, ws pgtype.UUID) bool 
 	return err == nil && !projectaccess.IsGuestRole(member.Role)
 }
 
-// canReadFeedbackAttachmentFromHub grants a hub member access to an attachment
-// that is explicitly bound to a feedback row they can already read. It does
-// not grant access to arbitrary files in the source workspace, and it does not
-// apply to machine or workspace-bound credentials.
+func (h *Handler) feedbackImages() feedbackattachment.InlineImages {
+	return feedbackattachment.InlineImages{PublicURL: h.cfg.PublicURL, AppURL: h.cfg.AppURL}
+}
+
+func (actor feedbackActor) imageAuthor() pgtype.UUID {
+	if actor.Type != "member" {
+		return pgtype.UUID{}
+	}
+	return parseUUID(actor.ID)
+}
+
+// feedbackAttachmentForHubTask resolves a metadata miss for a task bound to
+// the feedback hub. Never use the runtime owner's source workspace membership
+// or a link in the feedback body as authorization.
+func (h *Handler) feedbackAttachmentForHubTask(r *http.Request, ws, id pgtype.UUID) (db.Attachment, error) {
+	ctx := r.Context()
+	if !isTaskTokenRequest(r) || !featureflags.ExperienceFeedbackV1Enabled(ctx, h.FeatureFlags) {
+		return db.Attachment{}, pgx.ErrNoRows
+	}
+	userID := requestUserID(r)
+	acc, err := h.experienceFeedbackAccessFor(r, ws, userID)
+	if err != nil {
+		return db.Attachment{}, err
+	}
+	if !acc.hubEnabled || !acc.isHub {
+		return db.Attachment{}, pgx.ErrNoRows
+	}
+	// The generic attachment route permits guests, but feedback does not.
+	// Recheck membership with the role cap for all people behind the run.
+	member, err := h.getWorkspaceMember(ctx, userID, uuidToString(ws))
+	if err != nil || projectaccess.IsGuestRole(member.Role) {
+		return db.Attachment{}, pgx.ErrNoRows
+	}
+	att, err := h.Queries.GetAttachmentByIDOnly(ctx, id)
+	if err != nil {
+		return db.Attachment{}, err
+	}
+	if !att.FeedbackID.Valid {
+		// Only a human-triggered task can use the historical reviewer path.
+		// The authenticated run caps the hub role for everyone involved.
+		run, ok := middleware.TaskRunFromContext(ctx)
+		if !ok {
+			return db.Attachment{}, pgx.ErrNoRows
+		}
+		trigger, ok := run.Trigger()
+		if !ok {
+			return db.Attachment{}, pgx.ErrNoRows
+		}
+		if uuidToString(trigger) != userID {
+			reviewer, err := h.getWorkspaceMember(ctx, uuidToString(trigger), uuidToString(ws))
+			if err != nil || projectaccess.IsGuestRole(reviewer.Role) {
+				return db.Attachment{}, pgx.ErrNoRows
+			}
+		}
+		row, err := h.feedbackImages().LegacyReport(ctx, h.Queries, acc.storageWS, att)
+		if err != nil {
+			return db.Attachment{}, err
+		}
+		if !acc.canReadHubFile(feedbackattachment.Reviewer, row, att) {
+			return db.Attachment{}, pgx.ErrNoRows
+		}
+		return att, nil
+	}
+	row, err := h.Queries.GetExperienceFeedbackByID(ctx, db.GetExperienceFeedbackByIDParams{
+		WorkspaceID: acc.storageWS, ID: att.FeedbackID,
+	})
+	if err != nil {
+		return db.Attachment{}, err
+	}
+	if !acc.canReadHubFile(feedbackattachment.HubTask, row, att) {
+		return db.Attachment{}, pgx.ErrNoRows
+	}
+	return att, nil
+}
+
+// Web links cannot extend the scope of machine or workspace-bound credentials.
+func canUseFeedbackWebLink(r *http.Request, ws pgtype.UUID) bool {
+	return !isMachineCredentialActor(r) && !patBoundToOtherWorkspace(r, uuidToString(ws))
+}
+
 func (h *Handler) canReadFeedbackAttachmentFromHub(r *http.Request, att db.Attachment, userID string) bool {
 	if !featureflags.ExperienceFeedbackV1Enabled(r.Context(), h.FeatureFlags) ||
-		userID == "" || isMachineCredentialActor(r) ||
-		patBoundToOtherWorkspace(r, uuidToString(att.WorkspaceID)) {
+		userID == "" || !canUseFeedbackWebLink(r, att.WorkspaceID) {
 		return false
 	}
-	// The feedback is stored in the hub, while the attachment remains in the
-	// workspace that accepted the upload. Resolve the hub instead of assuming
-	// both IDs are the same.
-	hub, ok, err := h.experienceFeedbackHubWorkspace(r.Context())
-	if err != nil || !ok {
+	acc, err := h.experienceFeedbackAccessFor(r, att.WorkspaceID, userID)
+	// The normal download already failed its membership check. Only a
+	// different workspace can supply an independent hub membership.
+	if err != nil || !acc.hubEnabled || acc.isHub || !acc.isHubMember {
 		return false
 	}
 	rows := make([]db.ExperienceFeedback, 0, 1)
 	if att.FeedbackID.Valid {
 		row, err := h.Queries.GetExperienceFeedbackByID(r.Context(), db.GetExperienceFeedbackByIDParams{
-			WorkspaceID: hub.ID,
+			WorkspaceID: acc.storageWS,
 			ID:          att.FeedbackID,
 		})
 		if err != nil {
@@ -207,7 +280,7 @@ func (h *Handler) canReadFeedbackAttachmentFromHub(r *http.Request, att db.Attac
 		rows = append(rows, row)
 	} else if att.UploaderType == "member" && att.UploaderID.Valid {
 		legacyRows, err := h.Queries.ListExperienceFeedbackByLegacyAttachment(r.Context(), db.ListExperienceFeedbackByLegacyAttachmentParams{
-			WorkspaceID:       hub.ID,
+			WorkspaceID:       acc.storageWS,
 			SourceWorkspaceID: att.WorkspaceID,
 			ReporterUserID:    att.UploaderID,
 			AttachmentPath:    pgtype.Text{String: util.AttachmentDownloadPath(uuidToString(att.ID)), Valid: true},
@@ -217,12 +290,8 @@ func (h *Handler) canReadFeedbackAttachmentFromHub(r *http.Request, att db.Attac
 		}
 		rows = append(rows, legacyRows...)
 	}
-	acc, err := h.experienceFeedbackAccessFor(r, att.WorkspaceID, userID)
-	if err != nil || !acc.hubEnabled || !acc.isHubMember {
-		return false
-	}
 	for _, row := range rows {
-		if feedbackAttachmentBelongsToRow(row, att) && acc.canSee(row) {
+		if acc.canReadHubFile(feedbackattachment.Reviewer, row, att) {
 			return true
 		}
 	}
@@ -238,8 +307,7 @@ func (h *Handler) canReadFeedbackAttachmentFromHub(r *http.Request, att db.Attac
 // hub files — and hidden-project tasks stay invisible.
 func (h *Handler) canReadLinkedIssueAttachment(r *http.Request, att db.Attachment, userID string) bool {
 	if !featureflags.ExperienceFeedbackV1Enabled(r.Context(), h.FeatureFlags) ||
-		userID == "" || isMachineCredentialActor(r) || att.SourceContextID.Valid ||
-		patBoundToOtherWorkspace(r, uuidToString(att.WorkspaceID)) {
+		userID == "" || att.SourceContextID.Valid || !canUseFeedbackWebLink(r, att.WorkspaceID) {
 		return false
 	}
 	hub, ok, err := h.experienceFeedbackHubWorkspace(r.Context())
@@ -298,38 +366,9 @@ func (h *Handler) attachmentLinkedIssueID(ctx context.Context, att db.Attachment
 	return pgtype.UUID{}, false
 }
 
-func feedbackAttachmentVisibleFromHubAccess(acc experienceFeedbackAccess, row db.ExperienceFeedback, att db.Attachment) bool {
-	return acc.hubEnabled && acc.isHubMember && acc.canSee(row) && feedbackAttachmentBelongsToRow(row, att)
-}
-
-// feedbackAttachmentBelongsToRow accepts current bindings and a narrow legacy
-// shape from before feedback_id was populated. Legacy rows are accepted only
-// when the body names the exact stable attachment URL, the file lives in the
-// source workspace, and the reporter uploaded it. This does not turn every
-// unbound upload into a feedback attachment.
-func feedbackAttachmentBelongsToRow(row db.ExperienceFeedback, att db.Attachment) bool {
-	if att.FeedbackID.Valid {
-		return att.FeedbackID == row.ID
-	}
-	if !row.SourceWorkspaceID.Valid || att.WorkspaceID != row.SourceWorkspaceID ||
-		att.UploaderType != "member" || !att.UploaderID.Valid ||
-		att.UploaderID != row.ReporterUserID {
-		return false
-	}
-	return feedbackBodyReferencesAttachment(row.Body, att.ID)
-}
-
-func feedbackBodyReferencesAttachment(body string, attachmentID pgtype.UUID) bool {
-	want := uuidToString(attachmentID)
-	if want == "" {
-		return false
-	}
-	for _, raw := range feedbackAttachmentURLPattern.FindAllString(body, -1) {
-		if got, ok := util.AttachmentIDFromDownloadURL(raw); ok && strings.EqualFold(got, want) {
-			return true
-		}
-	}
-	return false
+func (a experienceFeedbackAccess) canReadHubFile(reader feedbackattachment.Reader, row db.ExperienceFeedback, att db.Attachment) bool {
+	return a.hubEnabled && a.isHubMember && row.WorkspaceID == a.storageWS &&
+		a.canSee(row) && feedbackattachment.CanRead(reader, row, att)
 }
 
 // canManage reports whether the viewer may accept, assign, move, link or hand

@@ -802,8 +802,19 @@ func (h *Handler) attachmentCommentOrigins(ctx context.Context, issue db.Issue, 
 // GetAttachmentByID — GET /api/attachments/{id}
 
 func (h *Handler) GetAttachmentByID(w http.ResponseWriter, r *http.Request) {
-	att, ok := h.loadAttachmentForRequest(w, r)
+	att, ok := h.loadAttachmentForRead(w, r, true)
 	if !ok {
+		return
+	}
+	if isTaskTokenRequest(r) && uuidToString(att.WorkspaceID) != r.Header.Get("X-Workspace-ID") {
+		// The CLI needs only the evidence and its file metadata. Do not
+		// disclose the source workspace, uploader or underlying storage URL.
+		id := uuidToString(att.ID)
+		w.Header().Set("Cache-Control", "private, no-store")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id": id, "filename": att.Filename, "size_bytes": att.SizeBytes,
+			"content_type": att.ContentType, "download_url": attachmentCapabilityPath(id, time.Now()),
+		})
 		return
 	}
 	h.writeSignedAttachmentMetadata(w, r, att)
@@ -897,6 +908,12 @@ func (h *Handler) writeSignedAttachmentMetadata(w http.ResponseWriter, r *http.R
 }
 
 func (h *Handler) loadAttachmentForRequest(w http.ResponseWriter, r *http.Request) (db.Attachment, bool) {
+	return h.loadAttachmentForRead(w, r, false)
+}
+
+// Only the CLI's metadata entry point may resolve feedback across workspaces.
+// Content, preview and extraction requests remain strictly workspace-scoped.
+func (h *Handler) loadAttachmentForRead(w http.ResponseWriter, r *http.Request, allowFeedback bool) (db.Attachment, bool) {
 	attachmentID := chi.URLParam(r, "id")
 	workspaceID := h.resolveWorkspaceID(r)
 	if workspaceID == "" {
@@ -917,6 +934,9 @@ func (h *Handler) loadAttachmentForRequest(w http.ResponseWriter, r *http.Reques
 		ID:          attUUID,
 		WorkspaceID: wsUUID,
 	})
+	if allowFeedback && errors.Is(err, pgx.ErrNoRows) {
+		att, err = h.feedbackAttachmentForHubTask(r, wsUUID, attUUID)
+	}
 	if err != nil {
 		// Only a missing row (absent, or in another workspace) is a 404. A
 		// failed query is not proof the file is gone: callers such as Quick

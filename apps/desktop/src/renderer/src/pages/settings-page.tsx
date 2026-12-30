@@ -1,3 +1,5 @@
+import { WelinkLogTab } from "@multica/custom-overview/welink-log";
+import { WeLinkLogSlot } from "@multica/views/welink-notify";
 import { useMemo, type ReactNode } from "react";
 import {
   SettingsPage,
@@ -30,5 +32,9 @@ export function DesktopSettingsRoute() {
       })),
     [deviceTabs],
   );
-  return <SettingsPage extraDeviceTabs={extraDeviceTabs} />;
+  return (
+    <WeLinkLogSlot.Provider value={WelinkLogTab}>
+      <SettingsPage extraDeviceTabs={extraDeviceTabs} />
+    </WeLinkLogSlot.Provider>
+  );
 }

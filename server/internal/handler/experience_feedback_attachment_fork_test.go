@@ -3,15 +3,69 @@ package handler
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/events"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
+
+func TestFeedbackHubTaskAttachmentMetadata(t *testing.T) {
+	hub := setupExperienceFeedbackHub(t)
+	reviewer := seedMemberInWorkspace(t, hub, "member")
+	guest := seedMemberInWorkspace(t, hub, "guest")
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Task evidence")
+	id := seedUnboundAttachment(t, "evidence.log")
+	store := installProxyModeStorage(t)
+	store.put("/api/attachments/"+id+"/download", []byte("example"))
+
+	request := func(user, trigger string) *http.Request {
+		req := withURLParams(asUser(newRequest(http.MethodGet, "/api/attachments/"+id, nil), user), "id", id)
+		req.Header.Set("X-Workspace-ID", hub)
+		req.Header.Set("X-Actor-Source", "task_token")
+		run := middleware.NewTaskRun(parseUUID(user), parseUUID(user), parseUUID(trigger), pgtype.UUID{})
+		return req.WithContext(middleware.WithTaskRun(req.Context(), run))
+	}
+	read := func(req *http.Request, code int) {
+		t.Helper()
+		testutil.Call(t, testHandler.GetAttachmentByID, req).Want(code)
+	}
+	read(request(reviewer, reviewer), http.StatusNotFound)
+	attachToFeedback(t, created.DisplayID, id)
+	var meta AttachmentResponse
+	testutil.Call(t, testHandler.GetAttachmentByID, request(reviewer, reviewer)).Want(http.StatusOK).JSON(&meta)
+	if meta.ID != id || meta.Filename != "evidence.log" || meta.SizeBytes != 7 ||
+		!strings.HasPrefix(meta.DownloadURL, "/api/attachments/"+id+"/signed-download?") {
+		t.Fatal("expected a short-lived download for the bound evidence")
+	}
+	rec := httptest.NewRecorder()
+	testHandler.DownloadAttachmentWithCapability(rec, withURLParams(httptest.NewRequest(http.MethodGet, meta.DownloadURL, nil), "id", id))
+	if rec.Code != http.StatusOK || rec.Body.String() != "example" {
+		t.Fatalf("download status %d, expected the original bytes", rec.Code)
+	}
+	read(request(reviewer, guest), http.StatusNotFound)
+	read(request(reviewer, testUserID), http.StatusNotFound)
+	other := request(reviewer, reviewer)
+	other.Header.Set("X-Workspace-ID", uuid.NewString())
+	read(other, http.StatusNotFound)
+	for _, actor := range []string{"", "mcp"} {
+		req := request(reviewer, reviewer)
+		req.Header.Set("X-Actor-Source", actor)
+		read(req, http.StatusNotFound)
+	}
+	// Generic downloads stay workspace-bound. Removing the binding also
+	// prevents any fresh metadata from being issued.
+	testutil.Call(t, testHandler.DownloadAttachment, request(reviewer, reviewer)).Want(http.StatusNotFound)
+	deleteAttachmentAsUploader(t, testHandler, id)
+	read(request(reviewer, reviewer), http.StatusNotFound)
+}
 
 func seedUnboundAttachment(t *testing.T, filename string) string {
 	t.Helper()

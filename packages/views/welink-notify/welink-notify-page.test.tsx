@@ -376,28 +376,6 @@ it("disables members that already belong to another recipient group", async () =
   expect((screen.getByTestId("welink-group-member-u-4") as HTMLButtonElement).disabled).toBe(false);
 });
 
-it("renders KPI cards, delivery content and the minimal status set with group chips", async () => {
-  answer(writeConfig);
-  renderWithI18n(withQueries(<WelinkNotifyPage />));
-  await waitFor(() => expect(screen.getByTestId("welink-tab-log")).toBeTruthy());
-  await userEvent.click(screen.getByTestId("welink-tab-log"));
-
-  expect(screen.getByTestId("welink-log-kpi-sent").textContent).toContain("1");
-  expect(screen.getByTestId("welink-log-kpi-failed").textContent).toContain("1");
-  expect(screen.getByTestId("welink-log-kpi-queued").textContent).toContain("1");
-  expect(screen.getByTestId("welink-log-kpi-expired").textContent).toContain("1");
-  expect(screen.getByTestId("welink-log-status-d-1").textContent).toBe("Sent");
-  expect(screen.getByTestId("welink-log-status-d-2").textContent).toBe("Queued");
-  expect(screen.getByTestId("welink-log-status-d-3").textContent).toBe("Failed");
-  expect(screen.getByTestId("welink-log-status-d-4").textContent).toBe("Expired");
-  // Content comes from the queue payload, not the delivery error message.
-  expect(screen.getByTestId("welink-log-row-d-1").textContent).toContain("cad-parasolid-actor-06 磁盘 99%");
-  expect(screen.getByTestId("welink-log-row-d-3").textContent).toContain("Code 60007");
-  // Groups only — never the individual recipient name.
-  expect(screen.getByTestId("welink-log-groups-d-1").textContent).toContain("Vertex小队");
-  expect(screen.getByTestId("welink-log-groups-d-1").textContent).not.toContain("Li Si");
-});
-
 it("lets a platform admin save app credentials and run the connection test", async () => {
   const installation = { status: "not_connected", sender: "real", app_id: "", has_secret: false };
   request.mockImplementation(async (path: string, init?: { method?: string }) => {

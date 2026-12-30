@@ -2032,3 +2032,38 @@ passkeys are available with the upstream email-code and Google sign-in flow.
 - `server/internal/handler/code_host_pull.go` connects typed merge requests to the verified project and existing authenticated transport (high-risk dispatch seam).
 - `server/internal/handler/gitlab_task_integration_test.go` exercises the handler with a synthetic squad retry and a private GitLab fixture.
 - `server/cmd/multica/cmd_repo_api.go` describes the verified numeric project forms in command help.
+
+## server/internal/custom/feedbackattachment
+
+The feedback hub grants access per file. Reviewers can recover eligible legacy
+inline images. Hub tasks use CLI metadata for source-bound files. For historical inline
+images the server checks the human trigger and the uploader's original
+submission without writing data on read. New images are bound when the
+reporter saves a feedback body in the source workspace.
+Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
+
+| Integration point | Rationale |
+| --- | --- |
+| `server/internal/handler/experience_feedback_hub.go` | Verify membership and the human trigger for historical images before issuing a scoped download. |
+| `server/internal/handler/experience_feedback_detail.go` | Bind new inline uploads in the edit transaction and check web link eligibility per file. |
+| `server/internal/handler/experience_feedback.go` | Bind pasted images during creation and check unrelated bindings during upload replay cleanup. |
+| `server/internal/handler/experience_feedback_attachment_access_test.go` | Exercise real detail, download and metadata handlers with mixed evidence and different credentials. |
+| `server/internal/handler/experience_feedback_inline_test.go` | Exercise the CLI download capability, history, creation, edit and replay paths using an isolated database. |
+
+## WeLink delivery log (VTX-524)
+
+- `apps/web/app/[workspaceSlug]/(dashboard)/settings/settings-route-page.tsx` — supply the delivery log slot.
+- `apps/web/app/globals.css` — scan the custom log for Tailwind utilities.
+- `apps/desktop/package.json` — link the shared custom log package.
+- `apps/desktop/src/renderer/src/pages/settings-page.tsx` — supply the same slot in the desktop settings shell.
+- `packages/core/welink-notify/queries.ts` — export the existing delivery decoder.
+- `packages/views/package.json` — expose the existing board scroll container and table pager.
+- `packages/views/settings/components/settings-page.tsx` — give the notification tab a bounded height.
+- `packages/views/welink-notify/index.ts` — expose the slot and shared cell primitives.
+- `packages/views/welink-notify/components/log-tab.tsx` — delegate rendering to the app-provided log.
+- `packages/views/welink-notify/welink-notify-page.tsx` — mount the log for the selected workspace.
+- `packages/views/welink-notify/welink-notify-page.test.tsx` — relocate log assertions alongside the custom component.
+- `server/internal/handler/welink_notify_fork.go` — high-risk seam after workspace authorization, delegate paged reads and reuse the legacy row decoder.
+- `server/migrations/20261230033624_welink_log_workspace_page_idx.{up,down}.sql` — workspace cursor ordering.
+- `server/migrations/20261230033641_welink_log_attempt_idx.{up,down}.sql` — latest attempt per delivery.
+- `server/cmd/migrate/index_cleanups_fork.go` — register retry cleanup for both concurrent indexes.

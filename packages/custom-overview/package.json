@@ -10,6 +10,7 @@
   },
   "exports": {
     "./overview": "./overview/index.ts",
+    "./welink-log": "./welink-log/log-tab.tsx",
     "./queries": "./queries.ts",
     "./server/boards/store": "./server/boards/store.ts",
     "./server/boards/config": "./server/boards/config.ts",
