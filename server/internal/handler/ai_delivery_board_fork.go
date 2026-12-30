@@ -149,12 +149,13 @@ type AiDeliveryWorkItem struct {
 }
 
 type AiDeliveryWorkGroup struct {
-	Key      string               `json:"key"`
-	Title    string               `json:"title"`
-	Subtitle string               `json:"subtitle"`
-	Tone     string               `json:"tone"`
-	Status   string               `json:"status"`
-	Items    []AiDeliveryWorkItem `json:"items"`
+	Key        string               `json:"key"`
+	Title      string               `json:"title"`
+	Subtitle   string               `json:"subtitle"`
+	Tone       string               `json:"tone"`
+	Status     string               `json:"status"`
+	AgentCount string               `json:"agentCount"`
+	Items      []AiDeliveryWorkItem `json:"items"`
 }
 
 type AiDeliveryGateCheck struct {
@@ -222,6 +223,7 @@ type AiDeliveryDeliveryStage struct {
 	RecentMerges  []AiDeliveryRecentMerge   `json:"recentMerges"`
 	Progress      int                       `json:"progress"`
 	ProgressLabel string                    `json:"progressLabel"`
+	AgentCount    string                    `json:"agentCount"`
 }
 
 type AiDeliveryClosureSide struct {
@@ -431,21 +433,138 @@ func agentMatches(name string, keywords []string) bool {
 
 func classifyAgent(name string) string {
 	switch {
-	case agentMatches(name, []string{"总调度", "交付队长", "合并", "merger", "leader", "负责人"}):
+	case agentMatches(name, []string{"总调度", "交付队长", "合并", "merger", "leader", "负责人", "文档", "docs"}):
 		return "deliver"
 	case agentMatches(name, []string{"测试", "验收", "验证", "test", "走查", "质量"}):
 		return "test"
 	case agentMatches(name, []string{"修复", "排查", "bug", "故障", "运维", "巡检", "审查", "审计", "reviewer"}):
 		return "fix"
-	case agentMatches(name, []string{"方案", "架构", "设计", "ux", "ui"}):
+	case agentMatches(name, []string{"方案", "架构", "设计", "ux", "ui", "cad", "三维", "图形", "机械", "电子"}):
 		return "design"
 	case agentMatches(name, []string{"需求", "产品", "规划", "分析", "竞品"}):
 		return "req"
-	case agentMatches(name, []string{"开发", "前端", "后端", "全栈", "dev", "developer", "编码", "研发"}):
+	case agentMatches(name, []string{"开发", "前端", "后端", "全栈", "dev", "developer", "编码", "研发", "数据库", "脚本", "性能", "重构", "codex", "trae", "搭建", "s04", "s05"}):
 		return "dev"
 	default:
 		return "other"
 	}
+}
+
+type aiDeliveryAgentRoleCounts struct {
+	Req     int64
+	Design  int64
+	Dev     int64
+	Fix     int64
+	Test    int64
+	Deliver int64
+}
+
+// readAiDeliveryAgentRoleCounts counts every agent in the same scope as the
+// KPI total. Name keywords assign most agents; unclassified agents fall back to
+// their most frequent recent task stage, then to development.
+func (h *Handler) readAiDeliveryAgentRoleCounts(ctx context.Context, issueIDs []pgtype.UUID) (aiDeliveryAgentRoleCounts, error) {
+	var counts aiDeliveryAgentRoleCounts
+	rows, err := h.DB.Query(ctx, `
+SELECT a.id, a.name
+FROM agent a
+WHERE a.kind = 'user' AND a.archived_at IS NULL
+  AND ($1::uuid[] IS NULL OR EXISTS (
+    SELECT 1 FROM agent_task_queue t WHERE t.agent_id = a.id AND t.issue_id = ANY($1)
+  ))`, issueIDs)
+	if err != nil {
+		return counts, err
+	}
+	type agentRow struct {
+		id   string
+		name string
+	}
+	agents := make([]agentRow, 0)
+	otherIDs := make([]pgtype.UUID, 0)
+	for rows.Next() {
+		var id pgtype.UUID
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return counts, err
+		}
+		agents = append(agents, agentRow{id: uuidToString(id), name: name})
+		if classifyAgent(name) == "other" {
+			otherIDs = append(otherIDs, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return counts, err
+	}
+	activity := map[string]string{}
+	if len(otherIDs) > 0 {
+		actRows, err := h.DB.Query(ctx, `
+SELECT t.agent_id::text,
+       count(*) FILTER (WHERE i.status IN ('backlog', 'todo', 'started_2'))::bigint AS req,
+       count(*) FILTER (WHERE i.status IN ('started_3', 'design'))::bigint AS design,
+       count(*) FILTER (WHERE i.status IN ('in_progress', 'started_4', 'started_7'))::bigint AS dev,
+       count(*) FILTER (WHERE i.status = 'blocked' OR t.status = 'failed')::bigint AS fix,
+       count(*) FILTER (WHERE i.status IN ('in_review', 'started_5', 'verify'))::bigint AS test,
+       count(*) FILTER (WHERE i.status = 'done')::bigint AS deliver
+FROM agent_task_queue t
+JOIN issue i ON i.id = t.issue_id
+WHERE t.agent_id = ANY($1)
+  AND ($2::uuid[] IS NULL OR t.issue_id = ANY($2))
+GROUP BY 1`, otherIDs, issueIDs)
+		if err != nil {
+			return counts, err
+		}
+		for actRows.Next() {
+			var id string
+			var req, design, dev, fix, test, deliver int64
+			if err := actRows.Scan(&id, &req, &design, &dev, &fix, &test, &deliver); err != nil {
+				actRows.Close()
+				return counts, err
+			}
+			bestStage := ""
+			bestCount := int64(0)
+			for stage, n := range map[string]int64{
+				"req": req, "design": design, "dev": dev, "fix": fix, "test": test, "deliver": deliver,
+			} {
+				if n > bestCount {
+					bestStage = stage
+					bestCount = n
+				}
+			}
+			if bestStage != "" {
+				activity[id] = bestStage
+			}
+		}
+		actRows.Close()
+		if err := actRows.Err(); err != nil {
+			return counts, err
+		}
+	}
+	for _, a := range agents {
+		role := classifyAgent(a.name)
+		if role == "other" {
+			if stage, ok := activity[a.id]; ok {
+				role = stage
+			} else {
+				role = "dev"
+			}
+		}
+		switch role {
+		case "req":
+			counts.Req++
+		case "design":
+			counts.Design++
+		case "dev":
+			counts.Dev++
+		case "fix":
+			counts.Fix++
+		case "test":
+			counts.Test++
+		case "deliver":
+			counts.Deliver++
+		}
+	}
+	return counts, nil
 }
 
 func (h *Handler) readAiDeliveryAgents(ctx context.Context, since, today, until time.Time, issueIDs []pgtype.UUID) ([]aiDeliveryAgentStat, error) {
@@ -1213,6 +1332,12 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
+	roleCounts, err := h.readAiDeliveryAgentRoleCounts(ctx, filter.IssueIDs)
+	if err != nil {
+		slog.Warn("ai delivery agent role counts unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
+		return
+	}
 	issues, err := h.readAiDeliveryIssueCounts(ctx, today, now, filter.IssueIDs)
 	if err != nil {
 		slog.Warn("ai delivery issues unavailable", append(logger.RequestAttrs(r), "error", err)...)
@@ -1407,7 +1532,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 
 	requirement := AiDeliveryStage{
 		Key: "01", Title: "需求分析", Subtitle: "需求输入 → 需求文档", Tone: "green",
-		AgentCount: fmt.Sprintf("智能体 %d", len(reqAgents)), Status: "在线", InputsTitle: "输入",
+		AgentCount: fmt.Sprintf("智能体 %d", roleCounts.Req), Status: "在线", InputsTitle: "输入",
 		Inputs: []AiDeliveryStageInput{
 			{Name: "待办", Count: fmt.Sprintf("%d 条", issues.BacklogTodo), Tone: "green"},
 			{Name: "分析中", Count: fmt.Sprintf("%d 项", issues.ReqAnalysis), Tone: "green"},
@@ -1427,7 +1552,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	design := AiDeliveryStage{
 		Key: "02", Title: "方案设计", Subtitle: "方案输入 → 设计规格", Tone: "amber",
-		AgentCount: fmt.Sprintf("智能体 %d", len(designAgents)), Status: "在线", InputsTitle: "输入",
+		AgentCount: fmt.Sprintf("智能体 %d", roleCounts.Design), Status: "在线", InputsTitle: "输入",
 		Inputs: []AiDeliveryStageInput{
 			{Name: "方案设计", Count: fmt.Sprintf("%d 项", issues.Design), Tone: "amber"},
 			{Name: "代码仓", Count: fmt.Sprintf("%d 个", repos), Tone: "amber"},
@@ -1472,7 +1597,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	testStage := AiDeliveryTestStage{
 		Key: "05", Title: "测试验证", Subtitle: "功能 · 集成测试", Tone: "cyan",
-		AgentCount: fmt.Sprintf("智能体 %d", len(testAgentItems)), Status: "在线",
+		AgentCount: fmt.Sprintf("智能体 %d", roleCounts.Test), Status: "在线",
 		Agents: testAgentItems,
 		Coverage: []AiDeliveryCoverage{
 			{Value: float64(int(passRate*10)) / 10, Label: "流水线通过率"},
@@ -1495,6 +1620,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		RecentMerges:  recentMerges,
 		Progress:      progress,
 		ProgressLabel: fmt.Sprintf("已交付 %d / %d 项", issues.Done, issues.Total-issues.Cancelled),
+		AgentCount:    fmt.Sprintf("智能体 %d", roleCounts.Deliver),
 	}
 
 	snapshot := AiDeliverySnapshot{
@@ -1510,8 +1636,8 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 			Requirement: requirement,
 			Design:      design,
 			Hub:         hub,
-			Dev:         AiDeliveryWorkGroup{Key: "03", Title: "开发实现", Subtitle: "编码 · 评审 · 单测", Tone: "blue", Status: "在线", Items: devItems},
-			Fix:         AiDeliveryWorkGroup{Key: "04", Title: "问题修复", Subtitle: "定位 · 修复 · 回归", Tone: "red", Status: "在线", Items: fixItems},
+			Dev:         AiDeliveryWorkGroup{Key: "03", Title: "开发实现", Subtitle: "编码 · 评审 · 单测", Tone: "blue", Status: "在线", AgentCount: fmt.Sprintf("智能体 %d", roleCounts.Dev), Items: devItems},
+			Fix:         AiDeliveryWorkGroup{Key: "04", Title: "问题修复", Subtitle: "定位 · 修复 · 回归", Tone: "red", Status: "在线", AgentCount: fmt.Sprintf("智能体 %d", roleCounts.Fix), Items: fixItems},
 			CI:          AiDeliveryGate{Title: "门禁检查", Subtitle: "提交触发", Checks: ciChecks, Footer: fmt.Sprintf("今日通过率 %.1f%%", passRate), Recent: ciRecent},
 			Test:        testStage,
 			Delivery:    deliveryStage,

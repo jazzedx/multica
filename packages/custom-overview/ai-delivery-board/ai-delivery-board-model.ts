@@ -132,6 +132,7 @@ export interface AiDeliveryWorkGroup {
   subtitle: string;
   tone: "blue" | "red";
   status: string;
+  agentCount?: string;
   items: AiDeliveryWorkItem[];
 }
 
@@ -172,6 +173,7 @@ export interface AiDeliveryDeliveryStage {
   recentMerges?: { id: string; title: string; time: string }[];
   progress?: number;
   progressLabel?: string;
+  agentCount?: string;
 }
 
 export interface AiDeliveryClosureRule {

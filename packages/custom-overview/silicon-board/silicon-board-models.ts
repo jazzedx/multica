@@ -47,6 +47,24 @@ function transformColored(geo, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) {
   return geo;
 }
 
+function shade(geo) {
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const pos = geo.attributes.position;
+  const col = geo.attributes.color;
+  if (!pos || !col || !bb) return geo;
+  const minY = bb.min.y;
+  const maxY = bb.max.y;
+  const range = Math.max(0.001, maxY - minY);
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.max(0, Math.min(1, (pos.getY(i) - minY) / range));
+    const k = (0.7 + 0.38 * Math.pow(t, 0.65)) * (0.86 + 0.14 * Math.min(1, t * 5));
+    col.setXYZ(i, Math.min(1, col.getX(i) * k), Math.min(1, col.getY(i) * k), Math.min(1, col.getZ(i) * k));
+  }
+  col.needsUpdate = true;
+  return geo;
+}
+
 const M = {
   goggleMetal: "#8f99a6",
   goggleDark: "#39424e",
@@ -147,7 +165,7 @@ export function minionGeo({ back = false, blue = false, wave = false, q = 1 } = 
     parts.push([box(0.3, 0.16, 0.4, 0.07, 2), M.black, [side * 0.25, 0.08, 0.06]]);
   }
 
-  return fuse(parts);
+  return shade(fuse(parts));
 }
 
 /* ---------- 道具（原点在底部中心） ---------- */
@@ -332,6 +350,7 @@ export function robotGeo(cfg, quality = 1) {
     noPupil = false,
     pose = "idle",
     state = "work",
+    sitting = false,
   } = cfg;
   const seg = quality === 1 ? 1 : 0.6;
   const S = (n) => Math.max(6, Math.round(n * seg));
@@ -354,6 +373,13 @@ export function robotGeo(cfg, quality = 1) {
     topY = 2.56; shoulderY = 1.34; shoulderX = 0.72; armLen = 0.4; hipY = 0.36;
   }
 
+  if (sitting) {
+    by -= 0.36;
+    screenY -= 0.36;
+    topY -= 0.36;
+    shoulderY -= 0.36;
+    hipY = 0.2;
+  }
   parts.push([box(bw, bh, bd, bwz, S(5)), bodyColor, [0, by, 0]]);
 
   if (body === "dome") {
@@ -371,7 +397,7 @@ export function robotGeo(cfg, quality = 1) {
     }
   }
 
-  const chestY = body === "wide" ? 0.72 : body === "dome" ? 0.72 : body === "tall" ? 0.92 : 0.83;
+  const chestY = (body === "wide" ? 0.72 : body === "dome" ? 0.72 : body === "tall" ? 0.92 : 0.83) - (sitting ? 0.36 : 0);
   parts.push([box(0.56, 0.42, 0.09, 0.14, 3), bodyColor, [0, chestY, 0.46]]);
   parts.push([rod(0.115, 0.115, 0.05, 20), accentColor, [0, chestY, 0.515], [Math.PI / 2, 0, 0]]);
   parts.push([rod(0.052, 0.052, 0.06, 14), "#ffffff", [0, chestY, 0.52], [Math.PI / 2, 0, 0]]);
@@ -434,7 +460,8 @@ export function robotGeo(cfg, quality = 1) {
     const holding = hold && (holdTwo || side === -1);
     const shoulder = [side * shoulderX, shoulderY, 0.02];
     let rot = [0, 0, side * 0.32];
-    if (holding) rot = [-1.18, 0, side * 0.14];
+    if (sitting) rot = [-0.85, 0, side * 0.24];
+    else if (holding) rot = [-1.18, 0, side * 0.14];
     else if (pose === "wave" && side === 1) rot = [0, 0, 2.35];
     else if (pose === "cheer") rot = [0, 0, side * 2.2];
     const e = new THREE.Euler(rot[0], rot[1], rot[2]);
@@ -454,9 +481,16 @@ export function robotGeo(cfg, quality = 1) {
   }
 
   // Legs and boots.
-  for (const side of [-1, 1]) {
-    parts.push([capsule(0.18, body === "wide" ? 0.16 : 0.3, 10), M.darkMetal, [side * bw * 0.24, hipY, 0]]);
-    parts.push([box(0.42, 0.24, 0.58, 0.11, 3), M.black, [side * bw * 0.24, 0.125, 0.08]]);
+  if (sitting) {
+    for (const side of [-1, 1]) {
+      parts.push([capsule(0.17, 0.08, 10), M.darkMetal, [side * bw * 0.2, 0.22, 0.26], [0.7, 0, 0]]);
+      parts.push([box(0.4, 0.2, 0.46, 0.1, 3), M.black, [side * bw * 0.2, 0.1, 0.4]]);
+    }
+  } else {
+    for (const side of [-1, 1]) {
+      parts.push([capsule(0.18, body === "wide" ? 0.16 : 0.3, 10), M.darkMetal, [side * bw * 0.24, hipY, 0]]);
+      parts.push([box(0.42, 0.24, 0.58, 0.11, 3), M.black, [side * bw * 0.24, 0.125, 0.08]]);
+    }
   }
 
   // Wait/review state: a little orange parcel held in front.
@@ -465,7 +499,94 @@ export function robotGeo(cfg, quality = 1) {
     parts.push([box(0.1, 0.44, 0.44, 0.02, 1), "#fff1e4", [0, 0.88, 0.86]]);
   }
 
-  return fuse(parts);
+  return shade(fuse(parts));
+}
+
+export function crowdRobotGeo(cfg) {
+  const {
+    bodyColor = "#8ee06a",
+    accentColor = "#ef4a2b",
+    body = "classic",
+    top = "antenna",
+    eyeColor = "#b8bfcc",
+    sitting = false,
+  } = cfg;
+  const parts = [];
+  let bw = 1.42, bh = 1.62, bd = 0.96, by = 1.2, bwz = 0.36;
+  let screenY = 1.5, screenW = 1.02, screenH = 0.6, eyeSpacing = 0.23;
+  let topY = 2.03, shoulderY = 1.42, shoulderX = 0.77;
+  if (body === "tall") {
+    bw = 1.16; bh = 1.9; bd = 0.9; by = 1.32; bwz = 0.32;
+    screenY = 1.66; screenW = 0.84; screenH = 0.5; eyeSpacing = 0.19;
+    topY = 2.29; shoulderY = 1.55; shoulderX = 0.64;
+  } else if (body === "wide") {
+    bw = 1.74; bh = 1.36; bd = 1.0; by = 1.0; bwz = 0.4;
+    screenY = 1.28; screenW = 1.16; screenH = 0.56; eyeSpacing = 0.26;
+    topY = 1.7; shoulderY = 1.24; shoulderX = 0.94;
+  } else if (body === "dome") {
+    bw = 1.3; bh = 1.2; bd = 0.94; by = 0.96; bwz = 0.34;
+    screenY = 1.86; screenW = 0.86; screenH = 0.48; eyeSpacing = 0.2;
+    topY = 2.44; shoulderY = 1.34; shoulderX = 0.72;
+  }
+  if (sitting) {
+    by -= 0.36; screenY -= 0.36; topY -= 0.36; shoulderY -= 0.36;
+  }
+  parts.push([box(bw, bh, bd, bwz, 3), bodyColor, [0, by, 0]]);
+  if (body === "dome") {
+    parts.push([ball(0.56, 10), bodyColor, [0, 1.98 - (sitting ? 0.36 : 0), 0], [0, 0, 0], [1.05, 1, 1]]);
+  }
+  parts.push([box(screenW, screenH, 0.12, 0.2, 2), M.screen, [0, screenY, 0.44]]);
+  for (const side of [-1, 1]) {
+    parts.push([box(0.22, 0.26, 0.06, 0.09, 1), eyeColor, [side * eyeSpacing, screenY, 0.52]]);
+    parts.push([box(0.09, 0.11, 0.04, 0.04, 1), M.pupil, [side * eyeSpacing, screenY - 0.01, 0.55]]);
+  }
+  const chestY = (body === "wide" ? 0.72 : body === "dome" ? 0.72 : body === "tall" ? 0.92 : 0.83) - (sitting ? 0.36 : 0);
+  parts.push([rod(0.11, 0.11, 0.05, 10), accentColor, [0, chestY, 0.5], [Math.PI / 2, 0, 0]]);
+  for (const side of [-1, 1]) {
+    parts.push([rod(0.16, 0.16, 0.1, 8), accentColor, [side * (bw / 2 + 0.02), screenY - 0.06, 0], [0, 0, Math.PI / 2]]);
+  }
+  if (top === "horns") {
+    for (const side of [-1, 1]) parts.push([new THREE.ConeGeometry(0.09, 0.3, 8), accentColor, [side * 0.2, topY + 0.12, 0], [0, 0, side * -0.22]]);
+  } else if (top === "cap") {
+    parts.push([new THREE.SphereGeometry(0.3, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), accentColor, [0, topY + 0.02, 0], [0, 0, 0], [1, 0.85, 1]]);
+  } else if (top === "crown") {
+    parts.push([rod(0.22, 0.24, 0.16, 8), accentColor, [0, topY + 0.06, 0]]);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      parts.push([new THREE.ConeGeometry(0.07, 0.18, 6), accentColor, [Math.cos(a) * 0.16, topY + 0.22, Math.sin(a) * 0.16]]);
+    }
+  } else if (top === "sprout") {
+    parts.push([rod(0.03, 0.04, 0.22, 6), M.leaf, [0, topY + 0.1, 0]]);
+    parts.push([ball(0.11, 8), M.leaf, [-0.11, topY + 0.24, 0], [0, 0, -0.55], [1.4, 0.35, 0.8]]);
+    parts.push([ball(0.11, 8), M.leaf, [0.11, topY + 0.24, 0], [0, 0, 0.55], [1.4, 0.35, 0.8]]);
+  } else if (top === "twinAntenna") {
+    for (const side of [-1, 1]) {
+      parts.push([rod(0.03, 0.036, 0.24, 6), M.darkMetal, [side * 0.18, topY + 0.12, 0]]);
+      parts.push([ball(0.09, 8), accentColor, [side * 0.18, topY + 0.3, 0]]);
+    }
+  } else {
+    parts.push([rod(0.032, 0.038, 0.28, 6), M.darkMetal, [0, topY + 0.15, 0]]);
+    parts.push([ball(0.1, 8), accentColor, [0, topY + 0.34, 0]]);
+  }
+  for (const side of [-1, 1]) {
+    const rot = sitting ? [-0.85, 0, side * 0.24] : [0, 0, side * 0.32];
+    const e = new THREE.Euler(rot[0], rot[1], rot[2]);
+    const armPos = new THREE.Vector3(0, -0.28, 0).applyEuler(e);
+    const handPos = new THREE.Vector3(0, -0.6, 0).applyEuler(e);
+    parts.push([capsule(0.13, 0.34, 6), bodyColor, [side * shoulderX + armPos.x, shoulderY + armPos.y, 0.02 + armPos.z], rot]);
+    parts.push([ball(0.17, 8), accentColor, [side * shoulderX + handPos.x, shoulderY + handPos.y, 0.02 + handPos.z]]);
+  }
+  if (sitting) {
+    for (const side of [-1, 1]) {
+      parts.push([box(0.4, 0.2, 0.46, 0.1, 2), M.black, [side * bw * 0.2, 0.1, 0.4]]);
+    }
+  } else {
+    for (const side of [-1, 1]) {
+      parts.push([capsule(0.18, body === "wide" ? 0.16 : 0.3, 6), M.darkMetal, [side * bw * 0.24, 0.44, 0]]);
+      parts.push([box(0.42, 0.24, 0.58, 0.11, 2), M.black, [side * bw * 0.24, 0.125, 0.08]]);
+    }
+  }
+  return shade(fuse(parts));
 }
 
 export function bigRobotDefs() {

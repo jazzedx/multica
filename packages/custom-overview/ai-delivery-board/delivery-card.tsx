@@ -13,6 +13,9 @@ export function DeliveryCard({ stage }: { stage: AiDeliveryDeliveryStage }) {
           <h2>{stage.title}</h2>
           <p>{stage.subtitle}</p>
         </div>
+        {stage.agentCount ? (
+          <span className="pill pill-tone-green">{stage.agentCount}</span>
+        ) : null}
         <span className="status-online">
           <span className="dot" />
           {stage.status}

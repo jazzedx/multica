@@ -80,6 +80,7 @@
     "task_status_completed": "Completed",
     "task_status_failed": "Failed",
     "task_status_cancelled": "Cancelled",
-    "review_badge": "Awaiting review"
+    "review_badge": "Awaiting review",
+    "loading_detail": "Loading task details…"
   }
 }
