@@ -88,8 +88,8 @@
       "keywords": "project delivery, delivery, workload, progress"
     },
     "boards_efficiency": {
-      "purpose": "Where tasks pile up, how long they wait, and which need a person to review.",
-      "keywords": "delivery efficiency, task board, collaboration boards"
+      "purpose": "See how long every task spends in each stage and in total, and spot the bottleneck stage.",
+      "keywords": "delivery efficiency, task board, collaboration boards, duration, bottleneck"
     },
     "boards_missions": {
       "purpose": "See every task in the workspace top to bottom on a shared level axis: branches run left to right by level, dots show the structure at a glance, zoom in for task details, and hover to highlight a chain.",

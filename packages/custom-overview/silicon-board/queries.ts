@@ -10,54 +10,59 @@ export const SILICON_BOARD_AUTO_REFRESH_MS = 30_000;
 const text = z.string().catch("");
 const nullableText = z.string().nullable().catch(null);
 const count = z.number().catch(0);
-const state = z.enum(["work", "review", "blocked", "idle"]).catch("work");
+const stageKey = z.enum(["requirement", "design", "dev", "test", "fix", "delivery"]).catch("dev");
+const agentStatus = z.enum(["working", "idle", "offline"]).catch("idle");
+const edgeKind = z.enum(["handoff", "issue", "squad"]).catch("handoff");
+
+const trajectorySchema = z
+  .object({
+    seq: count,
+    type: text,
+    tool: text,
+    content: text,
+    createdAt: text,
+  })
+  .loose();
+
+const taskSchema = z
+  .object({
+    id: text,
+    status: text,
+    issueId: text.optional(),
+    issueIdentifier: text.optional(),
+    issueTitle: text.optional(),
+    issueStatus: text.optional(),
+    triggerSummary: text.optional(),
+    handoffNote: text.optional(),
+    startedAt: text.optional(),
+    createdAt: text,
+    completedAt: text.optional(),
+    durationMinutes: count,
+    attempt: count,
+    error: text.optional(),
+    trajectory: z.array(trajectorySchema).catch([]),
+  })
+  .loose();
 
 const agentSchema = z
   .object({
     id: text,
     name: text,
     avatarUrl: nullableText,
-    status: text,
-    runsToday: count.optional(),
-  })
-  .loose();
-
-const clusterSchema = z
-  .object({
-    key: text,
-    name: text,
-    count,
-    state,
-    waitMinutes: count.optional(),
-    agent: agentSchema.nullable().optional(),
-  })
-  .loose();
-
-const teamSchema = z
-  .object({
-    id: text,
-    name: text,
-    workspace: text,
+    status: agentStatus,
+    rawStatus: text,
+    stage: stageKey,
+    role: text,
+    squadId: text.optional(),
+    squadName: text.optional(),
+    workspaceName: text,
     workspaceSlug: text,
-    agentCount: count,
-    openCount: count,
-    activeCount: count,
-    deliveredToday: count,
-    agents: z.array(agentSchema).catch([]),
-    clusters: z.array(clusterSchema).catch([]),
-  })
-  .loose();
-
-const reviewSchema = z
-  .object({
-    id: text,
-    identifier: text,
-    number: count,
-    title: text,
-    workspace: text,
-    workspaceSlug: text,
-    squad: text,
-    waitMinutes: count,
+    model: text.optional(),
+    task: taskSchema.nullable().optional(),
+    runsToday: count,
+    runsSucceededToday: count,
+    runsFailedToday: count,
+    lastActiveAt: text.optional(),
   })
   .loose();
 
@@ -68,6 +73,7 @@ const snapshotSchema = z
     workingAgents: count,
     totalAgents: count,
     idleAgents: count,
+    offlineAgents: count,
     reviewIssues: count,
     inReviewIssues: count,
     devIssues: count,
@@ -79,13 +85,13 @@ const snapshotSchema = z
     tokensToday: count,
     modelsToday: z.array(CompanyModelUsageSchema).catch([]),
     modelsTotal: z.array(CompanyModelUsageSchema).catch([]),
-    teams: z.array(teamSchema).catch([]),
-    heart: clusterSchema,
-    idle: clusterSchema,
-    queue: z
-      .object({ writing: count, merging: count, done: count })
-      .loose(),
-    review: z.array(reviewSchema).catch([]),
+    stages: z
+      .array(z.object({ key: stageKey, name: text, agentCount: count, workingCount: count }).loose())
+      .catch([]),
+    agents: z.array(agentSchema).catch([]),
+    edges: z
+      .array(z.object({ from: text, to: text, kind: edgeKind, label: text.optional() }).loose())
+      .catch([]),
   })
   .loose();
 

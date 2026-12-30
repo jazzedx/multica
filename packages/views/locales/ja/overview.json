@@ -485,7 +485,7 @@
   "wl_code_unavailable": "接続済みのリポジトリが応答しなかったため、コード量は集計されていません。",
   "wl_code_partial": "一部のリポジトリが応答していないため、数値は不完全です。",
   "wl_code_empty": "この期間にメンバーへ帰属したコミットはありません。",
-  "wl_code_refreshed": "コードデータの更新日時 {{time}}",
+  "wl_code_refreshed": "更新日時 {{time}}",
   "wl_range_daily": "日別",
   "wl_daily_title": "日別タスクと完了数",
   "wl_daily_created": "新規タスク",

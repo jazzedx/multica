@@ -88,7 +88,7 @@
       "keywords": "project delivery, delivery, workload, progress"
     },
     "boards_efficiency": {
-      "purpose": "Where tasks pile up, how long they wait, and which need a person to review.",
+      "purpose": "看每個任務在各階段的耗時與總時長，找出卡點和最慢的階段。",
       "keywords": "delivery efficiency, task board, collaboration boards"
     },
     "boards_missions": {

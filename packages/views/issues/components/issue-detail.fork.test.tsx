@@ -52,7 +52,7 @@ describe("IssueDetail shared agents and unread comments", () => {
     useWakeupBeamStore.setState({ acked: {} });
   });
 
-  it("docks the latest agent conversation composer at the bottom and moves commenting to the sidebar", async () => {
+  it("docks the latest agent conversation composer at the bottom without a sidebar comment composer", async () => {
     const taskId = "7d5b3e2d-8a0c-4f3b-8d2e-23456789abcd";
     const task: AgentTask = {
       id: taskId, agent_id: "agent-1", runtime_id: "runtime-1", issue_id: "issue-1",
@@ -73,7 +73,7 @@ describe("IssueDetail shared agents and unread comments", () => {
     await screen.findByText(agentReply.content!);
     await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
     expect(await screen.findByPlaceholderText("Reply to the agent...")).toBeInTheDocument();
-    expect(container.querySelector("[data-sidebar-comment-composer]")).not.toBeNull();
+    expect(container.querySelector("[data-sidebar-comment-composer]")).toBeNull();
     expect(screen.queryByTestId("reply-composer-shell")).toBeNull();
   });
 
@@ -144,8 +144,13 @@ describe("IssueDetail shared agents and unread comments", () => {
     const editor = await screen.findByPlaceholderText("Start a new conversation...");
     expect(newTab).toHaveAttribute("aria-selected", "true");
     expect(switcher.querySelector("[data-docked-composer-target]")?.textContent).toBe("Starts a new conversation on this issue");
+    expect(container.querySelector("[data-sidebar-comment-composer]")).toBeNull();
 
     fireEvent.change(editor, { target: { value: "New session opener" } });
+    // Only the main composer holds the draft; there is no sidebar comment box
+    // mirroring the same text.
+    expect(editor).toHaveValue("New session opener");
+    expect(container.querySelectorAll("[data-mc='comment-composer']")).toHaveLength(1);
     const composer = editor.closest<HTMLElement>("[data-mc='comment-composer']")!;
     fireEvent.click(within(composer).getByRole("button", { name: "Send" }));
     await waitFor(() => expect(mockApiObj.createComment).toHaveBeenCalled());
@@ -1059,7 +1064,7 @@ describe("IssueDetail shared agents and unread comments", () => {
       expect(screen.queryByRole("button", { name: "Dismiss wakeup highlight" })).toBeNull();
     });
 
-    it("does not enable the focus beam on the sidebar comment composer", async () => {
+    it("renders no sidebar comment composer next to the docked composer", async () => {
       const { task, agentReply } = dockedWakeupRun();
       mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);
       mockApiObj.listTasksByIssue.mockResolvedValue([task]);
@@ -1068,11 +1073,9 @@ describe("IssueDetail shared agents and unread comments", () => {
       const { container } = renderIssueDetail();
 
       await screen.findByText(agentReply.content!);
-      await waitFor(() => expect(container.querySelector("[data-sidebar-comment-composer] [data-mc='comment-composer']")).not.toBeNull());
-      const sidebar = container.querySelector("[data-sidebar-comment-composer] [data-mc='comment-composer']")!;
-      fireEvent.pointerDown(sidebar);
-      expect(sidebar.querySelector(".border-beam-ring")).toBeNull();
-      expect(container.querySelector(".border-beam-ring")).toBeNull();
+      await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
+      expect(container.querySelector("[data-sidebar-comment-composer]")).toBeNull();
+      expect(container.querySelectorAll("[data-mc='comment-composer']")).toHaveLength(1);
     });
 
     it("ignores platform system-rule runs for the wakeup beam", async () => {

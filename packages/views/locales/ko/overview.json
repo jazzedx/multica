@@ -485,7 +485,7 @@
   "wl_code_unavailable": "연결된 저장소가 응답하지 않아 코드량을 집계하지 못했습니다.",
   "wl_code_partial": "일부 저장소가 응답하지 않아 수치가 불완전합니다.",
   "wl_code_empty": "이 기간에 구성원에게 귀속된 커밋이 없습니다.",
-  "wl_code_refreshed": "코드 데이터 갱신 시각 {{time}}",
+  "wl_code_refreshed": "업데이트 시간 {{time}}",
   "wl_range_daily": "일별",
   "wl_daily_title": "일별 작업과 완료량",
   "wl_daily_created": "새 작업",

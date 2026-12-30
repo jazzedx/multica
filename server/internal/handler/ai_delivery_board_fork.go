@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/logger"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // AI delivery board (VTX-529): the cross-workspace pipeline snapshot behind
@@ -257,26 +258,25 @@ type AiDeliveryEvent struct {
 	Tone  string `json:"tone"`
 }
 
-type AiDeliveryWorkflowOption struct {
-	Name      string `json:"name"`
-	Count     int64  `json:"count"`
-	IsDefault bool   `json:"isDefault,omitempty"`
+type AiDeliveryWorkspaceOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type AiDeliverySnapshot struct {
-	GeneratedAt    string                     `json:"generatedAt"`
-	Workflow       string                     `json:"workflow"`
-	Workflows      []AiDeliveryWorkflowOption `json:"workflows"`
-	Summary        string                     `json:"summary"`
-	WorkspaceTotal int64                      `json:"workspaceTotal"`
-	KPIs           []AiDeliveryKpi            `json:"kpis"`
-	StageNav       AiDeliveryStageNav         `json:"stageNav"`
-	FlowLabels     []AiDeliveryFlowLabel      `json:"flowLabels"`
-	Pipeline       AiDeliveryPipeline         `json:"pipeline"`
-	Events         []AiDeliveryEvent          `json:"events"`
-	ModelsToday    []CompanyModelUsage        `json:"modelsToday"`
-	ModelsTotal    []CompanyModelUsage        `json:"modelsTotal"`
-	TodayMerged    int64                      `json:"todayMerged"`
+	GeneratedAt    string                      `json:"generatedAt"`
+	Workspace      string                      `json:"workspace"`
+	Workspaces     []AiDeliveryWorkspaceOption `json:"workspaces"`
+	Summary        string                      `json:"summary"`
+	WorkspaceTotal int64                       `json:"workspaceTotal"`
+	KPIs           []AiDeliveryKpi             `json:"kpis"`
+	StageNav       AiDeliveryStageNav          `json:"stageNav"`
+	FlowLabels     []AiDeliveryFlowLabel       `json:"flowLabels"`
+	Pipeline       AiDeliveryPipeline          `json:"pipeline"`
+	Events         []AiDeliveryEvent           `json:"events"`
+	ModelsToday    []CompanyModelUsage         `json:"modelsToday"`
+	ModelsTotal    []CompanyModelUsage         `json:"modelsTotal"`
+	TodayMerged    int64                       `json:"todayMerged"`
 }
 
 type aiDeliveryAgentStat struct {
@@ -1089,7 +1089,7 @@ func aiDeliveryTaskItems(tasks []aiDeliveryActiveTask, prefix string, failed boo
 			}
 		}
 		out = append(out, AiDeliveryWorkItem{
-			Label:     fmt.Sprintf("%s %d 号", prefix, i+1),
+			Label:     fmt.Sprintf("%s %d", prefix, i+1),
 			ID:        id,
 			Name:      name,
 			Meta:      meta,
@@ -1104,131 +1104,53 @@ func aiDeliveryTaskItems(tasks []aiDeliveryActiveTask, prefix string, failed boo
 }
 
 type aiDeliveryFilter struct {
-	Workflow     string
-	Workflows    []AiDeliveryWorkflowOption
-	IssueIDs     []pgtype.UUID
-	WorkspaceIDs []pgtype.UUID
+	Workspace     string
+	WorkspaceName string
+	Workspaces    []AiDeliveryWorkspaceOption
+	IssueIDs      []pgtype.UUID
+	WorkspaceIDs  []pgtype.UUID
 }
 
-func (h *Handler) readAiDeliveryWorkflows(ctx context.Context) ([]AiDeliveryWorkflowOption, error) {
-	rows, err := h.DB.Query(ctx, `
-SELECT w.name, count(*)::bigint, bool_or(w.is_default)
-FROM issue_workflow w
-GROUP BY w.name
-ORDER BY bool_or(w.is_default) DESC, count(*) DESC, w.name`)
-	if err != nil {
-		return nil, err
+func (h *Handler) buildAiDeliveryFilter(ctx context.Context, workspaceID string, workspaces []db.ListCompanyWorkspacesRow) (aiDeliveryFilter, error) {
+	options := make([]AiDeliveryWorkspaceOption, 0, len(workspaces))
+	for _, ws := range workspaces {
+		options = append(options, AiDeliveryWorkspaceOption{ID: uuidToString(ws.ID), Name: ws.Name})
 	}
-	defer rows.Close()
-	out := []AiDeliveryWorkflowOption{}
-	for rows.Next() {
-		var item AiDeliveryWorkflowOption
-		if err := rows.Scan(&item.Name, &item.Count, &item.IsDefault); err != nil {
-			return nil, err
-		}
-		out = append(out, item)
-	}
-	return out, rows.Err()
-}
-
-func (h *Handler) buildAiDeliveryFilter(ctx context.Context, name string) (aiDeliveryFilter, error) {
-	options, err := h.readAiDeliveryWorkflows(ctx)
-	if err != nil {
-		return aiDeliveryFilter{}, err
-	}
-	filter := aiDeliveryFilter{Workflow: "all", Workflows: options}
-	name = strings.TrimSpace(name)
-	if name == "" || strings.EqualFold(name, "all") {
+	filter := aiDeliveryFilter{Workspace: "all", WorkspaceName: "全部工作区", Workspaces: options}
+	id := strings.TrimSpace(workspaceID)
+	if id == "" || strings.EqualFold(id, "all") {
 		return filter, nil
 	}
-	known := false
-	for _, option := range options {
-		if option.Name == name {
-			known = true
+	var matched *db.ListCompanyWorkspacesRow
+	for i := range workspaces {
+		if uuidToString(workspaces[i].ID) == id {
+			matched = &workspaces[i]
 			break
 		}
 	}
-	if !known {
-		return filter, fmt.Errorf("unknown workflow: %s", name)
+	if matched == nil {
+		return filter, fmt.Errorf("unknown workspace: %s", id)
 	}
-	rows, err := h.DB.Query(ctx, `SELECT id, workspace_id, is_default FROM issue_workflow WHERE name = $1`, name)
+	rows, err := h.DB.Query(ctx, `SELECT id FROM issue WHERE workspace_id = $1`, matched.ID)
 	if err != nil {
 		return filter, err
 	}
 	defer rows.Close()
-	workflowIDs := make([]pgtype.UUID, 0)
-	workspaceSet := map[string]pgtype.UUID{}
-	isDefault := name == "Default"
+	issueIDs := make([]pgtype.UUID, 0)
 	for rows.Next() {
-		var id, workspaceID pgtype.UUID
-		var def bool
-		if err := rows.Scan(&id, &workspaceID, &def); err != nil {
+		var issueID pgtype.UUID
+		if err := rows.Scan(&issueID); err != nil {
 			return filter, err
 		}
-		workflowIDs = append(workflowIDs, id)
-		workspaceSet[uuidToString(workspaceID)] = workspaceID
-		if def {
-			isDefault = true
-		}
+		issueIDs = append(issueIDs, issueID)
 	}
 	if err := rows.Err(); err != nil {
 		return filter, err
 	}
-	if isDefault {
-		extra, err := h.DB.Query(ctx, `SELECT DISTINCT workspace_id FROM project WHERE workflow_id IS NULL`)
-		if err != nil {
-			return filter, err
-		}
-		for extra.Next() {
-			var workspaceID pgtype.UUID
-			if err := extra.Scan(&workspaceID); err != nil {
-				extra.Close()
-				return filter, err
-			}
-			workspaceSet[uuidToString(workspaceID)] = workspaceID
-		}
-		if err := extra.Err(); err != nil {
-			extra.Close()
-			return filter, err
-		}
-		extra.Close()
-	}
-	var issueRows pgx.Rows
-	if isDefault {
-		issueRows, err = h.DB.Query(ctx, `
-SELECT i.id
-FROM issue i
-LEFT JOIN project p ON p.id = i.project_id
-WHERE i.project_id IS NULL OR p.workflow_id IS NULL OR p.workflow_id = ANY($1)`, workflowIDs)
-	} else {
-		issueRows, err = h.DB.Query(ctx, `
-SELECT i.id
-FROM issue i
-JOIN project p ON p.id = i.project_id
-WHERE p.workflow_id = ANY($1)`, workflowIDs)
-	}
-	if err != nil {
-		return filter, err
-	}
-	defer issueRows.Close()
-	issueIDs := make([]pgtype.UUID, 0)
-	for issueRows.Next() {
-		var id pgtype.UUID
-		if err := issueRows.Scan(&id); err != nil {
-			return filter, err
-		}
-		issueIDs = append(issueIDs, id)
-	}
-	if err := issueRows.Err(); err != nil {
-		return filter, err
-	}
-	workspaceIDs := make([]pgtype.UUID, 0, len(workspaceSet))
-	for _, id := range workspaceSet {
-		workspaceIDs = append(workspaceIDs, id)
-	}
-	filter.Workflow = name
+	filter.Workspace = id
+	filter.WorkspaceName = matched.Name
 	filter.IssueIDs = issueIDs
-	filter.WorkspaceIDs = workspaceIDs
+	filter.WorkspaceIDs = []pgtype.UUID{matched.ID}
 	return filter, nil
 }
 
@@ -1262,10 +1184,10 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	for i, ws := range workspaces {
 		allWorkspaceIDs[i] = ws.ID
 	}
-	filter, filterErr := h.buildAiDeliveryFilter(ctx, r.URL.Query().Get("workflow"))
+	filter, filterErr := h.buildAiDeliveryFilter(ctx, r.URL.Query().Get("workspace"), workspaces)
 	if filterErr != nil {
-		if strings.HasPrefix(filterErr.Error(), "unknown workflow") {
-			writeError(w, http.StatusBadRequest, "unknown workflow")
+		if strings.HasPrefix(filterErr.Error(), "unknown workspace") {
+			writeError(w, http.StatusBadRequest, "unknown workspace")
 			return
 		}
 		slog.Warn("ai delivery workflow filter unavailable", append(logger.RequestAttrs(r), "error", filterErr)...)
@@ -1434,34 +1356,34 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 
 	kpis := []AiDeliveryKpi{
 		{
-			Key: "agents", Label: "协同智能体", Hint: "全部工作区", Value: formatInt(agentTotal), Unit: "个", Icon: "agents", Tone: "blue",
+			Key: "agents", Label: "智能体", Value: formatInt(agentTotal), Unit: "个", Icon: "agents", Tone: "blue",
 			Side: []AiDeliveryKpiSide{{Label: "运行中", Value: strconv.FormatInt(working, 10), Tone: "green"}, {Label: "空闲", Value: strconv.FormatInt(idle, 10)}},
 		},
 		{
-			Key: "today-output", Label: "今日产出", Hint: "代码行数", Value: todayValue, Unit: todayUnit, Icon: "code", Tone: "green",
+			Key: "today-output", Label: "今日代码", Value: todayValue, Unit: todayUnit, Icon: "code", Tone: "green",
 			Side: []AiDeliveryKpiSide{{Label: "提交", Value: fmt.Sprintf("%d 次", todayCommits)}, {Label: "完成", Value: fmt.Sprintf("%d 个", issues.DoneToday)}},
 		},
 		{
-			Key: "total-output", Label: "累计产出", Hint: "全部工单", Value: totalValue, Unit: totalUnit, Icon: "layers", Tone: "amber",
+			Key: "total-output", Label: "累计代码", Value: totalValue, Unit: totalUnit, Icon: "layers", Tone: "amber",
 			Side: []AiDeliveryKpiSide{{Label: "合并请求", Value: fmt.Sprintf("%d 个", totalMerged)}, {Label: "任务", Value: fmt.Sprintf("%d 个", issues.Total)}},
 		},
 		{
-			Key: "today-merge", Label: "今日合入", Hint: "已合并请求", Value: formatInt(todayMerged), Unit: "个", Icon: "merge", Tone: "teal",
+			Key: "today-merge", Label: "今日合入", Value: formatInt(todayMerged), Unit: "个", Icon: "merge", Tone: "teal",
 			Side: []AiDeliveryKpiSide{{Label: "近 7 日趋势", Tone: "spark"}}, Spark: spark,
 		},
 		{
-			Key: "cost", Label: "成本费用", Hint: "累计", Value: "—", Unit: "元", Icon: "cost", Tone: "red",
+			Key: "cost", Label: "成本费用", Value: "—", Unit: "元", Icon: "cost", Tone: "red",
 			Side: []AiDeliveryKpiSide{{Label: "今日", Value: "—"}, {Label: "单次合入", Value: "—"}},
 		},
 		{
-			Key: "progress", Label: "交付进度", Hint: "本期目标", Value: strconv.Itoa(progress), Unit: "%", Icon: "target", Tone: "purple", Ring: &ring,
-			Side: []AiDeliveryKpiSide{{Label: fmt.Sprintf("%d / %d 项", issues.Done, issues.Total-issues.Cancelled)}, {Label: "已交付"}},
+			Key: "progress", Label: "交付进度", Value: strconv.Itoa(progress), Unit: "%", Icon: "target", Tone: "purple", Ring: &ring,
+			Side: []AiDeliveryKpiSide{{Label: "已交付", Value: fmt.Sprintf("%d / %d 项", issues.Done, issues.Total-issues.Cancelled)}},
 		},
 	}
 
 	stageNav := AiDeliveryStageNav{
-		Title:  "多智能体协同流水线",
-		Online: fmt.Sprintf("%d 个智能体在岗", working),
+		Title:  "AI 协同交付看板",
+		Online: fmt.Sprintf("智能体在线 %d", working),
 		Stages: []AiDeliveryStageNavStage{
 			{Key: "01", Name: "需求分析", Meta: fmt.Sprintf("待办 %d", issues.BacklogTodo), Tone: "green"},
 			{Key: "02", Name: "方案设计", Meta: fmt.Sprintf("方案 %d", issues.Design), Tone: "amber"},
@@ -1470,42 +1392,42 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 			{Key: "06", Name: "成果交付", Meta: fmt.Sprintf("已交付 %d", issues.Done), Tone: "green"},
 		},
 		Links: []AiDeliveryStageNavLink{
-			{From: 0, To: 1, Label: "需求文档·人工确认", Tone: "green"},
-			{From: 1, To: 2, Label: "设计规格·任务卡", Tone: "amber"},
+			{From: 0, To: 1, Label: "需求文档", Tone: "green"},
+			{From: 1, To: 2, Label: "设计规格", Tone: "amber"},
 			{From: 3, To: 4, Label: "合入交付", Tone: "cyan"},
 		},
 	}
 	flowLabels := []AiDeliveryFlowLabel{
 		{ID: "req-doc", Text: "↓ 需求文档"},
-		{ID: "design-spec", Text: "→ 设计规格·任务卡"},
+		{ID: "design-spec", Text: "→ 设计规格"},
 		{ID: "mr-test", Text: "→ MR 送测"},
 		{ID: "bug-return", Text: "← 缺陷回流"},
 		{ID: "merge-delivery", Text: "↓ 合入交付"},
 	}
 
 	requirement := AiDeliveryStage{
-		Key: "01", Title: "需求分析", Subtitle: "待办任务 → 智能体分析 → 需求明确", Tone: "green",
-		AgentCount: fmt.Sprintf("智能体 ×%d", len(reqAgents)), Status: "在岗", InputsTitle: "输入资料",
+		Key: "01", Title: "需求分析", Subtitle: "需求输入 → 需求文档", Tone: "green",
+		AgentCount: fmt.Sprintf("智能体 %d", len(reqAgents)), Status: "在线", InputsTitle: "输入",
 		Inputs: []AiDeliveryStageInput{
-			{Name: "待办任务", Count: fmt.Sprintf("%d 条", issues.BacklogTodo), Tone: "green"},
-			{Name: "需求分析", Count: fmt.Sprintf("%d 项", issues.ReqAnalysis), Tone: "green"},
-			{Name: "阻塞任务", Count: fmt.Sprintf("%d 项", issues.Blocked), Tone: "amber"},
+			{Name: "待办", Count: fmt.Sprintf("%d 条", issues.BacklogTodo), Tone: "green"},
+			{Name: "分析中", Count: fmt.Sprintf("%d 项", issues.ReqAnalysis), Tone: "green"},
+			{Name: "阻塞", Count: fmt.Sprintf("%d 项", issues.Blocked), Tone: "amber"},
 		},
 		Agents: aiDeliveryStageAgents(reqAgents),
 		Output: AiDeliveryStageOutput{
-			Title: "需求文档", Meta: "全部工作区",
-			Checks: []string{fmt.Sprintf("待办 %d 条", issues.BacklogTodo), fmt.Sprintf("分析中 %d 项", issues.ReqAnalysis), fmt.Sprintf("阻塞 %d 项", issues.Blocked)},
+			Title: "需求文档", Meta: filter.WorkspaceName,
+			Checks: []string{fmt.Sprintf("待办 %d", issues.BacklogTodo), fmt.Sprintf("分析中 %d", issues.ReqAnalysis), fmt.Sprintf("阻塞 %d", issues.Blocked)},
 			Confirm: func() string {
 				if issues.Test > 0 {
-					return fmt.Sprintf("人工审核中 %d 项", issues.Test)
+					return fmt.Sprintf("待审核 %d 项", issues.Test)
 				}
 				return ""
 			}(),
 		},
 	}
 	design := AiDeliveryStage{
-		Key: "02", Title: "方案设计", Subtitle: "方案任务 → 架构设计 → 设计规格", Tone: "amber",
-		AgentCount: fmt.Sprintf("智能体 ×%d", len(designAgents)), Status: "在岗", InputsTitle: "输入资料",
+		Key: "02", Title: "方案设计", Subtitle: "方案输入 → 设计规格", Tone: "amber",
+		AgentCount: fmt.Sprintf("智能体 %d", len(designAgents)), Status: "在线", InputsTitle: "输入",
 		Inputs: []AiDeliveryStageInput{
 			{Name: "方案设计", Count: fmt.Sprintf("%d 项", issues.Design), Tone: "amber"},
 			{Name: "代码仓", Count: fmt.Sprintf("%d 个", repos), Tone: "amber"},
@@ -1513,15 +1435,15 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		},
 		Agents: aiDeliveryStageAgents(designAgents),
 		Output: AiDeliveryStageOutput{
-			Title: "设计规格", Meta: "全部工作区",
-			Checks: []string{fmt.Sprintf("方案设计 %d 项", issues.Design), fmt.Sprintf("开发中 %d 项", issues.Dev), fmt.Sprintf("阻塞 %d 项", issues.Blocked)},
+			Title: "设计规格", Meta: filter.WorkspaceName,
+			Checks: []string{fmt.Sprintf("方案 %d", issues.Design), fmt.Sprintf("开发中 %d", issues.Dev), fmt.Sprintf("阻塞 %d", issues.Blocked)},
 		},
 	}
 
 	hub := AiDeliveryHub{
-		Title: "总调度中心", Subtitle: "拆卡 · 派卡 · 一卡一工作树",
-		AutoPull: "自动拉取 · 每 30 秒", QueueTitle: "待办队列",
-		Stats: []AiDeliveryHubStat{{Value: strconv.FormatInt(activeCount, 10), Label: "任务"}, {Value: strconv.FormatInt(issues.Blocked, 10), Label: "缺陷"}},
+		Title: "调度中心", Subtitle: "任务拆分 · 分派 · 隔离执行",
+		AutoPull: "自动拉取 · 30 秒", QueueTitle: "待处理任务",
+		Stats: []AiDeliveryHubStat{{Value: strconv.FormatInt(activeCount, 10), Label: "进行中"}, {Value: strconv.FormatInt(issues.Blocked, 10), Label: "阻塞"}},
 		Meta:  fmt.Sprintf("今日完成 %d · 失败 %d · 成功率 %.1f%%", tasks.CompletedToday, tasks.FailedToday, successRate),
 		Queue: queueIssues,
 	}
@@ -1535,7 +1457,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	devItems := aiDeliveryTaskItems(dedupeAiDeliveryTasks(activeTasks, 3), "开发", false)
 	fixItems := aiDeliveryTaskItems(dedupeAiDeliveryTasks(failedTasks, 2), "修复", true)
 	ciChecks := []AiDeliveryGateCheck{
-		{Name: "流水线检查", Desc: fmt.Sprintf("今日 %d 次", ciPassed+ciFailed)},
+		{Name: "流水线", Desc: fmt.Sprintf("今日 %d 次", ciPassed+ciFailed)},
 		{Name: "通过", Desc: fmt.Sprintf("%d 次", ciPassed)},
 		{Name: "失败", Desc: fmt.Sprintf("%d 次", ciFailed)},
 	}
@@ -1549,22 +1471,22 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	testStage := AiDeliveryTestStage{
-		Key: "05", Title: "测试验证", Subtitle: "功能测试 · 集成测试", Tone: "cyan",
-		AgentCount: fmt.Sprintf("智能体 ×%d", len(testAgentItems)), Status: "在岗",
+		Key: "05", Title: "测试验证", Subtitle: "功能 · 集成测试", Tone: "cyan",
+		AgentCount: fmt.Sprintf("智能体 %d", len(testAgentItems)), Status: "在线",
 		Agents: testAgentItems,
 		Coverage: []AiDeliveryCoverage{
 			{Value: float64(int(passRate*10)) / 10, Label: "流水线通过率"},
 			{Value: float64(int(successRate*10)) / 10, Label: "运行成功率"},
 		},
-		CoverageTitle: "质量指标",
+		CoverageTitle: "覆盖率",
 	}
 	deliveryStage := AiDeliveryDeliveryStage{
-		Key: "06", Title: "成果交付", Subtitle: "已合入", Tone: "green", Status: "在岗",
+		Key: "06", Title: "成果交付", Subtitle: "已合入", Tone: "green", Status: "在线",
 		Counts: []AiDeliveryDeliveryCount{
 			{Value: formatInt(todayMerged), Label: "今日合入"},
 			{Value: formatInt(totalMerged), Label: "累计合入"},
 		},
-		SummaryTitle: fmt.Sprintf("%d 合并请求已合入 · 今日新增 %d", totalMerged, todayMerged),
+		SummaryTitle: fmt.Sprintf("累计合入 %s · 今日 %s", formatInt(totalMerged), formatInt(todayMerged)),
 		SummaryChecks: []string{
 			fmt.Sprintf("已合并请求 %d 个", totalMerged),
 			fmt.Sprintf("今日合并 %d 个", todayMerged),
@@ -1577,9 +1499,9 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 
 	snapshot := AiDeliverySnapshot{
 		GeneratedAt:    now.UTC().Format(time.RFC3339),
-		Workflow:       filter.Workflow,
-		Workflows:      filter.Workflows,
-		Summary:        fmt.Sprintf("今日已合入 %d 个合并请求 · 交付进度 %d%% · %d 项待人工审核 · %d 项阻塞", todayMerged, progress, issues.Test, issues.Blocked),
+		Workspace:      filter.Workspace,
+		Workspaces:     filter.Workspaces,
+		Summary:        fmt.Sprintf("今日合入 %d · 交付进度 %d%% · 待审核 %d · 阻塞 %d", todayMerged, progress, issues.Test, issues.Blocked),
 		WorkspaceTotal: workspaceTotal,
 		KPIs:           kpis,
 		StageNav:       stageNav,
@@ -1588,14 +1510,14 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 			Requirement: requirement,
 			Design:      design,
 			Hub:         hub,
-			Dev:         AiDeliveryWorkGroup{Key: "03", Title: "开发实现", Subtitle: "编码 → 代码评审 → 单元测试 · 不通过返回修改", Tone: "blue", Status: "在岗", Items: devItems},
-			Fix:         AiDeliveryWorkGroup{Key: "04", Title: "问题修复", Subtitle: "定位 → 修复 → 代码评审 → 回归 · 根因共享给编码", Tone: "red", Status: "在岗", Items: fixItems},
-			CI:          AiDeliveryGate{Title: "门禁检查", Subtitle: "提交即触发", Checks: ciChecks, Footer: fmt.Sprintf("今日通过率 %.1f%%", passRate), Recent: ciRecent},
+			Dev:         AiDeliveryWorkGroup{Key: "03", Title: "开发实现", Subtitle: "编码 · 评审 · 单测", Tone: "blue", Status: "在线", Items: devItems},
+			Fix:         AiDeliveryWorkGroup{Key: "04", Title: "问题修复", Subtitle: "定位 · 修复 · 回归", Tone: "red", Status: "在线", Items: fixItems},
+			CI:          AiDeliveryGate{Title: "门禁检查", Subtitle: "提交触发", Checks: ciChecks, Footer: fmt.Sprintf("今日通过率 %.1f%%", passRate), Recent: ciRecent},
 			Test:        testStage,
 			Delivery:    deliveryStage,
 			ClosureRule: AiDeliveryClosureRule{
-				No:  AiDeliveryClosureSide{Badge: "NO", Text: "功能测试 / 接口测试 发现问题 → 回流至 04 问题修复"},
-				Yes: AiDeliveryClosureSide{Badge: "YES", Text: "修复通过关闭缺陷 · 测试通过合入交付"},
+				No:  AiDeliveryClosureSide{Badge: "NO", Text: "测试发现问题 → 返回问题修复"},
+				Yes: AiDeliveryClosureSide{Badge: "YES", Text: "修复通过关闭缺陷 · 测试通过合入"},
 			},
 		},
 		Events:      events,
@@ -1603,8 +1525,8 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		ModelsTotal: modelsTotal,
 		TodayMerged: todayMerged,
 	}
-	snapshot.Pipeline.LoopShell.Title = "执行闭环"
-	snapshot.Pipeline.LoopShell.Subtitle = "任务卡 / 缺陷单 自动拉取 → 编码 → 代码评审 → 单元测试 → 门禁 → 测试 → 合入"
+	snapshot.Pipeline.LoopShell.Title = "开发与修复"
+	snapshot.Pipeline.LoopShell.Subtitle = "任务与缺陷 → 开发 → 评审 → 测试 → 合入"
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

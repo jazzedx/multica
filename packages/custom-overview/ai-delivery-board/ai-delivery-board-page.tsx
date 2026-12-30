@@ -5,15 +5,22 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
-import { Bot, Maximize2, Minimize2, RefreshCw, Shield } from "@multica/ui/icons";
+import { Bot, Layers, Maximize2, Minimize2, RefreshCw, Shield } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@multica/ui/components/ui/select";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { BoardLiveSync } from "@multica/views/boards/board-live-sync";
 import { useViewingTimezone } from "@multica/views/common/use-viewing-timezone";
 import { CollectionPageState } from "@multica/views/layout/collection-page";
 import { PageHeader } from "@multica/views/layout/page-header";
 import { useNavigation } from "@multica/views/navigation";
-import { AI_DELIVERY_AUTO_REFRESH_MS } from "./ai-delivery-board-model";
+import { AI_DELIVERY_AUTO_REFRESH_MS, type AiDeliveryWorkspaceOption } from "./ai-delivery-board-model";
 import { AiDeliveryBoardView } from "./ai-delivery-board-view";
 import { useAiDeliveryBoardT } from "./i18n";
 import { aiDeliveryBoardOptions } from "./queries";
@@ -29,7 +36,7 @@ export function AiDeliveryBoardPage() {
   const access = usePlatformBoardAccess();
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
-  const [workflow, setWorkflow] = useState("all");
+  const [workspace, setWorkspace] = useState("all");
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -39,7 +46,7 @@ export function AiDeliveryBoardPage() {
   }, [access.ready, access.allowed, navigation, paths]);
 
   const query = useQuery({
-    ...aiDeliveryBoardOptions(wsId, timezone, workflow),
+    ...aiDeliveryBoardOptions(wsId, timezone, workspace),
     enabled: access.allowed && !!wsId,
   });
   const data = query.data;
@@ -69,80 +76,40 @@ export function AiDeliveryBoardPage() {
     }
   }, []);
 
-  const workflows = data?.workflows ?? [];
+  const selectedWorkspace = data?.workspaces?.find((item) => item.id === workspace);
+  const scopeLine =
+    workspace === "all"
+      ? data
+        ? t(($) => $.scope_line, { n: data.workspaceTotal })
+        : ""
+      : selectedWorkspace
+        ? t(($) => $.workspace_scope_line, { name: selectedWorkspace.name })
+        : "";
+
   const header = (
-    <PageHeader className="ai-board-header">
-      <div className="board-head">
-        <h1 className="board-title">{t(($) => $.pipeline_title)}</h1>
-        <span className="tag live">
-          <i className="dot on" />
-          {t(($) => $.live)}
-        </span>
+    <PageHeader>
+      <div className="flex min-w-0 flex-1 items-center gap-2 self-stretch">
+        <h1 className="flex min-w-0 items-center gap-2 text-body font-medium">
+          <Bot aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{t(($) => $.title)}</span>
+        </h1>
         {data ? (
-          <span className="tag scope">
-            {workflow === "all"
-              ? t(($) => $.scope_line, { n: data.workspaceTotal })
-              : t(($) => $.workflow_scope_line, { n: data.workspaceTotal })}
+          <span className="truncate text-caption text-muted-foreground" data-testid="scope-line">
+            {scopeLine}
           </span>
         ) : null}
-        <span className="tag perm">{t(($) => $.permission_hint)}</span>
-        <p className="say">{data?.summary ?? ""}</p>
-        <label className="workflow-picker">
-          <span>{t(($) => $.workflow_label)}</span>
-          <select
-            aria-label={t(($) => $.workflow_label)}
-            value={workflow}
-            onChange={(event) => setWorkflow(event.target.value)}
-          >
-            <option value="all">{t(($) => $.workflow_all)}</option>
-            {workflows.map((item) => (
-              <option key={item.name} value={item.name}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="board-actions">
-          {access.allowed && data ? (
-            <BoardLiveSync
-              variant="ai-delivery"
-              layout="title"
-              updatedAt={query.dataUpdatedAt}
-              syncing={query.isFetching}
-              onRefresh={refresh}
-              autoRefresh={autoRefresh}
-              intervalMs={AI_DELIVERY_AUTO_REFRESH_MS}
-              intervalLabel={t(($) => $.refresh_hint)}
-            />
-          ) : null}
-          <Button data-testid="ai-refresh" variant="outline" size="sm" onClick={refresh} disabled={query.isFetching}>
-            <RefreshCw aria-hidden="true" className="size-3.5" />
-            {t(($) => $.refresh)}
-          </Button>
-          <Button
-            data-testid="ai-auto-refresh"
-            variant={autoRefresh ? "brand" : "outline"}
-            size="sm"
-            aria-pressed={autoRefresh}
-            onClick={() => setAutoRefresh((value) => !value)}
-          >
-            {t(($) => $.auto_refresh)}
-          </Button>
-          <Button
-            data-testid="ai-fullscreen"
-            variant="outline"
-            size="sm"
-            aria-pressed={fullscreen}
-            onClick={() => void toggleFullscreen()}
-          >
-            {fullscreen ? (
-              <Minimize2 aria-hidden="true" className="size-3.5" />
-            ) : (
-              <Maximize2 aria-hidden="true" className="size-3.5" />
-            )}
-            {fullscreen ? t(($) => $.exit_fullscreen) : t(($) => $.fullscreen)}
-          </Button>
-        </div>
+        {access.allowed && data ? (
+          <BoardLiveSync
+            variant="ai-delivery"
+            layout="title"
+            updatedAt={query.dataUpdatedAt}
+            syncing={query.isFetching}
+            onRefresh={refresh}
+            autoRefresh={autoRefresh}
+            intervalMs={AI_DELIVERY_AUTO_REFRESH_MS}
+            intervalLabel={t(($) => $.refresh_hint)}
+          />
+        ) : null}
       </div>
     </PageHeader>
   );
@@ -158,7 +125,7 @@ export function AiDeliveryBoardPage() {
     body = <BoardLoading label={t(($) => $.loading)} />;
   } else if (query.isError && !(query.error instanceof ApiError && query.error.status === 403)) {
     body = (
-      <div data-testid="board-error">
+      <div data-testid="board-error" className="p-5">
         <CollectionPageState
           role="alert"
           icon={Shield}
@@ -174,7 +141,7 @@ export function AiDeliveryBoardPage() {
     );
   } else if (query.isError) {
     body = (
-      <div data-testid="board-forbidden">
+      <div data-testid="board-forbidden" className="p-5">
         <CollectionPageState
           icon={Shield}
           title={t(($) => $.forbidden_title)}
@@ -184,7 +151,7 @@ export function AiDeliveryBoardPage() {
     );
   } else if (!data || data.kpis.length === 0) {
     body = (
-      <div data-testid="board-empty">
+      <div data-testid="board-empty" className="p-5">
         <CollectionPageState
           icon={Bot}
           title={t(($) => $.empty_title)}
@@ -200,8 +167,56 @@ export function AiDeliveryBoardPage() {
       >
         <div
           data-testid="board-content"
-          className="ai-board-canvas mx-auto w-full w-full"
+          className="ai-board-canvas mx-auto flex w-full flex-col gap-3 p-5"
         >
+          <div className="flex flex-wrap items-center gap-2" data-testid="board-controls">
+            <WorkspaceControl
+              value={workspace}
+              workspaces={data.workspaces ?? []}
+              onChange={setWorkspace}
+            />
+            {data.summary ? (
+              <span
+                className="min-w-0 flex-1 truncate text-caption text-muted-foreground"
+                data-testid="board-summary"
+              >
+                {data.summary}
+              </span>
+            ) : null}
+            <Button
+              data-testid="ai-refresh"
+              variant="outline"
+              size="sm"
+              onClick={refresh}
+              disabled={query.isFetching}
+            >
+              <RefreshCw aria-hidden="true" className="size-3.5" />
+              {t(($) => $.refresh)}
+            </Button>
+            <Button
+              data-testid="ai-auto-refresh"
+              variant={autoRefresh ? "secondary" : "outline"}
+              size="sm"
+              aria-pressed={autoRefresh}
+              onClick={() => setAutoRefresh((value) => !value)}
+            >
+              {t(($) => $.auto_refresh)}
+            </Button>
+            <Button
+              data-testid="ai-fullscreen"
+              variant="outline"
+              size="sm"
+              aria-pressed={fullscreen}
+              onClick={() => void toggleFullscreen()}
+            >
+              {fullscreen ? (
+                <Minimize2 aria-hidden="true" className="size-3.5" />
+              ) : (
+                <Maximize2 aria-hidden="true" className="size-3.5" />
+              )}
+              {fullscreen ? t(($) => $.exit_fullscreen) : t(($) => $.fullscreen)}
+            </Button>
+          </div>
           <AiDeliveryBoardView snapshot={data} />
         </div>
       </div>
@@ -216,25 +231,69 @@ export function AiDeliveryBoardPage() {
   );
 }
 
+function WorkspaceControl({
+  value,
+  workspaces,
+  onChange,
+}: {
+  value: string;
+  workspaces: AiDeliveryWorkspaceOption[];
+  onChange: (value: string) => void;
+}) {
+  const { t } = useAiDeliveryBoardT();
+  const items = [
+    { value: "all", label: t(($) => $.workspace_all) },
+    ...workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name || workspace.id })),
+  ];
+  return (
+    <Select
+      value={value}
+      onValueChange={(next) => {
+        if (next) onChange(next);
+      }}
+      items={items}
+    >
+      <SelectTrigger
+        size="sm"
+        className="h-8 min-w-0 max-w-72 gap-1.5"
+        aria-label={t(($) => $.workspace_label)}
+        data-testid="workspace-select"
+      >
+        <Layers aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="shrink-0 text-muted-foreground">{t(($) => $.workspace_label)}</span>
+        <SelectValue className="min-w-0">
+          {(selected) => {
+            const label = items.find((item) => item.value === selected)?.label ?? "";
+            return (
+              <span className="min-w-0 truncate font-medium text-foreground" title={label}>
+                {label}
+              </span>
+            );
+          }}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent align="start" alignItemWithTrigger={false} side="bottom" width="content">
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 function BoardLoading({ label }: { label: string }) {
   return (
     <div
-      className="ai-board-canvas mx-auto w-full w-full"
+      className="ai-board-canvas mx-auto flex w-full flex-col gap-3 p-5"
       data-testid="board-loading"
       role="status"
       aria-label={label}
     >
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-        {Array.from({ length: 6 }).map((_, index) => (
-          <Skeleton key={index} className="h-24 rounded-lg" />
-        ))}
-      </div>
-      <Skeleton className="h-12 rounded-lg" />
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Skeleton className="h-80 rounded-lg" />
-        <Skeleton className="h-80 rounded-lg" />
-        <Skeleton className="h-80 rounded-lg" />
-      </div>
+      <Skeleton className="h-8 w-72 rounded-lg" />
+      <Skeleton className="h-24 rounded-lg" />
+      <Skeleton className="h-[560px] rounded-lg" />
     </div>
   );
 }

@@ -168,6 +168,7 @@ export function WorkloadPlot({
   onSelect,
   onDetails,
   projects,
+  codeRefreshed,
   loading = false,
 }: {
   rows: WorkloadRow[];
@@ -175,6 +176,8 @@ export function WorkloadPlot({
   codeStatus?: DashboardWorkloadCodeStatus;
   codeCoverage?: { connected: number; read: number };
   codeProjectScoped?: boolean;
+  /** When the repository code figures were last refreshed, shown in the code card. */
+  codeRefreshed?: string;
   selected: WorkloadRow | undefined;
   onSelect: (id: string | null) => void;
   onDetails: (row: WorkloadRow) => void;
@@ -335,18 +338,10 @@ export function WorkloadPlot({
                 {t(($) => $.wl_code_title)}
               </span>
               {codeVisible ? (
-                <>
-                  <b className="viz-code-volume">
-                    <span>+{(summary.code_additions ?? 0).toLocaleString(locale)}</span>
-                    <span>−{(summary.code_deletions ?? 0).toLocaleString(locale)}</span>
-                  </b>
-                  <small>
-                    {t(($) => $.wl_commits)} <b className="font-medium text-foreground tabular-nums">{summary.commits ?? 0}</b>
-                    {" · "}
-                    {t(($) => $.wl_code_merges)} <b className="font-medium text-foreground tabular-nums">{summary.code_merges ?? 0}</b>
-                    {coverageNote ? " · " + coverageNote : null}
-                  </small>
-                </>
+                <b className="viz-code-volume">
+                  <span>+{(summary.code_additions ?? 0).toLocaleString(locale)}</span>
+                  <span>−{(summary.code_deletions ?? 0).toLocaleString(locale)}</span>
+                </b>
               ) : (
                 <>
                   <b>—</b>
@@ -357,6 +352,7 @@ export function WorkloadPlot({
                   </small>
                 </>
               )}
+              {codeRefreshed ? <small>{codeRefreshed}</small> : null}
             </MetricDefinition>
           </div>
           <div className="viz-work-body">

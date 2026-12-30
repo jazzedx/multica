@@ -1,28 +1,79 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Play, X } from "@multica/ui/icons";
+import { Activity, Brain, CheckCircle2, Clock, Coins, GitBranch, Layers, MessageSquare, Wrench, X } from "@multica/ui/icons";
+import { Avatar, AvatarFallback, AvatarImage } from "@multica/ui/components/ui/avatar";
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Button } from "@multica/ui/components/ui/button";
+import { Card } from "@multica/ui/components/ui/card";
 import { issueRouteRef, paths } from "@multica/core/paths";
 import { useNavigation } from "@multica/views/navigation";
 import { useSiliconBoardT } from "./i18n";
-import { dur, formatUsd, longestReviewWait, type SiliconBoardViewModel, type SiliconCluster, type SiliconReviewIssue } from "./silicon-board-model";
+import {
+  dur,
+  formatUsd,
+  type SiliconAgent,
+  type SiliconBoardViewModel,
+  type SiliconKpi,
+  type SiliconStageKey,
+  type SiliconTask,
+  type SiliconTrajectoryItem,
+} from "./silicon-board-model";
 import { createSiliconScene } from "./silicon-board-scene";
 import "./silicon-board.css";
 
-type PanelState =
-  | { kind: "cluster"; cluster: SiliconCluster }
-  | { kind: "heart"; cluster: SiliconCluster }
-  | { kind: "idle"; cluster: SiliconCluster }
-  | { kind: "review" }
-  | { kind: "done"; queue: "writing" | "merging" | "done" };
+const KPI_ICONS: Record<SiliconKpi["id"], typeof Activity> = {
+  working: Activity,
+  review: Clock,
+  runs: GitBranch,
+  tokens: Coins,
+  cost: Layers,
+};
 
-interface TourStep {
-  area: "all" | "center" | "left" | "review" | "done";
-  h: string;
-  p: string;
+const REVIEW_STATUSES = new Set(["in_review", "started_5", "verify", "dai_ren_que_ren"]);
+
+function cleanTrigger(text?: string): string {
+  if (!text) return "";
+  return text
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, "[图片]")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-const TABS = ["overview", "seats", "pipeline", "tasks", "agents", "delivery", "daily"] as const;
+function initials(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "AI";
+  const chars = [...trimmed];
+  return chars.slice(0, 2).join("").toUpperCase();
+}
+
+function trajectoryIcon(type: string) {
+  switch (type) {
+    case "thinking":
+      return Brain;
+    case "tool_use":
+      return Wrench;
+    case "tool_result":
+      return CheckCircle2;
+    default:
+      return MessageSquare;
+  }
+}
+
+function taskStatusVariant(status: string): "success" | "info" | "warning" | "destructive" | "neutral" {
+  switch (status) {
+    case "running":
+      return "info";
+    case "completed":
+      return "success";
+    case "failed":
+      return "destructive";
+    case "queued":
+      return "warning";
+    default:
+      return "neutral";
+  }
+}
 
 export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
   const { t } = useSiliconBoardT();
@@ -30,93 +81,68 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
-  const panelsRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<ReturnType<typeof createSiliconScene> | null>(null);
 
-  const [panel, setPanel] = useState<PanelState | null>(null);
-  const [tourStep, setTourStep] = useState<number | null>(null);
-  const [teamFocus, setTeamFocus] = useState<"center" | "left" | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const toastTimer = useRef<number | undefined>(undefined);
-
-  const centerTeam = view.teams[0] ?? null;
-  const leftTeam = view.teams[1] ?? null;
+  const [selectedAgent, setSelectedAgent] = useState<SiliconAgent | null>(null);
+  const [selectedStage, setSelectedStage] = useState<SiliconStageKey | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   const closePanel = useCallback(() => {
-    setPanel(null);
-    setTeamFocus(null);
+    setSelectedAgent(null);
+    setSelectedStage(null);
+    setReviewOpen(false);
     sceneRef.current?.select(null);
     sceneRef.current?.setPanel(false);
     sceneRef.current?.focusOn({ kind: "all" });
   }, []);
 
-  const openCluster = useCallback((cluster: SiliconCluster) => {
-    if (cluster.id === "heart") {
-      setPanel({ kind: "heart", cluster });
-      sceneRef.current?.select(null);
-      sceneRef.current?.setPanel(true);
-      sceneRef.current?.focusOn({ kind: "heart" });
-      return;
-    }
-    if (cluster.id === "idle") {
-      setPanel({ kind: "idle", cluster });
-      sceneRef.current?.select(null);
-      sceneRef.current?.setPanel(true);
-      sceneRef.current?.focusOn({ kind: "heart" });
-      return;
-    }
-    setPanel({ kind: "cluster", cluster });
-    setTeamFocus(null);
-    sceneRef.current?.select(cluster);
+  const openAgent = useCallback((agent: SiliconAgent) => {
+    setSelectedAgent(agent);
+    setSelectedStage(null);
+    setReviewOpen(false);
+    sceneRef.current?.select(agent.id);
     sceneRef.current?.setPanel(true);
-    sceneRef.current?.focusOn({ kind: "cluster", cluster });
+    sceneRef.current?.focusOn({ kind: "agent", agentId: agent.id });
+  }, []);
+
+  const openStage = useCallback((stage: SiliconStageKey) => {
+    setSelectedStage(stage);
+    setSelectedAgent(null);
+    setReviewOpen(false);
+    sceneRef.current?.select(null);
+    sceneRef.current?.setPanel(true);
+    sceneRef.current?.focusOn({ kind: "stage", stage });
   }, []);
 
   const openReview = useCallback(() => {
-    setPanel({ kind: "review" });
-    setTeamFocus(null);
+    setReviewOpen(true);
+    setSelectedAgent(null);
+    setSelectedStage(null);
     sceneRef.current?.select(null);
     sceneRef.current?.setPanel(true);
-    sceneRef.current?.focusOn({ kind: "area", area: "review" });
+    sceneRef.current?.focusOn({ kind: "all" });
   }, []);
-
-  const openDone = useCallback((queue: "writing" | "merging" | "done") => {
-    setPanel({ kind: "done", queue });
-    setTeamFocus(null);
-    sceneRef.current?.select(null);
-    sceneRef.current?.setPanel(true);
-    sceneRef.current?.focusOn({ kind: "area", area: "done" });
-  }, []);
-
-  const focusTeam = useCallback(
-    (teamId: string) => {
-      if (panel) closePanel();
-      const kind = centerTeam?.id === teamId ? "center" : "left";
-      const next = teamFocus === kind ? null : kind;
-      setTeamFocus(next);
-      sceneRef.current?.focusOn(next ? { kind: "team", team: next } : { kind: "all" });
-    },
-    [centerTeam, closePanel, panel, teamFocus]
-  );
 
   const openIssue = useCallback(
-    (issue: SiliconReviewIssue) => {
-      const href = paths.workspace(issue.workspaceSlug).issueDetail(issueRouteRef({ id: issue.id, identifier: issue.identifier }));
+    (agent: SiliconAgent) => {
+      const task = agent.task;
+      if (!task?.issueId) return;
+      const href = paths
+        .workspace(agent.workspaceSlug)
+        .issueDetail(issueRouteRef({ id: task.issueId, identifier: task.issueIdentifier ?? null }));
       navigation.push(href);
     },
     [navigation]
   );
 
-  const handlersRef = useRef({ openCluster, focusTeam, openReview, openDone });
+  const handlersRef = useRef({ openAgent, openStage, openReview });
   useEffect(() => {
-    handlersRef.current = { openCluster, focusTeam, openReview, openDone };
-  }, [openCluster, focusTeam, openReview, openDone]);
+    handlersRef.current = { openAgent, openStage, openReview };
+  }, [openAgent, openStage, openReview]);
   const sceneCallbacks = useMemo(
     () => ({
-      onCluster: (cluster: SiliconCluster) => handlersRef.current.openCluster(cluster),
-      onTeam: (teamId: string) => handlersRef.current.focusTeam(teamId),
-      onReview: () => handlersRef.current.openReview(),
-      onDone: (queue: "writing" | "merging" | "done") => handlersRef.current.openDone(queue),
+      onAgent: (agent: SiliconAgent) => handlersRef.current.openAgent(agent),
+      onStage: (stage: SiliconStageKey) => handlersRef.current.openStage(stage),
     }),
     []
   );
@@ -125,18 +151,9 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
     const wrap = wrapRef.current;
     const canvas = canvasRef.current;
     const labels = labelsRef.current;
-    const panels = panelsRef.current;
-    if (!wrap || !canvas || !labels || !panels) return;
+    if (!wrap || !canvas || !labels) return;
     labels.replaceChildren();
-    panels.replaceChildren();
-    const controller = createSiliconScene({
-      host: wrap,
-      canvas,
-      labels,
-      panels,
-      view,
-      ...sceneCallbacks,
-    });
+    const controller = createSiliconScene({ host: wrap, canvas, labels, view, ...sceneCallbacks });
     sceneRef.current = controller;
     return () => {
       controller.dispose();
@@ -144,344 +161,383 @@ export function SiliconBoardView({ view }: { view: SiliconBoardViewModel }) {
     };
   }, [view, sceneCallbacks]);
 
-  const steps = useMemo<TourStep[]>(() => {
-    const topWait = longestReviewWait(view);
-    const list: TourStep[] = [
-      {
-        area: "all",
-        h: `今天交付 ${view.doneToday} 件，${view.reviewIssues} 件在等人复核，最久等了 ${dur(topWait)}`,
-        p: `${view.workingAgents}/${view.totalAgents} 位硅基人在干活；${view.teams.length} 个小队`,
-      },
-    ];
-    if (centerTeam) {
-      const review = centerTeam.clusters.filter((c) => c.state === "review");
-      list.push({
-        area: "center",
-        h: `${centerTeam.name} ${centerTeam.openCount} 件未完成，${centerTeam.agentCount} 位硅基人`,
-        p: review.length
-          ? `${review.length} 个任务类型在等复核，最久等了 ${dur(Math.max(...review.map((c) => c.waitMinutes)))}`
-          : "当前没有积压的复核任务",
-      });
-    }
-    if (leftTeam) {
-      list.push({
-        area: "left",
-        h: `${leftTeam.name} ${leftTeam.openCount} 件未完成，${leftTeam.agentCount} 位硅基人`,
-        p: `${leftTeam.clusters.length} 个任务类型，今天已交付 ${leftTeam.deliveredToday} 件`,
-      });
-    }
-    list.push({
-      area: "review",
-      h: `${view.reviewIssues} 件做完了，在等人点头`,
-      p: view.review.length
-        ? `等得最久的：${view.review.slice(0, 3).map((i) => `${i.workspace} ${dur(i.waitMinutes)}`).join("，")}`
-        : "当前没有等待复核的任务",
-    });
-    list.push({
-      area: "done",
-      h: `今天交付 ${view.doneToday} 件，今日运行 ${view.completedToday} 次`,
-      p: `失败 ${view.failedToday} 次；折后价 ${view.costToday === null ? "—" : `$${Math.round(view.costToday).toLocaleString("en-US")}`}`,
-    });
-    return list;
-  }, [centerTeam, leftTeam, view]);
-
-  const goStep = useCallback(
-    (index: number) => {
-      if (index < 0 || index >= steps.length) return;
-      setPanel(null);
-      setTeamFocus(null);
-      setTourStep(index);
-      sceneRef.current?.select(null);
-      sceneRef.current?.setPanel(false);
-      sceneRef.current?.setTour(true);
-      sceneRef.current?.focusOn({ kind: "area", area: steps[index]?.area ?? "all" });
-    },
-    [steps]
-  );
-
-  const quitTour = useCallback(() => {
-    setTourStep(null);
-    sceneRef.current?.setTour(false);
-    sceneRef.current?.focusOn({ kind: "all" });
-  }, []);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (panel) closePanel();
-        else if (tourStep !== null) quitTour();
-      } else if (tourStep !== null && ["ArrowRight", "PageDown"].includes(e.key)) {
-        e.preventDefault();
-        goStep(tourStep + 1);
-      } else if (tourStep !== null && ["ArrowLeft", "PageUp"].includes(e.key)) {
-        e.preventDefault();
-        goStep(tourStep - 1);
-      }
+      if (e.key === "Escape" && (selectedAgent || selectedStage || reviewOpen)) closePanel();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [closePanel, goStep, panel, quitTour, tourStep]);
+  }, [closePanel, reviewOpen, selectedAgent, selectedStage]);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2200);
-  }, []);
+  const stageName = useCallback(
+    (key: SiliconStageKey) => t(($) => $.stages[key]),
+    [t]
+  );
 
-  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+  const reviewAgents = useMemo(
+    () => view.agents.filter((agent) => agent.task?.issueStatus && REVIEW_STATUSES.has(agent.task.issueStatus)),
+    [view.agents]
+  );
 
-  const stateLabel = (cluster: SiliconCluster) => {
-    switch (cluster.state) {
-      case "review":
-        return `${t(($) => $.panel.state_review)} ${dur(cluster.waitMinutes)}`;
-      case "blocked":
-        return `${t(($) => $.panel.state_blocked)} ${dur(cluster.waitMinutes)}`;
-      case "idle":
-        return t(($) => $.panel.state_idle);
+  const stageAgents = useMemo(
+    () => (selectedStage ? view.agents.filter((agent) => agent.stage === selectedStage) : []),
+    [selectedStage, view.agents]
+  );
+
+  const panelOpen = !!(selectedAgent || selectedStage || reviewOpen);
+
+  const taskStatusLabel = (status: string) => {
+    switch (status) {
+      case "running":
+        return t(($) => $.panel.task_status_running);
+      case "queued":
+        return t(($) => $.panel.task_status_queued);
+      case "completed":
+        return t(($) => $.panel.task_status_completed);
+      case "failed":
+        return t(($) => $.panel.task_status_failed);
+      case "cancelled":
+        return t(($) => $.panel.task_status_cancelled);
       default:
-        return t(($) => $.panel.state_work);
+        return status;
     }
   };
 
-  const reviewWait = longestReviewWait(view);
+  const trajectoryTypeLabel = (type: string) => {
+    switch (type) {
+      case "thinking":
+        return t(($) => $.panel.type_thinking);
+      case "tool_use":
+        return t(($) => $.panel.type_tool_use);
+      case "tool_result":
+        return t(($) => $.panel.type_tool_result);
+      default:
+        return t(($) => $.panel.type_text);
+    }
+  };
+
+  const renderTask = (task: SiliconTask) => (
+    <div className="silicon-task-card">
+      <div className="silicon-task-head">
+        <span className="silicon-task-label">{t(($) => $.panel.task)}</span>
+        <Badge variant={taskStatusVariant(task.status)} size="sm" dot>
+          {taskStatusLabel(task.status)}
+        </Badge>
+      </div>
+      <div className="silicon-task-title">
+        {task.issueIdentifier ? <span className="silicon-task-id">{task.issueIdentifier}</span> : null}
+        <span>{task.issueTitle || cleanTrigger(task.triggerSummary) || t(($) => $.panel.no_task)}</span>
+      </div>
+      <div className="silicon-task-meta">
+        <span>
+          {t(($) => $.panel.duration)} {dur(task.durationMinutes)}
+        </span>
+        <span>{t(($) => $.panel.attempt, { n: task.attempt })}</span>
+      </div>
+      {task.triggerSummary && task.issueTitle ? (
+        <p className="silicon-task-note">
+          <span>{t(($) => $.panel.trigger)}</span>
+          {cleanTrigger(task.triggerSummary)}
+        </p>
+      ) : null}
+      {task.handoffNote ? (
+        <p className="silicon-task-note">
+          <span>{t(($) => $.panel.handoff)}</span>
+          {task.handoffNote}
+        </p>
+      ) : null}
+      {task.error ? (
+        <p className="silicon-task-error">
+          <span>{t(($) => $.panel.error)}</span>
+          {task.error}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  const renderTrajectory = (items: SiliconTrajectoryItem[]) => (
+    <div className="silicon-trajectory">
+      <div className="silicon-section-title">{t(($) => $.panel.trajectory)}</div>
+      {items.length === 0 ? (
+        <p className="silicon-empty-note">{t(($) => $.panel.trajectory_empty)}</p>
+      ) : (
+        <ol className="silicon-trace-list">
+          {items.map((item) => {
+            const Icon = trajectoryIcon(item.type);
+            const label = trajectoryTypeLabel(item.type);
+            const time = item.createdAt
+              ? new Date(item.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+              : "";
+            return (
+              <li key={`${item.seq}-${item.createdAt}`} className={`silicon-trace-item is-${item.type}`}>
+                <span className="silicon-trace-icon">
+                  <Icon aria-hidden="true" className="size-3.5" />
+                </span>
+                <div className="silicon-trace-body">
+                  <div className="silicon-trace-head">
+                    <span className="silicon-trace-type">
+                      {label}
+                      {item.tool ? ` · ${item.tool}` : ""}
+                    </span>
+                    <span className="silicon-trace-time">{time}</span>
+                  </div>
+                  {item.content ? <p className="silicon-trace-content">{item.content}</p> : null}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
 
   return (
     <>
-      <div className={`silicon-board${tourStep !== null ? " silicon-touring" : ""}`}>
-        <div className="silicon-head">
-          <nav className="silicon-tabs" aria-label={t(($) => $.title)}>
-            {TABS.map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                className={`silicon-tab${tab === "seats" ? " is-active" : ""}`}
-                onClick={() => {
-                  if (tab !== "seats") showToast(t(($) => $.tab_placeholder, { tab: t(($) => $.tabs[tab]) }));
-                }}
-              >
-                {t(($) => $.tabs[tab])}
-              </button>
-            ))}
-          </nav>
-          <button type="button" className="silicon-primary" onClick={() => goStep(0)}>
-            <Play aria-hidden="true" className="size-3.5" />
-            {t(($) => $.tour_start)}
-          </button>
-        </div>
-
-        <section className="silicon-kpis" aria-label={t(($) => $.title)}>
+      <div className="silicon-board">
+        <section className="silicon-stats" aria-label={t(($) => $.title)}>
           {view.kpis.map((kpi) => {
-            const body = (
+            const Icon = KPI_ICONS[kpi.id];
+            const sub =
+              kpi.id === "runs"
+                ? t(($) => $.kpi.failed, { n: view.failedToday })
+                : kpi.id === "tokens"
+                  ? t(($) => $.kpi.today)
+                  : kpi.id === "cost"
+                    ? t(($) => $.kpi.official, { cost: formatUsd(view.officialCost) })
+                    : null;
+            const content = (
               <>
-                <span className="silicon-kpi-label">
-                  {t(($) => $.kpi[kpi.id])}
-                  {kpi.id === "runs" ? (
-                    <span className="silicon-kpi-sub">{t(($) => $.kpi.failed, { n: view.failedToday })}</span>
-                  ) : kpi.id === "tokens" ? (
-                    <span className="silicon-kpi-sub">{t(($) => $.kpi.today)}</span>
-                  ) : kpi.id === "cost" ? (
-                    <span className="silicon-kpi-sub">{t(($) => $.kpi.official, { cost: formatUsd(view.officialCost) })}</span>
-                  ) : null}
+                <span className={`silicon-stat-icon${kpi.danger ? " is-danger" : ""}`}>
+                  <Icon aria-hidden="true" className="size-4" />
                 </span>
-                <span className={`silicon-kpi-value${kpi.danger ? " is-danger" : ""}`}>
-                  {kpi.value}
-                  {kpi.of ? <small>{kpi.of}</small> : null}
-                  {kpi.unit ? <span className="silicon-kpi-unit">{kpi.unit}</span> : null}
+                <span className="silicon-stat-body">
+                  <span className="silicon-stat-label">{t(($) => $.kpi[kpi.id])}</span>
+                  <span className="silicon-stat-value-row">
+                    <span className={`silicon-stat-value${kpi.danger ? " is-danger" : ""}`}>{kpi.value}</span>
+                    {kpi.of ? <span className="silicon-stat-of">{kpi.of}</span> : null}
+                    {sub ? <span className="silicon-stat-sub">{sub}</span> : null}
+                  </span>
                 </span>
               </>
             );
-            return kpi.click === "review" ? (
-              <button key={kpi.id} type="button" className="silicon-kpi" onClick={openReview}>
-                {body}
+            return kpi.id === "review" ? (
+              <button key={kpi.id} type="button" className="silicon-stat" onClick={openReview}>
+                {content}
               </button>
             ) : (
-              <div key={kpi.id} className="silicon-kpi">
-                {body}
+              <div key={kpi.id} className="silicon-stat">
+                {content}
               </div>
             );
           })}
         </section>
 
-        {tourStep !== null ? (
-          <section className="silicon-tour-banner" aria-live="polite">
-            <h1>{steps[tourStep]?.h}</h1>
-            <p>{steps[tourStep]?.p}</p>
-          </section>
-        ) : null}
-
-        <section className="silicon-scene-wrap" ref={wrapRef} aria-label={t(($) => $.title)}>
-          <div className="silicon-panels" ref={panelsRef} />
-          <canvas className="silicon-canvas" ref={canvasRef} aria-hidden="true" />
-          <div className="silicon-labels" ref={labelsRef} />
-        </section>
-
-        {toast ? (
-          <div className="silicon-toast" role="status">
-            {toast}
+        <Card size="sm" className="silicon-scene-card">
+          <div className="silicon-scene-wrap" ref={wrapRef} aria-label={t(($) => $.title)}>
+            <canvas className="silicon-canvas" ref={canvasRef} aria-hidden="true" />
+            <div className="silicon-labels" ref={labelsRef} />
+            <div className="silicon-legend">
+              <span className="silicon-legend-title">{t(($) => $.legend.title)}</span>
+              <span className="silicon-legend-item">
+                <i className="silicon-legend-dot is-working" />
+                {t(($) => $.legend.working)}
+              </span>
+              <span className="silicon-legend-item">
+                <i className="silicon-legend-dot is-idle" />
+                {t(($) => $.legend.idle)}
+              </span>
+              <span className="silicon-legend-item">
+                <i className="silicon-legend-dot is-offline" />
+                {t(($) => $.legend.offline)}
+              </span>
+              <span className="silicon-legend-sep" />
+              <span className="silicon-legend-item">
+                <i className="silicon-legend-line is-handoff" />
+                {t(($) => $.legend.handoff)}
+              </span>
+              <span className="silicon-legend-item">
+                <i className="silicon-legend-line is-issue" />
+                {t(($) => $.legend.issue)}
+              </span>
+              <span className="silicon-legend-item">
+                <i className="silicon-legend-line is-squad" />
+                {t(($) => $.legend.squad)}
+              </span>
+            </div>
           </div>
-        ) : null}
+        </Card>
       </div>
 
-      <aside className="silicon-panel" hidden={!panel} aria-label={t(($) => $.title)}>
-        {panel ? (
+      <aside className="silicon-panel" hidden={!panelOpen} aria-label={t(($) => $.title)}>
+        {selectedAgent ? (
           <>
-            <button type="button" className="silicon-panel-close" onClick={closePanel}>
-              <X aria-hidden="true" className="size-3.5" />
-              {t(($) => $.close)}
-            </button>
-            {panel.kind === "cluster" ? (
+            <div className="silicon-panel-head">
+              <Avatar size="lg">
+                {selectedAgent.avatarUrl ? <AvatarImage src={selectedAgent.avatarUrl} alt="" /> : null}
+                <AvatarFallback>{initials(selectedAgent.name)}</AvatarFallback>
+              </Avatar>
+              <div className="silicon-panel-identity">
+                <h2>{selectedAgent.name}</h2>
+                <div className="silicon-panel-badges">
+                  <Badge
+                    variant={
+                      selectedAgent.status === "working"
+                        ? "success"
+                        : selectedAgent.status === "idle"
+                          ? "warning"
+                          : "neutral"
+                    }
+                    size="sm"
+                    dot
+                    live={selectedAgent.status === "working"}
+                  >
+                    {t(($) => $.status[selectedAgent.status])}
+                  </Badge>
+                  <Badge variant="outline" size="sm">
+                    {stageName(selectedAgent.stage)}
+                  </Badge>
+                </div>
+              </div>
+              <Button variant="ghost" size="sm" aria-label={t(($) => $.close)} onClick={closePanel}>
+                <X aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+
+            {selectedAgent.role ? <p className="silicon-agent-role">{selectedAgent.role}</p> : null}
+
+            <dl className="silicon-meta">
+              {selectedAgent.squadName ? (
+                <div>
+                  <dt>{t(($) => $.panel.squad)}</dt>
+                  <dd>{selectedAgent.squadName}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>{t(($) => $.panel.workspace)}</dt>
+                <dd>{selectedAgent.workspaceName}</dd>
+              </div>
+              {selectedAgent.model ? (
+                <div>
+                  <dt>{t(($) => $.panel.model)}</dt>
+                  <dd>{selectedAgent.model}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>{t(($) => $.panel.runs_today)}</dt>
+                <dd>
+                  {t(($) => $.panel.runs_value, {
+                    total: selectedAgent.runsToday,
+                    ok: selectedAgent.runsSucceededToday,
+                    fail: selectedAgent.runsFailedToday,
+                  })}
+                </dd>
+              </div>
+            </dl>
+
+            {selectedAgent.task ? (
               <>
-                <h2>{panel.cluster.name}</h2>
-                <p className={`silicon-st ${panel.cluster.state}`}>{stateLabel(panel.cluster)}</p>
-                <p className="silicon-task">
-                  {panel.cluster.teamName} · {panel.cluster.name}
-                </p>
-                <table>
-                  <tbody>
-                    <tr>
-                      <th>{t(($) => $.panel.team)}</th>
-                      <td>{panel.cluster.teamName}</td>
-                    </tr>
-                    <tr>
-                      <th>{t(($) => $.panel.workspace)}</th>
-                      <td>{panel.cluster.workspace}</td>
-                    </tr>
-                    <tr>
-                      <th>{t(($) => $.panel.agent)}</th>
-                      <td>{panel.cluster.agent?.name ?? "—"}</td>
-                    </tr>
-                    <tr>
-                      <th>{t(($) => $.panel.helpers)}</th>
-                      <td>{panel.cluster.count}</td>
-                    </tr>
-                    {panel.cluster.state === "review" || panel.cluster.state === "blocked" ? (
-                      <tr>
-                        <th>{t(($) => $.panel.wait)}</th>
-                        <td>{dur(panel.cluster.waitMinutes)}</td>
-                      </tr>
-                    ) : null}
-                  </tbody>
-                </table>
+                {renderTask(selectedAgent.task)}
+                {selectedAgent.task.issueId ? (
+                  <Button variant="outline" size="sm" className="silicon-open-issue" onClick={() => openIssue(selectedAgent)}>
+                    {t(($) => $.panel.open_issue)}
+                    {selectedAgent.task.issueIdentifier ? ` ${selectedAgent.task.issueIdentifier}` : ""}
+                  </Button>
+                ) : null}
+                {renderTrajectory(selectedAgent.task.trajectory)}
               </>
-            ) : null}
-            {panel.kind === "heart" ? (
-              <>
-                <h2>{view.heart.name}</h2>
-                <p className="silicon-st work">{t(($) => $.panel.state_work)}</p>
-                <p className="silicon-task">{t(($) => $.panel.heart_note)}</p>
-                <table>
-                  <tbody>
-                    <tr>
-                      <th>{t(($) => $.panel.agent)}</th>
-                      <td>{view.heart.agent?.name ?? "—"}</td>
-                    </tr>
-                    <tr>
-                      <th>{t(($) => $.panel.helpers)}</th>
-                      <td>{view.heart.count}</td>
-                    </tr>
-                    <tr>
-                      <th>{t(($) => $.panel.workspace)}</th>
-                      <td>{t(($) => $.scope_line, { n: view.workspaceTotal })}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </>
-            ) : null}
-            {panel.kind === "idle" ? (
-              <>
-                <h2>{view.idle.name}</h2>
-                <p className="silicon-st idle">{t(($) => $.panel.state_idle)}</p>
-                <p className="silicon-task">{t(($) => $.panel.idle_note)}</p>
-                <table>
-                  <tbody>
-                    <tr>
-                      <th>{t(($) => $.panel.helpers)}</th>
-                      <td>{view.idle.count}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </>
-            ) : null}
-            {panel.kind === "review" ? (
-              <>
-                <h2>{t(($) => $.panel.review_title, { n: view.reviewIssues })}</h2>
-                <p className="silicon-st review">{t(($) => $.panel.review_sub, { wait: dur(reviewWait) })}</p>
-                <p className="silicon-task">{t(($) => $.panel.review_hint, { n: view.review.length })}</p>
-                <ul className="silicon-waits">
-                  {view.review.map((issue) => (
-                    <li key={issue.id}>
-                      <button type="button" onClick={() => openIssue(issue)}>
-                        <b>
-                          {issue.workspace}
-                          {issue.squad ? ` · ${issue.squad}` : ""}
-                        </b>
-                        <strong>{dur(issue.waitMinutes)}</strong>
-                        <span>
-                          {issue.identifier} {issue.title}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-            {panel.kind === "done" ? (
-              <>
+            ) : (
+              <p className="silicon-empty-note">{t(($) => $.panel.no_task)}</p>
+            )}
+          </>
+        ) : null}
+
+        {selectedStage ? (
+          <>
+            <div className="silicon-panel-head">
+              <div className="silicon-panel-identity">
                 <h2>
-                  {panel.queue === "writing"
-                    ? t(($) => $.panel.queue_title_writing, { n: view.queue.writing })
-                    : panel.queue === "merging"
-                      ? t(($) => $.panel.queue_title_merging, { n: view.queue.merging })
-                      : t(($) => $.panel.queue_title_done, { n: view.queue.done })}
+                  {t(($) => $.panel.stage_title, {
+                    name: stageName(selectedStage),
+                    count: stageAgents.length,
+                  })}
                 </h2>
-                <p className="silicon-st work">{t(($) => $.panel.state_work)}</p>
-                <p className="silicon-task">
-                  {panel.queue === "writing"
-                    ? t(($) => $.panel.queue_note_writing)
-                    : panel.queue === "merging"
-                      ? t(($) => $.panel.queue_note_merging)
-                      : t(($) => $.panel.queue_note_done)}
-                </p>
-                <table>
-                  <tbody>
-                    <tr>
-                      <th>{t(($) => $.panel.writing)}</th>
-                      <td>{view.queue.writing}</td>
-                    </tr>
-                    <tr>
-                      <th>{t(($) => $.panel.merging)}</th>
-                      <td>{view.queue.merging}</td>
-                    </tr>
-                    <tr>
-                      <th>{t(($) => $.panel.done)}</th>
-                      <td>{view.queue.done}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </>
-            ) : null}
+                <span className="silicon-panel-sub">
+                  {t(($) => $.panel.stage_working, {
+                    n: stageAgents.filter((agent) => agent.status === "working").length,
+                  })}
+                </span>
+              </div>
+              <Button variant="ghost" size="sm" aria-label={t(($) => $.close)} onClick={closePanel}>
+                <X aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+            {stageAgents.length === 0 ? (
+              <p className="silicon-empty-note">{t(($) => $.panel.stage_empty)}</p>
+            ) : (
+              <ul className="silicon-agent-list">
+                {stageAgents.map((agent) => (
+                  <li key={agent.id}>
+                    <button type="button" onClick={() => openAgent(agent)}>
+                      <Avatar size="sm">
+                        {agent.avatarUrl ? <AvatarImage src={agent.avatarUrl} alt="" /> : null}
+                        <AvatarFallback>{initials(agent.name)}</AvatarFallback>
+                      </Avatar>
+                      <span className="silicon-agent-list-body">
+                        <b>{agent.name}</b>
+                        <span>{agent.task?.issueTitle || cleanTrigger(agent.task?.triggerSummary) || agent.role}</span>
+                      </span>
+                      <Badge
+                        variant={agent.status === "working" ? "success" : agent.status === "idle" ? "warning" : "neutral"}
+                        size="sm"
+                        dot
+                      >
+                        {t(($) => $.status[agent.status])}
+                      </Badge>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : null}
+
+        {reviewOpen ? (
+          <>
+            <div className="silicon-panel-head">
+              <div className="silicon-panel-identity">
+                <h2>{t(($) => $.panel.review_title)}</h2>
+                <span className="silicon-panel-sub">{view.reviewIssues}</span>
+              </div>
+              <Button variant="ghost" size="sm" aria-label={t(($) => $.close)} onClick={closePanel}>
+                <X aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+            {reviewAgents.length === 0 ? (
+              <p className="silicon-empty-note">{t(($) => $.panel.review_empty)}</p>
+            ) : (
+              <ul className="silicon-agent-list">
+                {reviewAgents.map((agent) => (
+                  <li key={agent.id}>
+                    <button type="button" onClick={() => openAgent(agent)}>
+                      <Avatar size="sm">
+                        {agent.avatarUrl ? <AvatarImage src={agent.avatarUrl} alt="" /> : null}
+                        <AvatarFallback>{initials(agent.name)}</AvatarFallback>
+                      </Avatar>
+                      <span className="silicon-agent-list-body">
+                        <b>{agent.name}</b>
+                        <span>{agent.task?.issueTitle || cleanTrigger(agent.task?.triggerSummary)}</span>
+                      </span>
+                      <Badge variant="warning" size="sm" dot>
+                        {t(($) => $.panel.review_badge)}
+                      </Badge>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </>
         ) : null}
       </aside>
-
-      {tourStep !== null ? (
-        <div className="silicon-tour" role="dialog" aria-label={t(($) => $.tour_start)}>
-          <button type="button" onClick={() => goStep(tourStep - 1)} disabled={tourStep === 0}>
-            <ChevronLeft aria-hidden="true" className="size-4" />
-            {t(($) => $.tour_prev)}
-          </button>
-          <span>
-            {tourStep + 1} / {steps.length}
-          </span>
-          <button type="button" className="silicon-primary" onClick={() => goStep(tourStep + 1)} disabled={tourStep === steps.length - 1}>
-            {t(($) => $.tour_next)}
-            <ChevronRight aria-hidden="true" className="size-4" />
-          </button>
-          <button type="button" onClick={quitTour}>
-            {t(($) => $.tour_quit)}
-          </button>
-        </div>
-      ) : null}
     </>
   );
 }

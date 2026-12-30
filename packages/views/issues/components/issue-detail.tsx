@@ -4525,9 +4525,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
 
   // The agent conversation is the primary action on a task page. Dock its
   // composer at the bottom (where the less-used comment box used to sit) and
-  // move top-level commenting into the right sidebar on desktop. Multiple
-  // threads still keep their own inline reply boxes; only the latest agent
-  // thread takes the dock, so there is never more than one primary input.
+  // keep all commenting there: the sidebar Properties only shows metadata, so
+  // there is never a second comment input sharing the draft. Multiple threads
+  // still keep their own inline reply boxes; only the latest agent thread
+  // takes the dock, so there is never more than one primary input.
   const dockedAgentThread = useMemo(() => {
     if (isPeek || isMobile) return null;
     let latest: { rootId: string; runs: readonly CommentRun[]; at: number } | null = null;
@@ -4895,27 +4896,6 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     metadata: <MetadataSection metadata={issue.metadata ?? {}} />,
   };
 
-  const sidebarCommentComposer = dockedAgentThread && !guest ? (
-    <div data-sidebar-comment-composer="" className="mt-4 border-t border-border px-1 pt-3">
-      <div className="mb-2 px-2 text-label font-medium text-muted-foreground">
-        {t(($) => $.comment.sidebar_title)}
-      </div>
-      <CommentInput
-        key={`sidebar-comment:${id}`}
-        issueId={id}
-        onSubmit={handleSubmitComment}
-        optimistic
-        onOptimisticSend={() => {
-          const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
-          if (latest) scrollToTimelineBottom(latest.clientId);
-        }}
-        annotationComposer={descriptionAnnotations.composer}
-        onAccepted={handleOptimisticCommentAccepted}
-        onEditAnnotation={(annotationId) => descriptionAnnotations.editAnnotation(annotationId, true)}
-      />
-    </div>
-  ) : null;
-
   const sidebarContent = !sidebarMounted ? null : landingChromeHeld && (!desktopPage || !sidebarOpen) ? (
     <IssueSidebarSkeletonRows className="p-2" />
   ) : (
@@ -4935,7 +4915,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             ? GUEST_SIDEBAR_SECTIONS.has(section)
             : (section !== "pull_requests" || githubSettings.prSidebar) && (section !== "plugins" || pluginsEnabled),
       )}
-      footer={guest ? undefined : <>{sidebarCommentComposer}<IssueLinkedFeedback issueId={issue.id} /><IssueSidebarFooter issue={issue} /></>}
+      footer={guest ? undefined : <><IssueLinkedFeedback issueId={issue.id} /><IssueSidebarFooter issue={issue} /></>}
     />
   );
 

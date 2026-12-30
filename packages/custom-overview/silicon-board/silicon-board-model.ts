@@ -2,52 +2,67 @@ import type { CompanyUsageModel } from "@multica/core/company-usage";
 import { estimateCacheSavings } from "@multica/views/runtimes/utils";
 import { totalModelCost, totalModelTokens } from "../platform-board/platform-board-model";
 
-export type SiliconClusterState = "work" | "review" | "blocked" | "idle";
+export type SiliconStageKey = "requirement" | "design" | "dev" | "test" | "fix" | "delivery";
+export type SiliconAgentStatus = "working" | "idle" | "offline";
+
+export interface SiliconStage {
+  key: SiliconStageKey;
+  name: string;
+  agentCount: number;
+  workingCount: number;
+}
+
+export interface SiliconTrajectoryItem {
+  seq: number;
+  type: string;
+  tool: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface SiliconTask {
+  id: string;
+  status: string;
+  issueId?: string;
+  issueIdentifier?: string;
+  issueTitle?: string;
+  issueStatus?: string;
+  triggerSummary?: string;
+  handoffNote?: string;
+  startedAt?: string;
+  createdAt: string;
+  completedAt?: string;
+  durationMinutes: number;
+  attempt: number;
+  error?: string;
+  trajectory: SiliconTrajectoryItem[];
+}
 
 export interface SiliconAgent {
   id: string;
   name: string;
   avatarUrl: string | null;
-  status: string;
-  runsToday?: number;
+  status: SiliconAgentStatus;
+  rawStatus: string;
+  stage: SiliconStageKey;
+  role: string;
+  squadId?: string;
+  squadName?: string;
+  workspaceName: string;
+  workspaceSlug: string;
+  model?: string;
+  task: SiliconTask | null;
+  runsToday: number;
+  runsSucceededToday: number;
+  runsFailedToday: number;
+  lastActiveAt?: string;
 }
 
-export interface SiliconCluster {
-  id: string;
-  key: string;
-  name: string;
-  count: number;
-  state: SiliconClusterState;
-  waitMinutes: number;
-  agent: SiliconAgent | null;
-  teamId: string;
-  teamName: string;
-  workspace: string;
-  workspaceSlug: string;
-}
-
-export interface SiliconTeam {
-  id: string;
-  name: string;
-  workspace: string;
-  workspaceSlug: string;
-  agentCount: number;
-  openCount: number;
-  activeCount: number;
-  deliveredToday: number;
-  agents: SiliconAgent[];
-  clusters: SiliconCluster[];
-}
-
-export interface SiliconReviewIssue {
-  id: string;
-  identifier: string;
-  number: number;
-  title: string;
-  workspace: string;
-  workspaceSlug: string;
-  squad: string;
-  waitMinutes: number;
+export interface SiliconEdge {
+  from: string;
+  to: string;
+  kind: "handoff" | "issue" | "squad";
+  label?: string;
 }
 
 export interface SiliconKpi {
@@ -67,6 +82,7 @@ export interface SiliconBoardViewModel {
   workingAgents: number;
   totalAgents: number;
   idleAgents: number;
+  offlineAgents: number;
   reviewIssues: number;
   inReviewIssues: number;
   devIssues: number;
@@ -78,11 +94,9 @@ export interface SiliconBoardViewModel {
   tokensToday: number;
   costToday: number | null;
   officialCost: number | null;
-  teams: SiliconTeam[];
-  heart: SiliconCluster;
-  idle: SiliconCluster;
-  queue: { writing: number; merging: number; done: number };
-  review: SiliconReviewIssue[];
+  stages: SiliconStage[];
+  agents: SiliconAgent[];
+  edges: SiliconEdge[];
   kpis: SiliconKpi[];
 }
 
@@ -92,6 +106,7 @@ export interface SiliconBoardSnapshot {
   workingAgents: number;
   totalAgents: number;
   idleAgents: number;
+  offlineAgents: number;
   reviewIssues: number;
   inReviewIssues: number;
   devIssues: number;
@@ -103,29 +118,13 @@ export interface SiliconBoardSnapshot {
   tokensToday: number;
   modelsToday: CompanyUsageModel[];
   modelsTotal: CompanyUsageModel[];
-  teams: Array<{
-    id: string;
-    name: string;
-    workspace: string;
-    workspaceSlug: string;
-    agentCount: number;
-    openCount: number;
-    activeCount: number;
-    deliveredToday: number;
-    agents: SiliconAgent[];
-    clusters: Array<{
-      key: string;
-      name: string;
-      count: number;
-      state: SiliconClusterState;
-      waitMinutes?: number;
-      agent?: SiliconAgent | null;
-    }>;
-  }>;
-  heart: { key: string; name: string; count: number; state: SiliconClusterState; agent?: SiliconAgent | null };
-  idle: { key: string; name: string; count: number; state: SiliconClusterState };
-  queue: { writing: number; merging: number; done: number };
-  review: SiliconReviewIssue[];
+  stages: Array<{ key: SiliconStageKey; name: string; agentCount: number; workingCount: number }>;
+  agents: Array<
+    Omit<SiliconAgent, "task"> & {
+      task: (Omit<SiliconTask, "trajectory"> & { trajectory?: SiliconTrajectoryItem[] }) | null;
+    }
+  >;
+  edges: SiliconEdge[];
 }
 
 export function formatInt(value: number): string {
@@ -163,52 +162,17 @@ export function buildSiliconBoardView(snapshot: SiliconBoardSnapshot): SiliconBo
   const officialCost = costToday === null ? null : costToday + savings;
   const tokensToday = snapshot.tokensToday || totalModelTokens(snapshot.modelsToday) || 0;
 
-  const teams: SiliconTeam[] = snapshot.teams.map((team) => ({
-    ...team,
-    agents: team.agents ?? [],
-    clusters: (team.clusters ?? [])
-      .filter((cluster) => cluster.count > 0)
-      .map((cluster, index) => ({
-        id: `${team.id}:${cluster.key}`,
-        key: cluster.key,
-        name: cluster.name,
-        count: cluster.count,
-        state: cluster.state,
-        waitMinutes: cluster.waitMinutes ?? 0,
-        agent: cluster.agent ?? team.agents[index % Math.max(1, team.agents.length)] ?? null,
-        teamId: team.id,
-        teamName: team.name,
-        workspace: team.workspace,
-        workspaceSlug: team.workspaceSlug,
-      })),
+  const agents: SiliconAgent[] = (snapshot.agents ?? []).map((agent) => ({
+    ...agent,
+    task: agent.task
+      ? {
+          ...agent.task,
+          trajectory: agent.task.trajectory ?? [],
+        }
+      : null,
   }));
-
-  const heart: SiliconCluster = {
-    id: "heart",
-    key: snapshot.heart.key,
-    name: snapshot.heart.name,
-    count: snapshot.heart.count,
-    state: snapshot.heart.state,
-    waitMinutes: 0,
-    agent: snapshot.heart.agent ?? null,
-    teamId: "heart",
-    teamName: "批量执行",
-    workspace: "",
-    workspaceSlug: "",
-  };
-  const idle: SiliconCluster = {
-    id: "idle",
-    key: snapshot.idle.key,
-    name: snapshot.idle.name,
-    count: snapshot.idle.count,
-    state: "idle",
-    waitMinutes: 0,
-    agent: null,
-    teamId: "idle",
-    teamName: "空闲",
-    workspace: "",
-    workspaceSlug: "",
-  };
+  const agentIds = new Set(agents.map((agent) => agent.id));
+  const edges = (snapshot.edges ?? []).filter((edge) => agentIds.has(edge.from) && agentIds.has(edge.to));
 
   const kpis: SiliconKpi[] = [
     {
@@ -250,6 +214,7 @@ export function buildSiliconBoardView(snapshot: SiliconBoardSnapshot): SiliconBo
     workingAgents: snapshot.workingAgents,
     totalAgents: snapshot.totalAgents,
     idleAgents: snapshot.idleAgents,
+    offlineAgents: snapshot.offlineAgents,
     reviewIssues: snapshot.reviewIssues,
     inReviewIssues: snapshot.inReviewIssues,
     devIssues: snapshot.devIssues,
@@ -261,16 +226,9 @@ export function buildSiliconBoardView(snapshot: SiliconBoardSnapshot): SiliconBo
     tokensToday,
     costToday,
     officialCost,
-    teams,
-    heart,
-    idle,
-    queue: snapshot.queue,
-    review: snapshot.review ?? [],
+    stages: snapshot.stages ?? [],
+    agents,
+    edges,
     kpis,
   };
-}
-
-/** The most urgent wait in the review queue, in minutes. */
-export function longestReviewWait(view: SiliconBoardViewModel): number {
-  return view.review.reduce((max, issue) => Math.max(max, issue.waitMinutes), 0);
 }

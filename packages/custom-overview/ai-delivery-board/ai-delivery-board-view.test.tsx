@@ -39,16 +39,16 @@ afterEach(cleanup);
 
 it("renders the KPI band, stage nav, three columns, closure rule and event stream", () => {
   render(<AiDeliveryBoardView snapshot={AI_DELIVERY_MOCK} />);
-  expect(screen.getAllByRole("article")).toHaveLength(6);
-  expect(screen.getByText("执行闭环")).toBeTruthy();
-  expect(screen.getByText("总调度中心")).toBeTruthy();
+  expect(document.querySelectorAll("[data-kpi]")).toHaveLength(6);
+  expect(screen.getByText("开发与修复")).toBeTruthy();
+  expect(screen.getAllByText("调度中心").length).toBeGreaterThan(0);
   expect(screen.getByText("门禁检查")).toBeTruthy();
   expect(screen.getAllByText("测试验证").length).toBeGreaterThan(0);
   expect(screen.getAllByText("成果交付").length).toBeGreaterThan(0);
-  expect(screen.getByText("功能测试 / 接口测试 发现问题 → 回流至 04 问题修复")).toBeTruthy();
-  expect(screen.getByText("修复通过关闭缺陷 · 测试通过合入交付")).toBeTruthy();
+  expect(screen.getByText("测试发现问题 → 返回问题修复")).toBeTruthy();
+  expect(screen.getByText("修复通过关闭缺陷 · 测试通过合入")).toBeTruthy();
   expect(screen.getAllByTestId("ai-agent-avatar")).toHaveLength(13);
-  expect(screen.getByText("共享根因「镜像矩阵归一化」→ 开发 2 号 协同")).toBeTruthy();
+  expect(screen.getByText("根因：镜像矩阵归一化；已同步至开发 2")).toBeTruthy();
 });
 
 it("keeps the 03 and 04 stage numbers in the merged nav pill", () => {
