@@ -3,29 +3,17 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { prefersReducedMotion } from "@multica/core/appearance";
-import { minionGeo, robotGeo, bigRobotDefs } from "./silicon-board-models";
+import { robotGeo, crowdRobotGeo, bigRobotDefs } from "./silicon-board-models";
 
 const PITCH = 0.74;
 const SP = Math.sin(PITCH);
 const CP = Math.cos(PITCH);
 const still = prefersReducedMotion();
 
-const STAGE_POS = {
-  requirement: [-12.5, 4.0],
-  design: [-12.5, 10.0],
-  dev: [0, 4.0],
-  test: [0, 10.0],
-  fix: [12.5, 4.0],
-  delivery: [12.5, 10.0],
-};
-
 const STAGE_ORDER = ["requirement", "design", "dev", "test", "fix", "delivery"];
-const ROBOT_VARIANTS = ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12"];
+const ROBOT_VARIANTS = ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"];
 const EDGE_COLORS = { handoff: "#4a67ee", issue: "#0d9488", squad: "#94a3b8" };
-
-const BOUNDS = {
-  all: { x0: -19.2, x1: 19.2, z0: -0.8, z1: 13.6, h: 3.4 },
-};
+const BOUNDS = { x0: -19.4, x1: 19.4, z0: -0.9, z1: 19.4, h: 2.6 };
 
 function hash(s) {
   let h = 2166136261;
@@ -36,61 +24,109 @@ function hash(s) {
   return h >>> 0;
 }
 
-function truncateName(name) {
+function truncate(name, max) {
   const runes = [...name];
-  if (runes.length <= 6) return name;
-  return runes.slice(0, 6).join("") + "…";
+  if (runes.length <= max) return name;
+  return runes.slice(0, max).join("") + "…";
+}
+
+function noiseTexture() {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  const image = ctx.createImageData(size, size);
+  let seed = 7;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < image.data.length; i += 4) {
+    const v = 176 + Math.round(rand() * 79);
+    image.data[i] = v;
+    image.data[i + 1] = v;
+    image.data[i + 2] = v;
+    image.data[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  return tex;
 }
 
 export function createSiliconScene({ host, canvas, labels, view, onAgent, onStage }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
 
   const scene = new THREE.Scene();
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.6;
+  scene.environmentIntensity = 0.85;
 
-  const sun = new THREE.DirectionalLight("#fff4e4", 2.1);
-  sun.position.set(-12, 30, 16);
+  const hemi = new THREE.HemisphereLight("#fff8ec", "#5c6b82", 0.55);
+  scene.add(hemi);
+
+  const sun = new THREE.DirectionalLight("#fff1dc", 2.4);
+  sun.position.set(-11, 26, 15);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 90 });
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.03;
-  sun.shadow.radius = 4;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 22, bottom: -22, near: 1, far: 90 });
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.radius = 3;
   scene.add(sun);
 
-  const fill = new THREE.DirectionalLight("#dfe8ff", 0.8);
-  fill.position.set(14, 12, 10);
+  const fill = new THREE.DirectionalLight("#cfe0ff", 0.85);
+  fill.position.set(14, 10, 9);
   scene.add(fill);
 
+  const rim = new THREE.DirectionalLight("#ffffff", 1.4);
+  rim.position.set(-3, 14, -16);
+  scene.add(rim);
+
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(120, 120),
-    new THREE.ShadowMaterial({ color: "#30387f", opacity: 0.14 })
+    new THREE.PlaneGeometry(140, 140),
+    new THREE.ShadowMaterial({ color: "#30387f", opacity: 0.13 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.45;
   floor.receiveShadow = true;
   scene.add(floor);
 
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0 });
-  const sleepMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, color: "#9aa2b1" });
-  const addMesh = (geo, material = mat) => {
-    const m = new THREE.Mesh(geo, material);
-    m.castShadow = m.receiveShadow = true;
-    scene.add(m);
-    return m;
-  };
+  const noise = noiseTexture();
+  const activeMat = new THREE.MeshPhysicalMaterial({
+    vertexColors: true,
+    roughness: 0.62,
+    metalness: 0.04,
+    clearcoat: 0.16,
+    clearcoatRoughness: 0.5,
+    sheen: 0.35,
+    sheenColor: new THREE.Color("#ffffff"),
+    sheenRoughness: 0.7,
+    roughnessMap: noise,
+    bumpMap: noise,
+    bumpScale: 0.008,
+    envMapIntensity: 1.0,
+  });
+  const sleepMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    color: "#9099a9",
+    roughness: 0.76,
+    metalness: 0.03,
+    roughnessMap: noise,
+    envMapIntensity: 0.65,
+  });
 
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 220);
   let W = 1;
   let H = 1;
-  const viewState = { x: 0, z: 6, ppu: 42, sx: 0, sy: 0 };
+  const viewState = { x: 0, z: 8, ppu: 40, sx: 0, sy: 0 };
   let goal = { ...viewState };
   let focus = { kind: "all" };
   let selectedId = null;
@@ -100,11 +136,11 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
   const tags = [];
   const v = new THREE.Vector3();
   const clickables = [];
-  const agents = [];
-  const minionBuckets = {};
+  const workingEntries = [];
   const edgeObjects = [];
-  const stageLabels = [];
-  const zzzLabels = [];
+  const stageBands = new Map();
+  const agentPos = new Map();
+  const bubbles = new Map();
 
   const safe = (s) => {
     const n = document.createElement("i");
@@ -125,175 +161,284 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
     return b;
   };
 
-  /* ---------- flow path through the six stages ---------- */
-  {
-    const pts = STAGE_ORDER.map((key) => {
-      const [x, z] = STAGE_POS[key];
-      return new THREE.Vector3(x, 0.02, z);
+  /* ---------- layout: every agent in a stage band, ordered by stage ---------- */
+  const stageMembers = new Map();
+  for (const agent of view.agents) {
+    if (!stageMembers.has(agent.stage)) stageMembers.set(agent.stage, []);
+    stageMembers.get(agent.stage).push(agent);
+  }
+  const n = view.agents.length;
+  const nonEmpty = STAGE_ORDER.filter((key) => (stageMembers.get(key)?.length ?? 0) > 0);
+  const totalCols = Math.max(6, Math.ceil(Math.sqrt(Math.max(1, n) * 2.05)));
+  const x0 = -18.2;
+  const x1 = 18.2;
+  const z0 = 1.1;
+  const z1 = 18.2;
+  const cellW = (x1 - x0) / totalCols;
+  let remainingCols = totalCols;
+  const colAlloc = new Map();
+  nonEmpty.forEach((key, idx) => {
+    const count = stageMembers.get(key).length;
+    let colsK;
+    if (idx === nonEmpty.length - 1) {
+      colsK = remainingCols;
+    } else {
+      colsK = Math.max(1, Math.round((count / Math.max(1, n)) * totalCols));
+      colsK = Math.min(colsK, remainingCols - (nonEmpty.length - idx - 1));
+    }
+    colAlloc.set(key, colsK);
+    remainingCols -= colsK;
+  });
+  let maxRows = 1;
+  for (const key of nonEmpty) {
+    maxRows = Math.max(maxRows, Math.ceil(stageMembers.get(key).length / Math.max(1, colAlloc.get(key))));
+  }
+  const cellH = (z1 - z0) / maxRows;
+  const placed = new Map();
+  let colCursor = 0;
+  for (const key of nonEmpty) {
+    const list = [...stageMembers.get(key)].sort((a, b) => {
+      if (a.status !== b.status) return a.status === "working" ? -1 : 1;
+      return hash(a.id) - hash(b.id);
     });
-    const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.35);
-    const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 160, 0.045, 8, false),
-      new THREE.MeshBasicMaterial({ color: "#8b95a8", transparent: true, opacity: 0.16 })
-    );
-    scene.add(tube);
+    const colsK = Math.max(1, colAlloc.get(key));
+    const rowsK = Math.ceil(list.length / colsK);
+    const zStart = z0 + ((maxRows - rowsK) / 2) * cellH;
+    list.forEach((agent, i) => {
+      const col = colCursor + (i % colsK);
+      const row = Math.floor(i / colsK);
+      const jx = ((hash(agent.id) % 100) / 100 - 0.5) * cellW * 0.3;
+      const jz = ((hash(agent.id + "z") % 100) / 100 - 0.5) * cellH * 0.3;
+      const x = x0 + (col + 0.5) * cellW + jx;
+      const z = zStart + (row + 0.5) * cellH + jz;
+      placed.set(agent.id, { x, z });
+      agentPos.set(agent.id, { x, z, agent, working: agent.status === "working" });
+    });
+    stageBands.set(key, {
+      minX: x0 + colCursor * cellW,
+      maxX: x0 + (colCursor + colsK) * cellW,
+      minZ: zStart,
+      maxZ: zStart + rowsK * cellH,
+      centerX: x0 + (colCursor + colsK / 2) * cellW,
+    });
+    colCursor += colsK;
   }
 
   /* ---------- stage labels ---------- */
   for (const stage of view.stages) {
-    const pos = STAGE_POS[stage.key];
-    if (!pos) continue;
-    const [x, z] = pos;
+    const band = stageBands.get(stage.key);
+    if (!band) continue;
     const el = btn(
       "silicon-stage",
       `<b>${safe(stage.name)}</b><span>${stage.agentCount} 位 · ${stage.workingCount} 在岗</span>`,
       () => onStage(stage.key)
     );
-    tag(el, x - 3.8, 0.2, z - 0.4, -1, 0, 12);
-    stageLabels.push(el);
+    tag(el, band.centerX, 0.2, band.maxZ + 0.9, -0.5, 0, 10);
   }
 
-  /* ---------- agents ---------- */
+  /* ---------- crowd robots (sitting idle) + working leads (standing) ---------- */
   const defs = bigRobotDefs();
-  const agentsByStage = new Map();
+  const groups = new Map();
+  view.agents.forEach((agent) => {
+    if (agent.status === "working") return;
+    const variant = hash(agent.id) % ROBOT_VARIANTS.length;
+    if (!groups.has(variant)) groups.set(variant, { variant, list: [] });
+    groups.get(variant).list.push(agent);
+  });
+  const dummy = new THREE.Object3D();
+  for (const [variant, group] of groups) {
+    const def = defs[ROBOT_VARIANTS[variant]] ?? defs.v1;
+    const geo = crowdRobotGeo({ ...def, eyeColor: "#b8bfcc", sitting: true });
+    const mesh = new THREE.InstancedMesh(geo, sleepMat, group.list.length);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.userData.agents = group.list;
+    mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    scene.add(mesh);
+    clickables.push(mesh);
+    group.list.forEach((agent, index) => {
+      const pos = placed.get(agent.id);
+      const yaw = ((hash(agent.id + "r") % 360) / 180 - 1) * 0.35;
+      dummy.position.set(pos.x, 0, pos.z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.setScalar(0.19);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
   for (const agent of view.agents) {
-    if (!agentsByStage.has(agent.stage)) agentsByStage.set(agent.stage, []);
-    agentsByStage.get(agent.stage).push(agent);
+    if (agent.status !== "working") continue;
+    const pos = placed.get(agent.id);
+    const variant = hash(agent.id) % ROBOT_VARIANTS.length;
+    const def = defs[ROBOT_VARIANTS[variant]] ?? defs.v1;
+    const mesh = new THREE.Mesh(robotGeo({ ...def, eyeColor: "#9ff0d2", state: "work" }, 0.85), activeMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.agent = agent;
+    mesh.position.set(pos.x, 0, pos.z);
+    mesh.scale.setScalar(0.46);
+    scene.add(mesh);
+    clickables.push(mesh);
+    const band = stageBands.get(agent.stage) ?? { minX: pos.x - 1, maxX: pos.x + 1, minZ: pos.z - 1, maxZ: pos.z + 1 };
+    const yaw = ((hash(agent.id + "r") % 360) / 180 - 1) * 0.35;
+    const entry = {
+      agent,
+      mesh,
+      x: pos.x,
+      z: pos.z,
+      homeX: pos.x,
+      homeZ: pos.z,
+      yaw,
+      targetX: pos.x,
+      targetZ: pos.z,
+      mode: "walk",
+      timer: 0.5 + ((hash(agent.id + "t") % 100) / 100) * 2,
+      partnerId: null,
+      bubble: null,
+      bubbleText: "",
+      band: { minX: band.minX + 0.4, maxX: band.maxX - 0.4, minZ: band.minZ + 0.3, maxZ: band.maxZ - 0.3 },
+      phase: (hash(agent.id) % 628) / 100,
+    };
+    entry.bubbleLevel = workingEntries.length % 4;
+    workingEntries.push(entry);
+    agentPos.set(agent.id, { x: pos.x, z: pos.z, agent, working: true, entry });
   }
 
-  function addMinion(x, z, phase) {
-    const r = Math.random();
-    const variant = r < 0.06 ? "wave" : r < 0.3 ? "back" : "front";
-    if (!minionBuckets[variant]) minionBuckets[variant] = [];
-    minionBuckets[variant].push({ x, z, phase, rot: (Math.random() - 0.5) * 0.6 });
+  /* ---------- working agents: walking, chatting, bubbles ---------- */
+  const workingIds = new Set(workingEntries.map((entry) => entry.agent.id));
+  const workingPartners = new Map();
+  for (const edge of view.edges) {
+    if (!workingIds.has(edge.from) || !workingIds.has(edge.to)) continue;
+    if (!workingPartners.has(edge.from)) workingPartners.set(edge.from, edge.to);
+    if (!workingPartners.has(edge.to)) workingPartners.set(edge.to, edge.from);
   }
-
-  for (const [stageKey, list] of agentsByStage) {
-    const pos = STAGE_POS[stageKey];
-    if (!pos) continue;
-    const [ax, az] = pos;
-    const n = list.length;
-    const cols = Math.min(n, 3);
-    const rows = Math.ceil(n / cols);
-    list.forEach((agent, index) => {
-      const row = Math.floor(index / cols);
-      const col = index % cols;
-      const inRow = row === rows - 1 ? n - row * cols : cols;
-      const offset = (cols - inRow) / 2;
-      const jitter = ((hash(agent.id) % 100) / 100 - 0.5) * 0.24;
-      const x = ax + (col + offset - (cols - 1) / 2) * 2.5 + jitter;
-      const z = az + (row - (rows - 1) / 2) * 2.0 + jitter * 0.5;
-      const working = agent.status === "working";
-      const variant = ROBOT_VARIANTS[hash(agent.id) % ROBOT_VARIANTS.length];
-      const def = defs[variant] ?? defs.v1;
-      const eyeColor = working ? (agent.status === "working" ? "#9ff0d2" : "#c3c8dc") : "#b9bfcc";
-      const mesh = addMesh(robotGeo({ ...def, eyeColor, state: working ? "work" : "idle" }), working ? mat : sleepMat);
-      mesh.position.set(x, 0, z);
-      mesh.rotation.y = ((hash(agent.id) % 9) - 4) * 0.05;
-      mesh.scale.setScalar(working ? 1.1 : 1.0);
-      mesh.userData.agent = agent;
-      clickables.push(mesh);
-      const entry = {
-        agent,
-        mesh,
-        x,
-        z,
-        working,
-        phase: (hash(agent.id) % 628) / 100,
-        baseRot: mesh.rotation.y,
-        orbit: null,
-        baseScale: working ? 1.1 : 1.0,
-      };
-      if (working) {
-        // A small orbiting spark and a few helpers show the agent at work.
-        const orbit = new THREE.Mesh(
-          new THREE.SphereGeometry(0.11, 16, 16),
-          new THREE.MeshStandardMaterial({ color: "#ffd43b", emissive: "#ffd43b", emissiveIntensity: 0.35, roughness: 0.3 })
-        );
-        orbit.castShadow = true;
-        scene.add(orbit);
-        entry.orbit = orbit;
-        for (let i = 0; i < 4; i++) {
-          const angle = (i / 4) * Math.PI * 2 + entry.phase;
-          addMinion(x + Math.cos(angle) * 1.05, z + Math.sin(angle) * 0.8 + 0.25, entry.phase + i);
+  for (const entry of workingEntries) {
+    let partnerId = workingPartners.get(entry.agent.id) ?? null;
+    if (!partnerId) {
+      let best = Infinity;
+      for (const other of workingEntries) {
+        if (other === entry || other.agent.stage !== entry.agent.stage) continue;
+        const d = Math.hypot(other.x - entry.x, other.z - entry.z);
+        if (d < best) {
+          best = d;
+          partnerId = other.agent.id;
         }
       }
-      agents.push(entry);
+    }
+    entry.partnerId = partnerId;
+    const bubble = document.createElement("span");
+    bubble.className = "silicon-bubble";
+    labels.appendChild(bubble);
+    entry.bubble = bubble;
+    setBubble(entry, taskBubbleText(entry.agent));
+    bubbles.set(entry.agent.id, entry);
+  }
 
-      const label = tag(
-        btn(
-          `silicon-agent ${agent.status}`,
-          `<span class="silicon-agent-dot"></span><b>${safe(truncateName(agent.name))}</b>`,
-          () => onAgent(agent)
-        ),
-        x,
-        0.1,
-        z + 0.95,
-        -0.5,
-        0,
-        14
-      );
-      label.dataset.agentId = agent.id;
-      agent._label = label;
+  function taskBubbleText(agent) {
+    const task = agent.task;
+    if (task?.issueIdentifier) {
+      return `${task.issueIdentifier} ${truncate(task.issueTitle || task.triggerSummary || "执行任务中", 18)}`;
+    }
+    if (task?.triggerSummary) return truncate(task.triggerSummary.replace(/\s+/g, " "), 24);
+    return "执行任务中";
+  }
 
-      if (!working) {
-        const zzz = document.createElement("span");
-        zzz.className = "silicon-zzz";
-        zzz.textContent = agent.status === "offline" ? "z" : "Zzz";
-        zzz.style.animationDelay = `${(hash(agent.id) % 20) / 10}s`;
-        labels.appendChild(zzz);
-        tags.push({ el: zzz, p: new THREE.Vector3(x + 0.55, 2.0, z + 0.08), ax: -0.2, ay: 0, minPpu: 0 });
-        zzzLabels.push({ el: zzz, agentId: agent.id });
-      }
-    });
+  function setBubble(entry, text) {
+    if (entry.bubbleText === text) return;
+    entry.bubbleText = text;
+    entry.bubble.textContent = text;
   }
 
   /* ---------- collaboration edges ---------- */
-  const agentPos = new Map(agents.map((entry) => [entry.agent.id, entry]));
-  for (const edge of view.edges) {
+  const edgeList = [...view.edges]
+    .filter((edge) => agentPos.has(edge.from) && agentPos.has(edge.to))
+    .sort((a, b) => {
+      const aw = (workingIds.has(a.from) ? 0 : 1) + (workingIds.has(a.to) ? 0 : 1);
+      const bw = (workingIds.has(b.from) ? 0 : 1) + (workingIds.has(b.to) ? 0 : 1);
+      return aw - bw;
+    })
+    .slice(0, 80);
+  for (const edge of edgeList) {
     const from = agentPos.get(edge.from);
     const to = agentPos.get(edge.to);
     if (!from || !to) continue;
-    const start = new THREE.Vector3(from.x, 0.65, from.z);
-    const end = new THREE.Vector3(to.x, 0.65, to.z);
+    const start = new THREE.Vector3(from.x, 0.55, from.z);
+    const end = new THREE.Vector3(to.x, 0.55, to.z);
     const mid = new THREE.Vector3(
       (from.x + to.x) / 2,
-      1.5 + Math.min(2.2, start.distanceTo(end) * 0.12),
+      1.3 + Math.min(2.0, start.distanceTo(end) * 0.1),
       (from.z + to.z) / 2
     );
     const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
     const color = EDGE_COLORS[edge.kind] ?? EDGE_COLORS.squad;
     const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 28, edge.kind === "squad" ? 0.028 : 0.04, 6, false),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.34, depthWrite: false })
+      new THREE.TubeGeometry(curve, 24, edge.kind === "squad" ? 0.022 : 0.03, 5, false),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.24, depthWrite: false })
     );
     scene.add(tube);
     const pulse = new THREE.Mesh(
-      new THREE.SphereGeometry(0.09, 12, 12),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 })
+      new THREE.SphereGeometry(0.07, 10, 10),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 })
     );
     scene.add(pulse);
-    edgeObjects.push({ edge, curve, tube, pulse, offset: (hash(edge.from + edge.to) % 100) / 100, speed: edge.kind === "handoff" ? 0.16 : 0.1 });
+    edgeObjects.push({
+      edge,
+      curve,
+      tube,
+      pulse,
+      offset: (hash(edge.from + edge.to) % 100) / 100,
+      speed: edge.kind === "handoff" ? 0.18 : 0.11,
+    });
   }
 
-  /* ---------- minions (instanced) ---------- */
-  const minionGroups = [];
-  for (const [key, items] of Object.entries(minionBuckets)) {
-    if (!items.length) continue;
-    const geo = minionGeo({ back: key === "back", wave: key === "wave", blue: false, q: 0.55 });
-    const mesh = new THREE.InstancedMesh(geo, mat, items.length);
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(mesh);
-    minionGroups.push({ mesh, items });
+  /* ---------- hover label & selection rings ---------- */
+  const hoverEl = document.createElement("span");
+  hoverEl.className = "silicon-hover";
+  hoverEl.hidden = true;
+  labels.appendChild(hoverEl);
+
+  const selectRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.5, 0.045, 8, 32),
+    new THREE.MeshBasicMaterial({ color: "#4a67ee", transparent: true, opacity: 0.9 })
+  );
+  selectRing.rotation.x = Math.PI / 2;
+  selectRing.visible = false;
+  scene.add(selectRing);
+  const hoverRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.5, 0.035, 8, 32),
+    new THREE.MeshBasicMaterial({ color: "#94a3b8", transparent: true, opacity: 0.6 })
+  );
+  hoverRing.rotation.x = Math.PI / 2;
+  hoverRing.visible = false;
+  scene.add(hoverRing);
+
+  function updateRings() {
+    const sel = selectedId ? agentPos.get(selectedId) : null;
+    selectRing.visible = !!sel;
+    if (sel) selectRing.position.set(sel.x, 0.06, sel.z);
+    const hov = hoveredId ? agentPos.get(hoveredId) : null;
+    hoverRing.visible = !!hov && hoveredId !== selectedId;
+    if (hov) hoverRing.position.set(hov.x, 0.06, hov.z);
+  }
+
+  function highlightEdges() {
+    const active = selectedId || hoveredId;
+    for (const obj of edgeObjects) {
+      const connected = active && (obj.edge.from === active || obj.edge.to === active);
+      obj.tube.material.opacity = active ? (connected ? 0.9 : 0.05) : 0.24;
+      obj.pulse.visible = !active || connected;
+    }
+    updateRings();
   }
 
   /* ---------- camera ---------- */
   function fit(bounds, rect, snap) {
-    const { x0, x1, z0, z1, h = 3.2 } = bounds;
+    const { x0: bx0, x1: bx1, z0: bz0, z1: bz1, h = 2.8 } = bounds;
     let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-    for (const x of [x0, x1]) for (const z of [z0, z1]) for (const y of [0, h]) {
+    for (const x of [bx0, bx1]) for (const z of [bz0, bz1]) for (const y of [0, h]) {
       const u = x;
       const vv = y * CP - z * SP;
       u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, vv); v1 = Math.max(v1, vv);
@@ -323,22 +468,18 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
   }
 
   function boundsForFocus() {
-    if (focus.kind === "agent") {
-      const entry = agentPos.get(focus.agentId);
-      if (!entry) return BOUNDS.all;
-      return { x0: entry.x - 3.2, x1: entry.x + 3.2, z0: entry.z - 2.8, z1: entry.z + 3.2, h: 3.0 };
-    }
     if (focus.kind === "stage") {
-      const pos = STAGE_POS[focus.stage];
-      if (!pos) return BOUNDS.all;
-      return { x0: pos[0] - 4.2, x1: pos[0] + 4.2, z0: pos[1] - 3.6, z1: pos[1] + 4.0, h: 3.0 };
+      const band = stageBands.get(focus.stage);
+      if (band) {
+        return { x0: band.minX - 1.2, x1: band.maxX + 1.2, z0: band.minZ - 1.4, z1: band.maxZ + 1.4, h: 2.6 };
+      }
     }
-    return BOUNDS.all;
+    return BOUNDS;
   }
 
   function layout(snap) {
-    const rect = { l: 18, t: 6, r: W - 18, b: H - 6 };
-    if (panelOpen) rect.r -= 420;
+    const rect = { l: 16, t: 6, r: W - 16, b: H - 6 };
+    if (panelOpen) rect.r -= 430;
     fit(boundsForFocus(), rect, snap);
   }
 
@@ -359,9 +500,7 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
     return { x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H };
   }
   function updateOverlays() {
-    const fs = Math.max(10.5, Math.min(13, viewState.ppu * 0.3));
-    const ts = Math.max(12, Math.min(15, viewState.ppu * 0.34));
-    labels.style.setProperty("--fs", fs.toFixed(1) + "px");
+    const ts = Math.max(11, Math.min(14, viewState.ppu * 0.3));
     labels.style.setProperty("--ts", ts.toFixed(1) + "px");
     for (const t of tags) {
       const show = viewState.ppu >= t.minPpu;
@@ -372,72 +511,109 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
     }
   }
 
-  function highlightEdges() {
-    const active = selectedId || hoveredId;
-    for (const obj of edgeObjects) {
-      const connected = active && (obj.edge.from === active || obj.edge.to === active);
-      obj.tube.material.opacity = active ? (connected ? 0.9 : 0.07) : 0.34;
-      obj.pulse.visible = !active || connected;
-    }
-    for (const entry of agents) {
-      const on = entry.agent.id === selectedId || entry.agent.id === hoveredId;
-      if (entry.agent._label) entry.agent._label.classList.toggle("on", on);
-    }
-  }
+  const tmpPos = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpScale = new THREE.Vector3();
+  const tmpEuler = new THREE.Euler();
 
-  const dummy = new THREE.Object3D();
-  let last = 0;
-  function animate(t) {
-    for (const group of minionGroups) {
-      for (let i = 0; i < group.items.length; i++) {
-        const h = group.items[i];
-        const hop = still ? 0 : Math.max(0, Math.sin(t * 5 + h.phase)) * 0.07;
-        dummy.position.set(h.x, hop, h.z);
-        dummy.rotation.set(0, h.rot, 0);
-        dummy.scale.setScalar(0.22);
-        dummy.updateMatrix();
-        group.mesh.setMatrixAt(i, dummy.matrix);
+  function moveEntry(entry, dt, time) {
+    const agent = entry.agent;
+    const partner = entry.partnerId ? agentPos.get(entry.partnerId) : null;
+    if (entry.mode === "walk") {
+      const dx = entry.targetX - entry.x;
+      const dz = entry.targetZ - entry.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.04) {
+        const step = Math.min(dist, 0.55 * dt);
+        entry.x += (dx / dist) * step;
+        entry.z += (dz / dist) * step;
+        entry.yaw += (Math.atan2(dx, dz) - entry.yaw) * Math.min(1, dt * 5);
       }
-      group.mesh.instanceMatrix.needsUpdate = true;
-    }
-    for (const entry of agents) {
-      const q = still ? 0 : t + entry.phase;
-      if (entry.working) {
-        entry.mesh.position.y = Math.abs(Math.sin(q * 4.2)) * 0.07;
-        entry.mesh.rotation.y = entry.baseRot + Math.sin(q * 1.6) * 0.12;
-        entry.mesh.rotation.z = Math.sin(q * 3.1) * 0.025;
-        const target = entry.baseScale * (selectedId === entry.agent.id ? 1.12 : 1);
-        entry.mesh.scale.x += (target - entry.mesh.scale.x) * 0.16;
-        entry.mesh.scale.y = entry.mesh.scale.z = entry.mesh.scale.x;
-        if (entry.orbit) {
-          const a = q * 2.2;
-          entry.orbit.position.set(entry.x + Math.cos(a) * 0.95, 1.9 + Math.sin(q * 3) * 0.12, entry.z + Math.sin(a) * 0.7);
-          entry.orbit.visible = true;
+      entry.timer -= dt;
+      if (dist <= 0.05 || entry.timer <= 0) {
+        if (partner && Math.random() < 0.32) {
+          entry.mode = "chat";
+          entry.timer = 2.6 + Math.random() * 2.4;
+          setBubble(entry, `与 ${truncate(partner.agent.name, 6)} 讨论中`);
+        } else {
+          entry.mode = "walk";
+          entry.timer = 2 + Math.random() * 3;
+          entry.targetX = Math.min(entry.band.maxX, Math.max(entry.band.minX, entry.homeX + (Math.random() - 0.5) * 3.2));
+          entry.targetZ = Math.min(entry.band.maxZ, Math.max(entry.band.minZ, entry.homeZ + (Math.random() - 0.5) * 2.4));
+          setBubble(entry, taskBubbleText(agent));
         }
-      } else {
-        // Sleeping: slow breathing, eyes dimmed, no orbiting spark.
-        const breathe = 1 + (still ? 0 : Math.sin(q * 0.9) * 0.018);
-        entry.mesh.position.y = 0;
-        entry.mesh.rotation.y = entry.baseRot + Math.sin(q * 0.35) * 0.04;
-        entry.mesh.rotation.z = 0.035;
-        entry.mesh.scale.set(entry.baseScale * (selectedId === entry.agent.id ? 1.1 : 1), entry.baseScale * breathe, entry.baseScale);
-        if (entry.orbit) entry.orbit.visible = false;
+      }
+    } else {
+      entry.timer -= dt;
+      if (partner) {
+        const dx = partner.x - entry.x;
+        const dz = partner.z - entry.z;
+        entry.yaw += (Math.atan2(dx, dz) - entry.yaw) * Math.min(1, dt * 4);
+      }
+      if (entry.timer <= 0) {
+        entry.mode = "walk";
+        entry.timer = 2 + Math.random() * 3;
+        entry.targetX = Math.min(entry.band.maxX, Math.max(entry.band.minX, entry.homeX + (Math.random() - 0.5) * 3.2));
+        entry.targetZ = Math.min(entry.band.maxZ, Math.max(entry.band.minZ, entry.homeZ + (Math.random() - 0.5) * 2.4));
+        setBubble(entry, taskBubbleText(agent));
       }
     }
-    for (const obj of edgeObjects) {
-      const f = still ? 0.5 : (t * obj.speed + obj.offset) % 1;
-      obj.pulse.position.copy(obj.curve.getPointAt(f));
+    const bob = still ? 0 : Math.sin(time * 7 + entry.phase) * 0.035;
+    const selected = selectedId === agent.id;
+    const scale = 0.46 * (selected ? 1.12 : 1);
+    entry.mesh.position.set(entry.x, bob, entry.z);
+    entry.mesh.rotation.set(0, entry.yaw, 0);
+    entry.mesh.scale.setScalar(scale);
+    const pos = agentPos.get(agent.id);
+    if (pos) {
+      pos.x = entry.x;
+      pos.z = entry.z;
     }
   }
 
+  function updateBubbles() {
+    for (const entry of workingEntries) {
+      const bubble = entry.bubble;
+      if (!bubble) continue;
+      const visible = entry.mode === "chat" || entry.agent.task?.status === "running";
+      bubble.hidden = !visible;
+      if (!visible) continue;
+      const p = project(entry.x, 1.45 + entry.bubbleLevel * 0.38, entry.z);
+      bubble.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%)`;
+    }
+    if (hoveredId && hoverEl) {
+      const pos = agentPos.get(hoveredId);
+      if (pos) {
+        const agent = pos.agent;
+        const status = agent.status === "working" ? "在干活" : agent.status === "idle" ? "休眠中 Zzz" : "离线";
+        const text = `${agent.name} · ${status}`;
+        if (hoverEl.textContent !== text) hoverEl.textContent = text;
+        const p = project(pos.x, 1.15, pos.z);
+        hoverEl.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%)`;
+        hoverEl.hidden = false;
+      }
+    } else if (hoverEl) {
+      hoverEl.hidden = true;
+    }
+  }
+
+  let last = 0;
   function draw(ms) {
     const dt = Math.min(0.05, (ms - last) / 1000);
     last = ms;
+    const t = ms / 1000;
     const k = 1 - Math.exp(-Math.max(0, dt) * 5);
     for (const p in goal) viewState[p] += (goal[p] - viewState[p]) * k;
     applyCamera();
     updateOverlays();
-    animate(ms / 1000);
+    if (!still) {
+      for (const entry of workingEntries) moveEntry(entry, dt, t);
+      for (const obj of edgeObjects) {
+        const f = (t * obj.speed + obj.offset) % 1;
+        obj.pulse.position.copy(obj.curve.getPointAt(f));
+      }
+    }
+    updateBubbles();
     renderer.render(scene, cam);
   }
   renderer.setAnimationLoop(draw);
@@ -448,16 +624,22 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
     const r = canvas.getBoundingClientRect();
     pt.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
     ray.setFromCamera(pt, cam);
-    return ray.intersectObjects(clickables, false)[0]?.object || null;
+    const hit = ray.intersectObjects(clickables, false)[0];
+    if (!hit) return null;
+    const mesh = hit.object;
+    if (mesh.userData.agent) return mesh.userData.agent;
+    const list = mesh.userData.agents;
+    if (!list || hit.instanceId == null) return null;
+    return list[hit.instanceId] ?? null;
   }
   canvas.addEventListener("click", (e) => {
-    const obj = pick(e);
-    if (obj?.userData.agent) onAgent(obj.userData.agent);
+    const agent = pick(e);
+    if (agent) onAgent(agent);
   });
   canvas.addEventListener("pointermove", (e) => {
-    const obj = pick(e);
-    canvas.style.cursor = obj ? "pointer" : "";
-    const next = obj?.userData.agent?.id ?? null;
+    const agent = pick(e);
+    canvas.style.cursor = agent ? "pointer" : "";
+    const next = agent?.id ?? null;
     if (next !== hoveredId) {
       hoveredId = next;
       highlightEdges();

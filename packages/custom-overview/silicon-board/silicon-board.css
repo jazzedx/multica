@@ -80,8 +80,8 @@ button.silicon-stat:hover {
 .silicon-stage {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  padding: 5px 11px;
+  gap: 5px;
+  padding: 3px 9px;
   border: 1px solid var(--surface-border);
   border-radius: 999px;
   background: var(--surface-raised);
@@ -90,8 +90,8 @@ button.silicon-stat:hover {
   font-size: var(--ts, 13px);
   transition: border-color 150ms ease-out, background-color 150ms ease-out;
 }
-.silicon-stage b { font-weight: 600; }
-.silicon-stage span { font-size: 11px; color: var(--muted-foreground); }
+.silicon-stage b { font-size: 11px; font-weight: 600; }
+.silicon-stage span { font-size: 10px; color: var(--muted-foreground); }
 .silicon-stage:hover { border-color: color-mix(in oklab, var(--foreground) 18%, transparent); background: var(--surface-hover); }
 
 .silicon-agent {
@@ -275,3 +275,50 @@ button.silicon-stat:hover {
   .silicon-zzz { animation: none; opacity: 0.7; }
   .silicon-stat, .silicon-stage, .silicon-agent, .silicon-agent-list button { transition: none; }
 }
+
+.silicon-bubble {
+  z-index: 4;
+  max-width: 150px;
+  padding: 3px 7px;
+  overflow: hidden;
+  border: 1px solid var(--surface-border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  box-shadow: var(--menu-shadow);
+  color: var(--foreground);
+  font-size: 10px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.silicon-bubble::after {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  border-right: 1px solid var(--surface-border);
+  border-bottom: 1px solid var(--surface-border);
+  background: var(--surface-raised);
+  content: "";
+  transform: translateX(-50%) rotate(45deg);
+}
+.silicon-hover {
+  z-index: 5;
+  max-width: 220px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--foreground) 18%, transparent);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  box-shadow: var(--menu-shadow);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.silicon-hover[hidden] { display: none !important; }

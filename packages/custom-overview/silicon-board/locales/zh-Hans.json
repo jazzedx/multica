@@ -80,6 +80,7 @@
     "task_status_completed": "已完成",
     "task_status_failed": "失败",
     "task_status_cancelled": "已取消",
-    "review_badge": "等复核"
+    "review_badge": "等复核",
+    "loading_detail": "正在读取任务详情…"
   }
 }
