@@ -16,6 +16,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/custom/feedbackattachment"
 	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/logger"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -176,6 +177,17 @@ func (h *Handler) feedbackWorkspaceMember(r *http.Request, ws pgtype.UUID) bool 
 	return err == nil && !projectaccess.IsGuestRole(member.Role)
 }
 
+func (h *Handler) feedbackImages() feedbackattachment.InlineImages {
+	return feedbackattachment.InlineImages{PublicURL: h.cfg.PublicURL, AppURL: h.cfg.AppURL}
+}
+
+func (actor feedbackActor) imageAuthor() pgtype.UUID {
+	if actor.Type != "member" {
+		return pgtype.UUID{}
+	}
+	return parseUUID(actor.ID)
+}
+
 // feedbackAttachmentForHubTask resolves a metadata miss for a task bound to
 // the feedback hub. Never use the runtime owner's source workspace membership
 // or a link in the feedback body as authorization.
@@ -203,7 +215,30 @@ func (h *Handler) feedbackAttachmentForHubTask(r *http.Request, ws, id pgtype.UU
 		return db.Attachment{}, err
 	}
 	if !att.FeedbackID.Valid {
-		return db.Attachment{}, pgx.ErrNoRows
+		// Only a human-triggered task can use the historical reviewer path.
+		// The authenticated run caps the hub role for everyone involved.
+		run, ok := middleware.TaskRunFromContext(ctx)
+		if !ok {
+			return db.Attachment{}, pgx.ErrNoRows
+		}
+		trigger, ok := run.Trigger()
+		if !ok {
+			return db.Attachment{}, pgx.ErrNoRows
+		}
+		if uuidToString(trigger) != userID {
+			reviewer, err := h.getWorkspaceMember(ctx, uuidToString(trigger), uuidToString(ws))
+			if err != nil || projectaccess.IsGuestRole(reviewer.Role) {
+				return db.Attachment{}, pgx.ErrNoRows
+			}
+		}
+		row, err := h.feedbackImages().LegacyReport(ctx, h.Queries, acc.storageWS, att)
+		if err != nil {
+			return db.Attachment{}, err
+		}
+		if !acc.canReadHubFile(feedbackattachment.Reviewer, row, att) {
+			return db.Attachment{}, pgx.ErrNoRows
+		}
+		return att, nil
 	}
 	row, err := h.Queries.GetExperienceFeedbackByID(ctx, db.GetExperienceFeedbackByIDParams{
 		WorkspaceID: acc.storageWS, ID: att.FeedbackID,

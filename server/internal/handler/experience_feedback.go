@@ -1188,6 +1188,10 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}
+	if err := h.feedbackImages().BindNew(r.Context(), qtx, created, "", wsUUID, actor.imageAuthor(), experienceFeedbackMaxCreateAttachments-len(attachmentIDs)); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to bind feedback images")
+		return
+	}
 	createdPayload, _ := json.Marshal(map[string]any{
 		"action":    "created",
 		"status":    "pending",
