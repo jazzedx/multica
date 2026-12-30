@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { calendarInZone, shiftCalendarDay } from "@multica/core/calendar";
 import type { DeliveryChartRow } from "./task-delivery-chart-model";
 import {
+  buildDeliveryGanttAxis,
   buildDeliveryGanttSegments,
   buildDeliveryGanttTicks,
   deliveryGanttDefaultZoom,
@@ -108,5 +109,21 @@ describe("delivery Gantt model", () => {
       "2027-01-01",
     ]);
     expect(shiftCalendarDay("2026-12-31", 1)).toBe("2027-01-01");
+  });
+
+  it("labels days with units and puts the month or year in a band above", () => {
+    const range = { start: calendar.start("2026-12-29"), end: calendar.start("2027-01-03") };
+    const day = buildDeliveryGanttAxis(range, "day", calendar, "zh-Hans");
+    expect(day.ticks.map((tick) => tick.label)).toEqual(["29日", "30日", "31日", "1日", "2日"]);
+    expect(day.bands.map((band) => band.label)).toEqual(["2026年12月", "2027年1月"]);
+
+    const month = buildDeliveryGanttAxis(
+      { start: calendar.start("2026-11-20"), end: calendar.start("2027-02-05") },
+      "month",
+      calendar,
+      "zh-Hans",
+    );
+    expect(month.ticks.filter((tick) => tick.label).map((tick) => tick.label)).toEqual(["12月", "1月", "2月"]);
+    expect(month.bands.map((band) => band.label)).toEqual(["2026年", "2027年"]);
   });
 });
