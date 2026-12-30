@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/custom/feedbackattachment"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -511,34 +512,28 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 	for _, a := range attachments {
 		knownAttachments[a.ID] = struct{}{}
 	}
-	for _, raw := range feedbackAttachmentURLPattern.FindAllString(row.Body, -1) {
-		id, ok := util.AttachmentIDFromDownloadURL(raw)
-		if !ok {
-			continue
-		}
-		attachmentID := parseUUID(id)
+	for _, attachmentID := range feedbackattachment.BodyAttachmentIDs(row.Body) {
 		if _, known := knownAttachments[attachmentID]; known {
 			continue
 		}
 		a, err := h.Queries.GetAttachmentByIDOnly(r.Context(), attachmentID)
-		if err != nil || !feedbackAttachmentBelongsToRow(row, a) {
+		if err != nil || !feedbackattachment.CanRead(feedbackattachment.Reviewer, row, a) {
 			continue
 		}
 		knownAttachments[a.ID] = struct{}{}
 		attachments = append(attachments, a)
 	}
-	// Files stay in the workspace that accepted the upload. Viewing the
-	// feedback in the hub does not grant access to another workspace's files.
-	visible := map[pgtype.UUID]bool{acc.requestWS: true}
+	// Cache membership only. A feedback grant belongs to one file, never
+	// to other attachments from the same workspace. Tasks use the file ID
+	// for CLI metadata and cannot follow cross-workspace web links.
+	member := map[pgtype.UUID]bool{acc.requestWS: true}
 	for _, a := range attachments {
-		if _, known := visible[a.WorkspaceID]; !known {
-			visible[a.WorkspaceID] = h.feedbackWorkspaceMember(r, a.WorkspaceID)
-		}
-		if !visible[a.WorkspaceID] && feedbackAttachmentVisibleFromHubAccess(acc, row, a) {
-			visible[a.WorkspaceID] = true
+		if _, known := member[a.WorkspaceID]; !known {
+			member[a.WorkspaceID] = h.feedbackWorkspaceMember(r, a.WorkspaceID)
 		}
 		view := experienceFeedbackAttachmentView(a)
-		if !visible[a.WorkspaceID] {
+		if !member[a.WorkspaceID] && (!canUseFeedbackWebLink(r, a.WorkspaceID) ||
+			!acc.canReadHubFile(feedbackattachment.Reviewer, row, a)) {
 			view.URL = ""
 		}
 		view.CanRemove = a.WorkspaceID == acc.requestWS && a.UploaderType == "member" &&
