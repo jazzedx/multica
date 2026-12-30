@@ -37,6 +37,11 @@ const snapshot: SiliconBoardSnapshot = {
     },
   ],
   modelsTotal: [],
+  kpis: [
+    { key: "agents", label: "智能体", value: "5", unit: "个", icon: "agents", tone: "blue", side: [{ label: "运行中", value: "5" }] },
+    { key: "cost", label: "成本费用", value: "—", unit: "元", icon: "cost", tone: "red", side: [{ label: "今日", value: "—" }, { label: "单次合入", value: "—" }] },
+  ],
+  todayMerged: 2,
   stages: [
     { key: "requirement", name: "需求设计", agentCount: 4, workingCount: 1 },
     { key: "dev", name: "代码开发", agentCount: 6, workingCount: 2 },
@@ -98,15 +103,13 @@ describe("buildSiliconBoardView", () => {
     expect(view.stages).toHaveLength(2);
   });
 
-  it("builds the five KPIs from the snapshot", () => {
+  it("keeps the AI delivery KPI cards and enriches cost", () => {
     const view = buildSiliconBoardView(snapshot);
-    expect(view.kpis.map((kpi) => kpi.id)).toEqual(["working", "review", "runs", "tokens", "cost"]);
+    expect(view.kpis.map((kpi) => kpi.key)).toEqual(["agents", "cost"]);
     expect(view.kpis[0]?.value).toBe("5");
-    expect(view.kpis[0]?.of).toBe("/ 900");
-    expect(view.kpis[1]?.value).toBe("248");
-    expect(view.kpis[2]?.value).toBe("300");
-    expect(view.kpis[2]?.sub).toContain("20");
-    expect(view.kpis[3]?.value).toContain("亿");
+    const cost = view.kpis[1];
+    expect(cost?.value).not.toBe("—");
+    expect(cost?.side[0]?.label).toBe("今日");
   });
 });
 

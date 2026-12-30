@@ -13,13 +13,19 @@
   "forbidden_title": "仅平台管理员可访问",
   "forbidden_description": "该看板只对平台管理员开放。",
   "empty_title": "暂无智能体动态",
-  "empty_description": "当前没有可展示的智能体与任务数据。",
+  "empty_description": "当前工作区或时间段没有智能体数据，可切换工作区或时间段查看。",
   "stages": {
     "requirement": "需求设计",
     "design": "方案设计",
+    "architecture": "架构设计",
     "dev": "代码开发",
+    "frontend": "前端开发",
+    "review": "代码审查",
     "test": "功能测试",
     "fix": "缺陷修复",
+    "quality": "性能与安全",
+    "docs": "文档知识",
+    "ops": "发布运维",
     "delivery": "成果交付"
   },
   "kpi": {

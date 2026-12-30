@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, Brain, CalendarDays, CheckCircle2, Clock, Coins, GitBranch, Layers, MessageSquare, Wrench, X } from "@multica/ui/icons";
+import { Brain, CalendarDays, CheckCircle2, Layers, MessageSquare, Wrench, X } from "@multica/ui/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@multica/ui/components/ui/avatar";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -21,26 +21,17 @@ import { useNavigation } from "@multica/views/navigation";
 import { useSiliconBoardT } from "./i18n";
 import {
   dur,
-  formatUsd,
   type SiliconAgent,
   type SiliconBoardViewModel,
-  type SiliconKpi,
   type SiliconStageKey,
   type SiliconTask,
   type SiliconTrajectoryItem,
   type SiliconWorkspaceOption,
 } from "./silicon-board-model";
 import { createSiliconScene } from "./silicon-board-scene";
+import { KpiRow } from "../ai-delivery-board/kpi-row";
 import { siliconAgentDetailOptions } from "./queries";
 import "./silicon-board.css";
-
-const KPI_ICONS: Record<SiliconKpi["id"], typeof Activity> = {
-  working: Activity,
-  review: Clock,
-  runs: GitBranch,
-  tokens: Coins,
-  cost: Layers,
-};
 
 const REVIEW_STATUSES = new Set(["in_review", "started_5", "verify", "dai_ren_que_ren"]);
 
@@ -417,48 +408,20 @@ export function SiliconBoardView({
             </SelectContent>
           </Select>
         </div>
-        <section className="silicon-stats" aria-label={t(($) => $.title)}>
-          {view.kpis.map((kpi) => {
-            const Icon = KPI_ICONS[kpi.id];
-            const sub =
-              kpi.id === "runs"
-                ? t(($) => $.kpi.failed, { n: view.failedToday })
-                : kpi.id === "tokens"
-                  ? t(($) => (view.days === 7 ? $.period.d7 : view.days === 30 ? $.period.d30 : view.days === 90 ? $.period.d90 : $.period.today))
-                  : kpi.id === "cost"
-                    ? t(($) => $.kpi.official, { cost: formatUsd(view.officialCost) })
-                    : null;
-            const content = (
-              <>
-                <span className={`silicon-stat-icon${kpi.danger ? " is-danger" : ""}`}>
-                  <Icon aria-hidden="true" className="size-4" />
-                </span>
-                <span className="silicon-stat-body">
-                  <span className="silicon-stat-label">{t(($) => $.kpi[kpi.id])}</span>
-                  <span className="silicon-stat-value-row">
-                    <span className={`silicon-stat-value${kpi.danger ? " is-danger" : ""}`}>{kpi.value}</span>
-                    {kpi.of ? <span className="silicon-stat-of">{kpi.of}</span> : null}
-                    {sub ? <span className="silicon-stat-sub">{sub}</span> : null}
-                  </span>
-                </span>
-              </>
-            );
-            return kpi.id === "review" ? (
-              <button key={kpi.id} type="button" className="silicon-stat" onClick={openReview}>
-                {content}
-              </button>
-            ) : (
-              <div key={kpi.id} className="silicon-stat">
-                {content}
-              </div>
-            );
-          })}
-        </section>
+        <div className="@container">
+          <KpiRow kpis={view.kpis} ariaLabel={t(($) => $.title)} />
+        </div>
 
         <Card size="sm" className="silicon-scene-card">
           <div className="silicon-scene-wrap" ref={wrapRef} aria-label={t(($) => $.title)}>
             <canvas className="silicon-canvas" ref={canvasRef} aria-hidden="true" />
             <div className="silicon-labels" ref={labelsRef} />
+            {view.agents.length === 0 ? (
+              <div className="silicon-empty-scene">
+                <p>{t(($) => $.empty_title)}</p>
+                <span>{t(($) => $.empty_description)}</span>
+              </div>
+            ) : null}
             <div className="silicon-legend">
               <span className="silicon-legend-title">{t(($) => $.legend.title)}</span>
               <span className="silicon-legend-item">

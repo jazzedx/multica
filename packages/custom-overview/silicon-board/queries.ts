@@ -10,7 +10,9 @@ export const SILICON_BOARD_AUTO_REFRESH_MS = 30_000;
 const text = z.string().catch("");
 const nullableText = z.string().nullable().catch(null);
 const count = z.number().catch(0);
-const stageKey = z.enum(["requirement", "design", "dev", "test", "fix", "delivery"]).catch("dev");
+const stageKey = z
+  .enum(["requirement", "design", "architecture", "dev", "frontend", "review", "test", "fix", "quality", "docs", "ops", "delivery"])
+  .catch("dev");
 const agentStatus = z.enum(["working", "idle", "offline"]).catch("idle");
 const edgeKind = z.enum(["handoff", "issue", "squad"]).catch("handoff");
 
@@ -66,6 +68,29 @@ const agentSchema = z
   })
   .loose();
 
+const kpiSideSchema = z
+  .object({
+    label: text,
+    value: text.optional(),
+    tone: z.enum(["green", "spark"]).optional(),
+  })
+  .loose();
+
+const kpiSchema = z
+  .object({
+    key: text,
+    label: text,
+    hint: text.optional(),
+    value: text,
+    unit: text.optional(),
+    icon: text,
+    tone: text.catch("blue"),
+    side: z.array(kpiSideSchema).catch([]),
+    ring: count.nullable().optional(),
+    spark: z.array(count).optional(),
+  })
+  .loose();
+
 const snapshotSchema = z
   .object({
     generatedAt: text,
@@ -89,6 +114,8 @@ const snapshotSchema = z
     tokensToday: count,
     modelsToday: z.array(CompanyModelUsageSchema).catch([]),
     modelsTotal: z.array(CompanyModelUsageSchema).catch([]),
+    kpis: z.array(kpiSchema).catch([]),
+    todayMerged: count,
     stages: z
       .array(z.object({ key: stageKey, name: text, agentCount: count, workingCount: count }).loose())
       .catch([]),

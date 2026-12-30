@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,6 +111,8 @@ type SiliconBoardSnapshot struct {
 	TokensToday    int64                         `json:"tokensToday"`
 	ModelsToday    []CompanyModelUsage           `json:"modelsToday"`
 	ModelsTotal    []CompanyModelUsage           `json:"modelsTotal"`
+	KPIs           []AiDeliveryKpi               `json:"kpis"`
+	TodayMerged    int64                         `json:"todayMerged"`
 	Stages         []SiliconBoardStage           `json:"stages"`
 	Agents         []SiliconBoardAgentCard       `json:"agents"`
 	Edges          []SiliconBoardEdge            `json:"edges"`
@@ -178,9 +181,15 @@ var siliconStages = []struct {
 }{
 	{"requirement", "需求设计"},
 	{"design", "方案设计"},
+	{"architecture", "架构设计"},
 	{"dev", "代码开发"},
+	{"frontend", "前端开发"},
+	{"review", "代码审查"},
 	{"test", "功能测试"},
 	{"fix", "缺陷修复"},
+	{"quality", "性能与安全"},
+	{"docs", "文档知识"},
+	{"ops", "发布运维"},
 	{"delivery", "成果交付"},
 }
 
@@ -205,17 +214,29 @@ func siliconContainsAny(text string, words []string) bool {
 func siliconStageFromText(text string) string {
 	text = strings.ToLower(text)
 	switch {
-	case siliconContainsAny(text, []string{"修复", "缺陷", "排查", "bug", "审查", "审计", "规范", "安全", "重构", "review", "fix", "blocker", "阻塞"}):
+	case siliconContainsAny(text, []string{"审查", "审计", "评审", "规范", "双审", "review", "audit"}):
+		return "review"
+	case siliconContainsAny(text, []string{"修复", "缺陷", "排查", "bug", "故障", "fix", "blocker", "阻塞"}):
 		return "fix"
+	case siliconContainsAny(text, []string{"安全", "漏洞", "合规", "性能", "优化", "调优", "重构", "perf", "optimize", "security", "风险"}):
+		return "quality"
 	case siliconContainsAny(text, []string{"测试", "验证", "验收", "用例", "qa", "tester", "verify", "test"}):
 		return "test"
-	case siliconContainsAny(text, []string{"方案", "架构", "设计", "原型", "ux", "ui", "design"}):
+	case siliconContainsAny(text, []string{"前端", "界面", "交互", "页面", "ui ", "ui开发", "web前端"}):
+		return "frontend"
+	case siliconContainsAny(text, []string{"架构", "技术选型", "技术方案", "系统设计"}):
+		return "architecture"
+	case siliconContainsAny(text, []string{"方案", "设计", "原型", "ux", "ui", "design"}):
 		return "design"
 	case siliconContainsAny(text, []string{"需求", "产品", "规划", "拆解", "分析", "ba", "requirement", "prd"}):
 		return "requirement"
-	case siliconContainsAny(text, []string{"交付", "发布", "合并", "部署", "运维", "文档", "知识库", "调度", "队长", "总调度", "release", "deploy", "merge", "ops", "delivery"}):
+	case siliconContainsAny(text, []string{"文档", "知识库", "手册", "wiki", "docs", "文案"}):
+		return "docs"
+	case siliconContainsAny(text, []string{"发布", "运维", "部署", "合并", "服务器", "release", "deploy", "merge", "ops"}):
+		return "ops"
+	case siliconContainsAny(text, []string{"交付", "队长", "总调度", "调度", "管理", "delivery", "负责人"}):
 		return "delivery"
-	case siliconContainsAny(text, []string{"开发", "编码", "前端", "后端", "全栈", "实现", "代码", "研发", "工程", "dev", "developer", "coding", "engineer"}):
+	case siliconContainsAny(text, []string{"开发", "编码", "后端", "全栈", "实现", "代码", "研发", "工程", "接口", "服务", "数据库", "dev", "developer", "coding", "engineer"}):
 		return "dev"
 	default:
 		return ""
@@ -643,22 +664,27 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.SliceStable(workspaceOptions, func(i, j int) bool { return workspaceOptions[i].Name < workspaceOptions[j].Name })
 	workspaceParam := strings.TrimSpace(r.URL.Query().Get("workspace"))
-	workspaceFilter := "all"
-	workspaceName := "全部工作区"
-	var workspaceIDs []pgtype.UUID
-	if workspaceParam != "" && !strings.EqualFold(workspaceParam, "all") {
-		for i := range workspaces {
-			if uuidToString(workspaces[i].ID) == workspaceParam {
-				workspaceFilter = workspaceParam
-				workspaceName = workspaces[i].Name
-				workspaceIDs = []pgtype.UUID{workspaces[i].ID}
-				break
-			}
-		}
-		if workspaceFilter == "all" {
+	filter, filterErr := h.buildAiDeliveryFilter(ctx, workspaceParam, workspaces)
+	if filterErr != nil {
+		if strings.HasPrefix(filterErr.Error(), "unknown workspace") {
 			writeError(w, http.StatusBadRequest, "unknown workspace")
-			return
+		} else {
+			slog.Warn("silicon board workspace filter unavailable", append(logger.RequestAttrs(r), "error", filterErr)...)
+			writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		}
+		return
+	}
+	workspaceFilter := filter.Workspace
+	workspaceName := filter.WorkspaceName
+	workspaceIDs := filter.WorkspaceIDs
+	issueIDs := filter.IssueIDs
+	allWorkspaceIDs := make([]pgtype.UUID, len(workspaces))
+	for i, ws := range workspaces {
+		allWorkspaceIDs[i] = ws.ID
+	}
+	codeWorkspaceIDs := allWorkspaceIDs
+	if workspaceIDs != nil {
+		codeWorkspaceIDs = workspaceIDs
 	}
 	issues, err := h.readSiliconIssueCounts(ctx, since, now, workspaceIDs)
 	if err != nil {
@@ -678,17 +704,11 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	var totalAgents, workingAgents, idleAgents, offlineAgents int64
-	for _, agent := range pool {
-		totalAgents++
-		switch agent.Status {
-		case "working":
-			workingAgents++
-		case "idle":
-			idleAgents++
-		default:
-			offlineAgents++
-		}
+	totalAgents, workingAgents, idleAgents, offlineAgents, err := h.readAiDeliveryAgentStatusCounts(ctx, issueIDs)
+	if err != nil {
+		slog.Warn("silicon board agent counts unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
 	}
 	activeTasks, err := h.readSiliconActiveTasks(ctx, workspaceIDs)
 	if err != nil {
@@ -736,6 +756,74 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	for _, model := range modelsToday {
 		tokensToday += model.InputTokens + model.OutputTokens + model.CacheReadTokens + model.CacheWriteTokens
 	}
+	aiIssues, err := h.readAiDeliveryIssueCounts(ctx, since, now, issueIDs)
+	if err != nil {
+		slog.Warn("silicon board kpi issues unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	aiTasks, err := h.readAiDeliveryTaskCounts(ctx, since, now, issueIDs)
+	if err != nil {
+		slog.Warn("silicon board kpi tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	todayLines, todayCommits, totalLines, _, err := h.readAiDeliveryCodeStats(ctx, codeWorkspaceIDs, since, now)
+	if err != nil {
+		slog.Warn("silicon board kpi code unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	todayMerged, totalMerged, spark, err := h.readAiDeliveryMergedPRs(ctx, since, now, tz, workspaceIDs, days)
+	if err != nil {
+		slog.Warn("silicon board kpi merges unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	periodLabel := "今日"
+	sparkLabel := "近 7 日趋势"
+	switch days {
+	case 7:
+		periodLabel, sparkLabel = "7天", "近 7 日趋势"
+	case 30:
+		periodLabel, sparkLabel = "30天", "近 30 日趋势"
+	case 90:
+		periodLabel, sparkLabel = "90天", "近 90 日趋势"
+	}
+	progress := 0
+	if denom := aiIssues.Total - aiIssues.Cancelled; denom > 0 {
+		progress = int(float64(aiIssues.Done) / float64(denom) * 100)
+	}
+	todayValue, todayUnit := formatLineCount(todayLines)
+	totalValue, totalUnit := formatLineCount(totalLines)
+	ring := progress
+	kpis := []AiDeliveryKpi{
+		{
+			Key: "agents", Label: "智能体", Value: formatInt(totalAgents), Unit: "个", Icon: "agents", Tone: "blue",
+			Side: []AiDeliveryKpiSide{{Label: "运行中", Value: strconv.FormatInt(workingAgents, 10), Tone: "green"}, {Label: "空闲", Value: strconv.FormatInt(idleAgents, 10)}},
+		},
+		{
+			Key: "today-output", Label: fmt.Sprintf("%s代码", periodLabel), Value: todayValue, Unit: todayUnit, Icon: "code", Tone: "green",
+			Side: []AiDeliveryKpiSide{{Label: "提交", Value: fmt.Sprintf("%d 次", todayCommits)}, {Label: "完成", Value: fmt.Sprintf("%d 个", aiIssues.DoneToday)}},
+		},
+		{
+			Key: "total-output", Label: "累计代码", Value: totalValue, Unit: totalUnit, Icon: "layers", Tone: "amber",
+			Side: []AiDeliveryKpiSide{{Label: "合并请求", Value: fmt.Sprintf("%d 个", totalMerged)}, {Label: "任务", Value: fmt.Sprintf("%d 个", aiIssues.Total)}},
+		},
+		{
+			Key: "today-merge", Label: fmt.Sprintf("%s合入", periodLabel), Value: formatInt(todayMerged), Unit: "个", Icon: "merge", Tone: "teal",
+			Side: []AiDeliveryKpiSide{{Label: sparkLabel, Tone: "spark"}}, Spark: spark,
+		},
+		{
+			Key: "cost", Label: "成本费用", Value: "—", Unit: "元", Icon: "cost", Tone: "red",
+			Side: []AiDeliveryKpiSide{{Label: periodLabel, Value: "—"}, {Label: "单次合入", Value: "—"}},
+		},
+		{
+			Key: "progress", Label: "交付进度", Value: strconv.Itoa(progress), Unit: "%", Icon: "target", Tone: "purple", Ring: &ring,
+			Side: []AiDeliveryKpiSide{{Label: "已交付", Value: fmt.Sprintf("%d / %d 项", aiIssues.Done, aiIssues.Total-aiIssues.Cancelled)}},
+		},
+	}
+	_ = aiTasks
 
 	agentByID := make(map[string]siliconAgentRow, len(pool))
 	for _, agent := range pool {
@@ -911,6 +999,8 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		TokensToday:    tokensToday,
 		ModelsToday:    modelsToday,
 		ModelsTotal:    modelsTotal,
+		KPIs:           kpis,
+		TodayMerged:    todayMerged,
 		Stages:         stageList,
 		Agents:         agents,
 		Edges:          edges,
