@@ -168,6 +168,7 @@ export function WorkloadPlot({
   onSelect,
   onDetails,
   projects,
+  codeRefreshed,
   loading = false,
 }: {
   rows: WorkloadRow[];
@@ -175,6 +176,8 @@ export function WorkloadPlot({
   codeStatus?: DashboardWorkloadCodeStatus;
   codeCoverage?: { connected: number; read: number };
   codeProjectScoped?: boolean;
+  /** When the repository code figures were last refreshed, shown in the code card. */
+  codeRefreshed?: string;
   selected: WorkloadRow | undefined;
   onSelect: (id: string | null) => void;
   onDetails: (row: WorkloadRow) => void;
@@ -357,6 +360,7 @@ export function WorkloadPlot({
                   </small>
                 </>
               )}
+              {codeRefreshed ? <small>{codeRefreshed}</small> : null}
             </MetricDefinition>
           </div>
           <div className="viz-work-body">
