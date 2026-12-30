@@ -387,11 +387,11 @@
     "output_modes": {
       "create_issue": {
         "label": "Créer une tâche",
-        "description": "Chaque exécution crée une tâche suivie"
+        "description": "Chaque exécution crée une tâche accessible depuis l’historique des exécutions."
       },
       "run_only": {
         "label": "Exécution seule",
-        "description": "Exécution silencieuse, aucune tâche créée"
+        "description": "L’exécution démarre sans créer de tâche. Les tâches créées séparément par l’agent ne sont pas liées à l’exécution."
       }
     },
     "event_filter_condition_all": "Et la charge utile remplit toutes les conditions"

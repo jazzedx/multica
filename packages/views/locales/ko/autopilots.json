@@ -386,11 +386,11 @@
     "output_modes": {
       "create_issue": {
         "label": "태스크 생성",
-        "description": "실행할 때마다 추적 가능한 태스크를 만듭니다"
+        "description": "실행할 때마다 태스크를 만듭니다. 실행 기록에서 해당 태스크를 열 수 있습니다."
       },
       "run_only": {
         "label": "실행만",
-        "description": "태스크를 만들지 않고 조용히 실행합니다"
+        "description": "태스크를 만들지 않고 실행합니다. 에이전트가 따로 만든 태스크는 실행에 자동으로 연결되지 않습니다."
       }
     },
     "event_filter_condition_all": "본문이 모든 조건을 충족해야 함"
