@@ -350,11 +350,16 @@ describe("trendLinePoints", () => {
 });
 
 describe("stageTone", () => {
-  it("assigns categorical slots in fixed order and never loops past 8", () => {
+  it("assigns categorical slots in fixed order and four neutral steps past 8", () => {
     expect(stageTone(0)).toBe("bg-chart-cat-1");
     expect(stageTone(7)).toBe("bg-chart-cat-8");
-    const overflow = [stageTone(8), stageTone(9), stageTone(10)];
-    expect(overflow).toEqual(["bg-muted-foreground", "bg-faint-foreground", "bg-muted-foreground"]);
+    const overflow = [stageTone(8), stageTone(9), stageTone(10), stageTone(11)];
+    expect(overflow).toEqual([
+      "bg-muted-foreground",
+      "bg-muted-foreground/65",
+      "bg-muted-foreground/40",
+      "bg-muted-foreground/20",
+    ]);
     expect(overflow.some((tone) => tone.startsWith("bg-chart-"))).toBe(false);
   });
 });
