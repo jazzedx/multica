@@ -88,6 +88,7 @@ import { CommentRunLogButton, InlineCommentRun, PlacedInlineCommentRun, useInlin
 import { EMPTY_COMMENT_RUNS, isRunFailureNotice, orderVisibleThreadRows, type CommentRun, type CommentRunLog, type ThreadRunSlot } from "./comment-runs";
 import { descriptionPreview } from "./description-preview";
 import { useCommentAnnotations } from "./use-comment-annotations";
+import { publishThreadAnnotationSlot } from "./thread-annotation-bridge";
 import { anchorCommentTopOnCollapse, CollapsibleCommentBody } from "./collapsible-comment-body";
 import {
   commentHighlightBlockClass,
@@ -1670,6 +1671,20 @@ function CommentCardImpl({
   });
   const annotationRef = useRef(annotation);
   annotationRef.current = annotation;
+  // The docked thread composer lives in IssueDetail, outside this card; hand
+  // it the annotation editor slot so "Add to reply" opens there while the
+  // inline reply box is hidden.
+  useLayoutEffect(() => {
+    if (!hideReplyComposer) return;
+    return () => publishThreadAnnotationSlot(threadDraftKey, null);
+  }, [hideReplyComposer, threadDraftKey]);
+  useLayoutEffect(() => {
+    if (!hideReplyComposer) return;
+    publishThreadAnnotationSlot(threadDraftKey, {
+      composer: annotation.composer,
+      editAnnotation: annotation.editAnnotation,
+    });
+  }, [hideReplyComposer, threadDraftKey, annotation.composer, annotation.editAnnotation]);
   const questionAnnotations = useMemo(() => questionId ? {
     questionId,
     draftKey: threadDraftKey,

@@ -128,6 +128,7 @@ import { LocalDirectoryHint } from "../../projects/components/local-directory-hi
 import { revealElement, useNewRunIds } from "./use-run-comment-motion";
 import { AgentRunComment, CommentCard } from "./comment-card";
 import { registerReplyComposerFocus, replyComposerFocusFor } from "./composer-focus";
+import { useThreadAnnotationSlot } from "./thread-annotation-bridge";
 import { COMMENT_HIGHLIGHT_DURATION_MS } from "./comment-highlight";
 import { isOpenQuestion } from "./agent-question-card";
 import {
@@ -4539,6 +4540,9 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     return latest;
   }, [commentRuns, isMobile, isPeek, normalizedTimeline]);
   const dockedThreadDraftKey = dockedAgentThread ? `reply:${id}:${dockedAgentThread.rootId}` as const : undefined;
+  // The docked thread's annotations belong to the root comment card, which
+  // publishes its editor slot here while its inline reply box is hidden.
+  const dockedAnnotation = useThreadAnnotationSlot(dockedThreadDraftKey);
   // The bottom dock answers both "continue the latest agent thread" and
   // "start a new conversation on this issue"; thread is the default.
   const [dockedComposerMode, setDockedComposerMode] = useState<"thread" | "new">("thread");
@@ -4552,6 +4556,15 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   useEffect(() => {
     setDockedComposerMode("thread");
   }, [dockedAgentThread?.rootId]);
+  // Quoting a comment from "New conversation" mode targets this thread, so
+  // bring the docked composer back to the thread where its editor renders.
+  const hadDockedAnnotationComposer = useRef(false);
+  useEffect(() => {
+    const active = !!dockedAnnotation?.composer;
+    const wasActive = hadDockedAnnotationComposer.current;
+    hadDockedAnnotationComposer.current = active;
+    if (active && !wasActive && dockedComposerMode === "new") setDockedComposerMode("thread");
+  }, [dockedAnnotation?.composer, dockedComposerMode]);
   useEffect(() => {
     if (!pendingDockedReplyFocus || dockedComposerMode !== "thread" || !dockedThreadDraftKey) return;
     const frame = requestAnimationFrame(() => {
@@ -6397,6 +6410,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   key={`agent-reply:${id}:${dockedAgentThread.rootId}`}
                   issueId={id}
                   draftKey={dockedThreadDraftKey}
+                  annotationComposer={dockedAnnotation?.composer}
+                  onEditAnnotation={dockedAnnotation?.editAnnotation}
                   placeholder={t(($) => $.reply.agent_placeholder)}
                   onSubmit={(content, attachmentIds, suppressAgentIds, steerTaskIds, attachments) => {
                     // A quoted-comment annotation targets that comment instead of the thread root.

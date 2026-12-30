@@ -12,7 +12,7 @@ import { MAX_ANNOTATION_QUOTE_LENGTH, MAX_REPLY_ANNOTATIONS, type ReplyAnnotatio
 import { useT } from "../../i18n";
 import { annotationRange, captureCommentSelection, findAnnotationSource } from "./comment-annotation-selection";
 import { CommentSelectionBubble } from "./comment-selection-bubble";
-import { AnnotationComposer, type AnnotationSendControls } from "./annotation-composer";
+import { AnnotationComposer, type AnnotationComposerSlot, type AnnotationSendControls } from "./annotation-composer";
 import type { ContentEditorRef } from "../../editor/content-editor";
 
 type CapturedSelection = NonNullable<ReturnType<typeof captureCommentSelection>>;
@@ -343,7 +343,7 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
     }
   }, [annotations, editor?.existing, editingId, selection, draftKey]);
 
-  const editAnnotation = (id: string, scrollToSource = false): boolean => {
+  const editAnnotation = useCallback((id: string, scrollToSource = false): boolean => {
     if (submittingRef.current) return false;
     const annotation = annotationsRef.current.find((a) => a.id === id);
     const root = cardRef.current && annotation && findAnnotationSource(cardRef.current, annotation.sourceCommentId);
@@ -370,7 +370,7 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
     }
     openTarget();
     return true;
-  };
+  }, [draftKey, editable]);
 
   const add = useCallback((captured: CapturedSelection | null) => {
     if (submittingRef.current) return false;
@@ -472,6 +472,16 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
     );
   };
 
+  // The slot identity changes only when the pending note does, so hosts that
+  // render it elsewhere (the docked thread composer) do not republish on every
+  // render while `render` still reads the latest composer state.
+  const renderComposerRef = useRef(renderComposer);
+  renderComposerRef.current = renderComposer;
+  const composer = useMemo<AnnotationComposerSlot | undefined>(
+    () => editing ? { pending: editing, render: (controls) => renderComposerRef.current(controls) } : undefined,
+    [editing],
+  );
+
   return {
     cardRef: setCardRef,
     editAnnotation,
@@ -480,7 +490,7 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
     isSending: () => submittingRef.current !== null,
     isQuoting: Boolean(selection || editing),
     activeSourceCommentId: editing?.sourceCommentId ?? pendingSourceCommentId,
-    composer: editing ? { pending: editing, render: renderComposer } : undefined,
+    composer,
     captureProps: {
       "data-annotation-thread": draftKey,
       onPointerDown: trackSelectionDrag,
