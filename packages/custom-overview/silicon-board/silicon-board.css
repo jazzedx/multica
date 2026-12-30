@@ -369,3 +369,8 @@ button.silicon-stat:hover {
   color: var(--foreground);
   white-space: nowrap;
 }
+
+.silicon-kpi-wrap {
+  container-type: inline-size;
+  min-width: 0;
+}

@@ -59,7 +59,7 @@ describe("GanttChart", () => {
     expect(first.style.width).toBe("28px");
     const second = container.querySelector('[data-gantt-segment="a-2"]') as HTMLElement;
     expect(second).toHaveClass("ring-1");
-    expect(container.querySelector('[data-gantt-segment="b-1"]')).toHaveClass("opacity-20");
+    expect(container.querySelector('[data-gantt-segment="b-1"]')).toHaveClass("opacity-15", "grayscale");
     expect(container.querySelector('[data-gantt-today]')).not.toBeNull();
     expect(screen.getByText("Task A")).toBeInTheDocument();
     expect(screen.getByText("Day 5")).toBeInTheDocument();
@@ -92,6 +92,27 @@ describe("GanttChart", () => {
     });
     const popup = document.querySelector("[data-slot='tooltip-content']");
     expect(popup).toHaveTextContent("Stage one 3h");
+  });
+
+  it("renders month bands above the ticks and keeps the last label", () => {
+    const { container } = render(
+      chart({
+        range: { start: 0, end: 1000 },
+        pxPerMs: 0.1,
+        ticks: [
+          { at: 0, label: "1日" },
+          { at: 100, label: "2日" },
+          { at: 900, label: "30日" },
+          { at: 1000, label: "31日" },
+        ],
+        bands: [{ start: 0, end: 1000, label: "2026年12月" }],
+        bandHeight: 24,
+      }),
+    );
+    expect(container.querySelector('[data-gantt-band="2026年12月"]')).not.toBeNull();
+    expect(screen.getByText("2026年12月")).toBeInTheDocument();
+    expect(screen.getByText("31日")).toBeInTheDocument();
+    expect(screen.queryByText("30日")).toBeNull();
   });
 
   it("renders the empty state when there are no rows", () => {

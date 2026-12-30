@@ -34,8 +34,8 @@ import {
   type DeliveryChartData,
 } from "./task-delivery-chart-model";
 import {
+  buildDeliveryGanttAxis,
   buildDeliveryGanttSegments,
-  buildDeliveryGanttTicks,
   deliveryGanttDefaultZoom,
   deliveryGanttRange,
   GANTT_ZOOM_PX_PER_DAY,
@@ -96,8 +96,8 @@ export function TaskDeliveryGantt({
   );
   const range = useMemo(() => deliveryGanttRange(data.rows, calendar), [calendar, data.rows]);
   const activeZoom = zoom ?? (range ? deliveryGanttDefaultZoom(range) : "day");
-  const ticks = useMemo(
-    () => (range ? buildDeliveryGanttTicks(range, activeZoom, calendar, locale) : []),
+  const axis = useMemo(
+    () => (range ? buildDeliveryGanttAxis(range, activeZoom, calendar, locale) : { ticks: [], bands: [] }),
     [activeZoom, calendar, locale, range],
   );
   const nowMs = Date.parse(nowIso);
@@ -145,6 +145,8 @@ export function TaskDeliveryGantt({
               : bottleneckMode && bottleneckKey != null
                 ? segment.statusKey !== bottleneckKey
                 : false;
+            const highlighted =
+              bottleneckMode && !activeFocus && bottleneckKey != null && segment.statusKey === bottleneckKey;
             return {
               id: segment.id,
               start: segment.startMs,
@@ -152,6 +154,7 @@ export function TaskDeliveryGantt({
               tone: toneFor(segment.statusKey),
               inProgress: segment.inProgress,
               dimmed,
+              highlighted,
               ariaLabel: t(($) => $.task.delivery.tooltip_share, {
                 stage: label,
                 span: formatWaitSpan(segment.durationMs),
@@ -295,13 +298,16 @@ export function TaskDeliveryGantt({
           <GanttChart
             range={range}
             pxPerMs={GANTT_ZOOM_PX_PER_DAY[activeZoom] / DAY_MS}
-            ticks={ticks}
+            ticks={axis.ticks}
+            bands={axis.bands}
+            bandHeight={24}
+            minLabelGap={46}
             rows={ganttRows}
             leftWidth={300}
             rightWidth={96}
             rightHeader={t(($) => $.task.delivery.col_total)}
             rowHeight={40}
-            headerHeight={32}
+            headerHeight={28}
             leftHeader={t(($) => $.task.delivery.col_task)}
             today={today}
             ariaLabel={t(($) => $.task.delivery.gantt_aria)}

@@ -408,7 +408,7 @@ export function SiliconBoardView({
             </SelectContent>
           </Select>
         </div>
-        <div className="@container">
+        <div className="silicon-kpi-wrap">
           <KpiRow kpis={view.kpis} ariaLabel={t(($) => $.title)} />
         </div>
 
