@@ -262,6 +262,10 @@
     "boards_platform_admin": {
       "purpose": "跨工作区的平台使用总览：按公司分组，含趋势、使用活跃排名与项目进展。",
       "keywords": "平台管理, 平台管理员, 公司总览, 跨工作区, 使用情况, 统计, 访问量, platform admin"
+    },
+    "boards_ai_delivery": {
+      "purpose": "跨工作区的 AI 协同交付流水线总览：阶段、智能体、产出、成本与实时事件。",
+      "keywords": "AI 协同交付看板, AI 流水线, 协同交付, 多智能体, 平台管理员, 跨工作区, AI delivery board"
     }
   }
 }

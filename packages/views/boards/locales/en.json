@@ -7,7 +7,8 @@
     "ops": "Ops board",
     "delivery": "Project delivery",
     "workbench": "My workbench",
-    "platform": "Platform admin"
+    "platform": "Platform admin",
+    "ai_delivery": "AI delivery board"
   },
   "sidebar": {
     "issue_sort_scope": "Projects use their own shared order. This setting applies to built-in views and No project."
@@ -1067,5 +1068,14 @@
     "sync_pending": "Waiting for the first sync",
     "sync_refreshing": "Refreshing…",
     "sync_auto_hint": "Refreshes platform data about every {{minutes}} minutes; click to refresh now"
+  },
+  "ai-delivery": {
+    "title": "AI delivery board",
+    "sync_just_now": "Updated just now",
+    "sync_ago": "Updated {{time}} min ago",
+    "sync_at": "Updated {{time}}",
+    "sync_pending": "Waiting for the first sync",
+    "sync_refreshing": "Refreshing…",
+    "sync_auto_hint": "Refreshes about every {{minutes}} minutes; click to refresh now"
   }
 }

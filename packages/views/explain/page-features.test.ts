@@ -16,6 +16,7 @@ describe("page intro features", () => {
       delivery: "boards_delivery",
       workbench: "boards_workbench",
       platform: "boards_platform_admin",
+      "ai-delivery": "boards_ai_delivery",
     });
   });
 

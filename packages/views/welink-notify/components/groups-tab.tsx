@@ -302,7 +302,7 @@ export function WelinkGroupsTab({
                   className={cn(
                     "flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-label transition-colors",
                     mode === "members"
-                      ? "bg-card text-foreground shadow-sm"
+                      ? "bg-card text-foreground shadow-surface"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -318,7 +318,7 @@ export function WelinkGroupsTab({
                   className={cn(
                     "flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-label transition-colors",
                     mode === "webhook"
-                      ? "bg-card text-foreground shadow-sm"
+                      ? "bg-card text-foreground shadow-surface"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >

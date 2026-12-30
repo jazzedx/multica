@@ -46,6 +46,7 @@ vi.mock("../../navigation", () => ({
 // English row names, as the locale files spell them.
 const N = {
   platformAdmin: "Platform admin",
+  aiDelivery: "AI delivery board",
   overview: "Workspace overview",
   workbench: "My workbench",
   delivery: "Project delivery",
@@ -89,7 +90,13 @@ describe("BoardsPanel", () => {
       within(section).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]),
     ]);
     expect(sections).toEqual([
-      ["Platform", [[N.platformAdmin, "/acme/boards?view=platform"]]],
+      [
+        "Platform",
+        [
+          [N.platformAdmin, "/acme/boards?view=platform"],
+          [N.aiDelivery, "/acme/boards?view=ai-delivery"],
+        ],
+      ],
       ["Overview", [[N.overview, "/acme/overview"], [N.workbench, "/acme/boards?view=workbench"]]],
       [
         "Delivery",
@@ -129,6 +136,7 @@ describe("BoardsPanel", () => {
     ["/acme/boards", "view=squads", N.efficiency],
     ["/acme/boards", "view=pipeline", N.pipeline],
     ["/acme/boards", "view=workbench", N.workbench],
+    ["/acme/boards", "view=ai-delivery", N.aiDelivery],
     ["/acme/repositories", "", N.codeActivity],
     ["/acme/repositories/r-1/activity/a-1", "", N.codeActivity],
     ["/acme/servers", "", N.servers],

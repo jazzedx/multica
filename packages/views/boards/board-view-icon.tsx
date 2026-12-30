@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ChartGantt, GitMerge, ListChecks, Package, Shield } from "@multica/ui/icons";
+import { Activity, Bot, ChartGantt, GitMerge, ListChecks, Package, Shield } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import type { BoardView } from "./board-views";
 
@@ -11,6 +11,7 @@ const BOARD_VIEW_ICON = {
   delivery: Package,
   workbench: ListChecks,
   platform: Shield,
+  "ai-delivery": Bot,
 } as const;
 
 /** Same icon as the board's row in the Boards panel (the feature registry). */

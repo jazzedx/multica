@@ -24,6 +24,8 @@ export type BoardLiveSyncProps = {
   autoRefresh?: boolean;
   /** Auto-refresh cycle in milliseconds; defaults to the shared board interval. */
   intervalMs?: number;
+  /** Replaces the minutes-based auto-refresh hint for sub-minute boards. */
+  intervalLabel?: string;
 };
 
 const TICK_MS = 1_000;
@@ -36,6 +38,7 @@ export function BoardLiveSync({
   onRefresh,
   autoRefresh = true,
   intervalMs = BOARD_AUTO_REFRESH_MS,
+  intervalLabel,
 }: BoardLiveSyncProps) {
   const { t } = useBoardsT();
   const clock = useBoardClock();
@@ -78,7 +81,7 @@ export function BoardLiveSync({
   // the bundle instead of borrowing another board's wording.
   const syncKey = variant;
 
-  const hint = t(($) => $[syncKey].sync_auto_hint, { minutes: intervalMinutes });
+  const hint = intervalLabel ?? t(($) => $[syncKey].sync_auto_hint, { minutes: intervalMinutes });
 
   const label = (() => {
     if (syncing) {

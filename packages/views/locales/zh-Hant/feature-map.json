@@ -262,6 +262,10 @@
     "boards_platform_admin": {
       "purpose": "Instance-wide usage of every workspace, grouped by company, with trends, activity ranking and project progress.",
       "keywords": "platform admin, platform management, company overview, cross-workspace, usage, 平台管理"
+    },
+    "boards_ai_delivery": {
+      "purpose": "跨工作區的 AI 協同交付流水線總覽：階段、智慧體、產出、成本與即時事件。",
+      "keywords": "AI 協同交付看板, AI 流水線, 協同交付, 多智慧體, 平台管理員, 跨工作區, AI delivery board"
     }
   }
 }

@@ -196,6 +196,7 @@ describe("feature registry", () => {
     );
     expect(hrefs).toEqual({
       boards_platform_admin: "/acme/boards?view=platform",
+      boards_ai_delivery: "/acme/boards?view=ai-delivery",
       boards_overview: "/acme/overview",
       boards_workbench: "/acme/boards?view=workbench",
       boards_delivery: "/acme/boards?view=delivery",
@@ -220,6 +221,7 @@ describe("feature registry", () => {
     ]);
     expect(rows).toEqual([
       ["boards_platform_admin", "Platform admin", "平台管理"],
+      ["boards_ai_delivery", "AI delivery board", "AI 协同交付看板"],
       ["boards_overview", "Workspace overview", "工作区总览"],
       ["boards_workbench", "My workbench", "个人工作台"],
       ["boards_delivery", "Project delivery", "项目交付"],
@@ -254,7 +256,7 @@ describe("feature registry", () => {
       ids(featureEntriesInSection(section.id)),
     ]);
     expect(boards).toEqual([
-      ["boards_platform", ["boards_platform_admin"]],
+      ["boards_platform", ["boards_platform_admin", "boards_ai_delivery"]],
       ["boards_overview", ["boards_overview", "boards_workbench"]],
       ["boards_delivery", ["boards_delivery", "boards_efficiency", "boards_missions"]],
       ["boards_collaboration", ["boards_agents", "boards_squads", "boards_tasks"]],
@@ -349,16 +351,18 @@ describe("visibleFeatures", () => {
     expect(visible).toContain("settings_mcp");
   });
 
-  it("shows the platform board to everyone while the gate is off and to platform administrators only while it is on", () => {
-    const entry = featureEntry("boards_platform_admin");
-    expect(isFeatureVisible(entry, viewer("member"))).toBe(true);
-    expect(isFeatureVisible(entry, viewer("member", { flags: { [PLATFORM_ADMIN_GATE_FLAG]: true } }))).toBe(false);
-    expect(
-      isFeatureVisible(
-        entry,
-        viewer("member", { flags: { [PLATFORM_ADMIN_GATE_FLAG]: true }, platformAdmin: true }),
-      ),
-    ).toBe(true);
+  it("shows the platform boards to everyone while the gate is off and to platform administrators only while it is on", () => {
+    for (const id of ["boards_platform_admin", "boards_ai_delivery"] as const) {
+      const entry = featureEntry(id);
+      expect(isFeatureVisible(entry, viewer("member"))).toBe(true);
+      expect(isFeatureVisible(entry, viewer("member", { flags: { [PLATFORM_ADMIN_GATE_FLAG]: true } }))).toBe(false);
+      expect(
+        isFeatureVisible(
+          entry,
+          viewer("member", { flags: { [PLATFORM_ADMIN_GATE_FLAG]: true }, platformAdmin: true }),
+        ),
+      ).toBe(true);
+    }
   });
 
   it("hides entries whose platform capability is missing", () => {

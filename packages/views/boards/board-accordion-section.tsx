@@ -79,7 +79,7 @@ export function BoardAccordionSection({
             <ChevronDown
               aria-hidden="true"
               className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform duration-[180ms] ease-ui-out motion-reduce:transition-none",
+                "size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-ui-out motion-reduce:transition-none",
                 isOpen && "rotate-180",
               )}
             />

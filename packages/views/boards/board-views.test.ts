@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BOARD_VIEWS,
   boardViewFromParam,
+  aiDeliveryBoardSearch,
   boardViewSearch,
   deliveryBoardSearch,
   pipelineBoardSearch,
@@ -38,7 +39,7 @@ describe("boardViewFromParam", () => {
   });
 
   it("adds the workbench without disturbing existing board links", () => {
-    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery", "workbench", "platform"]);
+    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery", "workbench", "platform", "ai-delivery"]);
     expect(boardViewFromParam("workbench")).toBe("workbench");
     expect(boardViewSearch("workbench")).toBe("?view=workbench");
   });
@@ -46,6 +47,12 @@ describe("boardViewFromParam", () => {
   it("accepts the platform management view", () => {
     expect(boardViewFromParam("platform")).toBe("platform");
     expect(boardViewSearch("platform")).toBe("?view=platform");
+  });
+
+  it("accepts the AI delivery view", () => {
+    expect(boardViewFromParam("ai-delivery")).toBe("ai-delivery");
+    expect(boardViewSearch("ai-delivery")).toBe("?view=ai-delivery");
+    expect(aiDeliveryBoardSearch()).toBe("?view=ai-delivery");
   });
 });
 

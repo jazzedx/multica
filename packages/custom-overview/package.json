@@ -15,7 +15,8 @@
     "./server/boards/store": "./server/boards/store.ts",
     "./server/boards/config": "./server/boards/config.ts",
     "./platform": "./platform/index.ts",
-    "./platform-board": "./platform-board/index.ts"
+    "./platform-board": "./platform-board/index.ts",
+    "./ai-delivery-board": "./ai-delivery-board/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",
