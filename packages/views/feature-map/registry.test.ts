@@ -213,7 +213,7 @@ describe("feature registry", () => {
       ["boards_delivery", "Project delivery", "项目交付"],
       ["boards_efficiency", "Delivery efficiency", "交付效率"],
       ["boards_missions", "Task breakdown", "任务拆解"],
-      ["boards_pipeline", "Code pipeline", "代码流水线"],
+      ["boards_pipeline", "Code activity", "代码活动"],
       ["boards_ops", "Ops board", "运维看板"],
       ["boards_usage", "Usage & cost", "用量与成本"],
     ]);

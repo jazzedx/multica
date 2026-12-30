@@ -107,6 +107,21 @@ export function aggregateAuthors(datasets: RepositoryActivity[]): Author[] {
   );
 }
 
+/**
+ * Distinct contributors across repositories, the same rows the contributors
+ * panel lists: git authors when the backend reports them, else the attributed
+ * contributors. Each entry is keyed the way the panel keys its rows.
+ */
+export function countContributors(datasets: RepositoryActivity[]): number {
+  const keys = new Set<string>();
+  for (const data of datasets) {
+    for (const contributor of data.authors ?? data.contributors) {
+      keys.add(JSON.stringify([contributor.kind, contributor.agent_id || contributor.name]));
+    }
+  }
+  return keys.size;
+}
+
 export type RepoActivityRow = { repository: Repository; data: RepositoryActivity };
 
 export function rowsFromQueries(

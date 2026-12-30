@@ -31,7 +31,7 @@ export function PipelineBoardHeader({
       : null;
 
   return (
-    <header className="border-b border-border pb-3">
+    <header>
       <div className="flex flex-wrap items-center gap-2">
         {readyRepos.length !== 1 ? (
           <PipelineRepositorySelect

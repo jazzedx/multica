@@ -1,6 +1,7 @@
 "use client";
 
 import { Cpu, HardDrive, Network, Server, TriangleAlert } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
 import type { AssessedOpsServer } from "./ops-board-model";
@@ -31,7 +32,7 @@ export function OpsServerCard({
       id={`ops-server-${server.id}`}
       onClick={onOpen}
       className={cn(
-        "flex flex-col rounded-xl border bg-surface text-left transition-colors hover:bg-surface-hover",
+        "flex flex-col rounded-xl border bg-card text-left transition-colors hover:bg-surface-hover",
         server.severity === "bad" && "border-destructive/35",
         server.stale && "border-dashed border-warning/50",
         server.severity !== "bad" && !server.stale && "border-border",
@@ -143,16 +144,12 @@ function Chip({
   ok?: boolean;
 }) {
   return (
-    <span
-      className={cn(
-        "inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-caption text-muted-foreground",
-        warn && "border-warning/30 text-warning",
-        bad && "border-destructive/30 text-destructive",
-        ok && "border-success/25 text-success",
-      )}
+    <Badge
+      variant={bad ? "destructive" : warn ? "warning" : ok ? "success" : "neutral"}
+      className="max-w-full"
     >
-      {Icon ? <Icon aria-hidden="true" className="size-3 shrink-0 opacity-80" /> : null}
+      {Icon ? <Icon aria-hidden="true" className="shrink-0" /> : null}
       <span className="truncate">{label}</span>
-    </span>
+    </Badge>
   );
 }

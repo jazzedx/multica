@@ -1,6 +1,6 @@
 "use client";
 
-import { GitBranch, Rocket, Bot } from "@multica/ui/icons";
+import { GitBranch, Rocket, Bot, FolderGit2, Code2, Users } from "@multica/ui/icons";
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
 import { cn } from "@multica/ui/lib/utils";
 import type { ReactNode } from "react";
@@ -38,19 +38,25 @@ type Props = {
   /** Deploy (or finish) time of `current`, already formatted for the workspace calendar. */
   currentVersionSub: string | null;
   share: OriginShare;
+  /** Connected repositories in the selected scope. */
+  repos: number;
+  /** Commit additions / deletions in the selected window. */
+  lineChanges: { added: number | null; removed: number | null };
+  /** Distinct contributors with activity in the selected window. */
+  members: number;
   /** Repositories are still loading: a zero is not a result yet and shows as "—". */
   loading?: boolean;
   onVersionFocus?: () => void;
 };
 
-const cell = "relative flex min-w-0 flex-col gap-1 px-4 py-3 text-left";
-const label = "flex items-center gap-1.5 truncate text-label font-medium text-muted-foreground";
+const cell = "relative flex min-w-0 flex-col gap-1 bg-card px-4 py-3 text-left";
+const label = "flex items-center gap-1.5 truncate text-caption font-medium text-muted-foreground";
 const figure = "text-display-sm font-medium tabular-nums leading-none";
 
 /**
- * The board's overview: three cards — total commits, deployed version, and the
- * share of commits produced through Multica. Every other figure lives on the
- * block it belongs to.
+ * The board's overview: commits, deployed version, the share of commits
+ * produced through Multica, repositories in scope, line changes and
+ * contributors. Every other figure lives on the block it belongs to.
  */
 export function PipelineSummaryStrip({
   commits,
@@ -59,10 +65,16 @@ export function PipelineSummaryStrip({
   current,
   currentVersionSub,
   share,
+  repos,
+  lineChanges,
+  members,
   loading,
   onVersionFocus,
 }: Props) {
   const { t } = useBoardsT();
+  const linesKnown =
+    !(loading && lineChanges.added === 0 && lineChanges.removed === 0) &&
+    (lineChanges.added != null || lineChanges.removed != null);
   const items: Array<{
     key: string;
     icon: ReactNode;
@@ -98,44 +110,67 @@ export function PipelineSummaryStrip({
         <span className={figure}>{share.pct == null || (loading && share.pct === 0) ? "—" : `${share.pct}%`}</span>
       ),
     },
+    {
+      key: "repos",
+      icon: <FolderGit2 className="size-3.5 shrink-0" aria-hidden />,
+      title: t(($) => $.pipeline.repos_count),
+      value: loading && repos === 0 ? <span className={figure}>—</span> : <NumberFlow value={repos} />,
+      sub: t(($) => $.pipeline.repos_count_sub),
+    },
+    {
+      key: "lines",
+      icon: <Code2 className="size-3.5 shrink-0" aria-hidden />,
+      title: t(($) => $.pipeline.line_changes),
+      value: linesKnown ? (
+        <span className="flex flex-wrap items-baseline gap-x-1.5 text-title font-medium tabular-nums leading-none">
+          <span className="text-success">+{lineChanges.added?.toLocaleString() ?? "—"}</span>
+          <span className="text-destructive">−{lineChanges.removed?.toLocaleString() ?? "—"}</span>
+        </span>
+      ) : (
+        <span className={figure}>—</span>
+      ),
+      sub: t(($) => $.pipeline.line_changes_sub),
+    },
+    {
+      key: "members",
+      icon: <Users className="size-3.5 shrink-0" aria-hidden />,
+      title: t(($) => $.pipeline.members_count),
+      value: loading && members === 0 ? <span className={figure}>—</span> : <NumberFlow value={members} />,
+      sub: t(($) => $.pipeline.members_count_sub),
+    },
   ];
 
   return (
     <dl
       className={cn(
-        "grid grid-cols-1 overflow-hidden rounded-xl border bg-card",
-        showVersion ? "@2xl/board:grid-cols-3" : "@2xl/board:grid-cols-2",
+        "grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border",
+        showVersion
+          ? "@2xl/board:grid-cols-3 @4xl/board:grid-cols-6"
+          : "@2xl/board:grid-cols-3 @4xl/board:grid-cols-5",
       )}
     >
-      {items.map((item, index) => {
-        const inner = (
-          <>
-            <dt className={label}>
-              {item.icon}
-              <EllipsisText content={item.title} className="flex-1" />
-            </dt>
-            <dd className={cn(figure, "flex items-center gap-2")}>
-              {item.value}
-              {item.key === "agent-ratio" ? <PipelineOriginHelp /> : null}
+      {items.map((item) => (
+        <SummaryCell
+          key={item.key}
+          className={cell}
+          onClick={item.onClick}
+          asButton={Boolean(item.onClick)}
+        >
+          <dt className={label}>
+            {item.icon}
+            <EllipsisText content={item.title} className="flex-1" />
+          </dt>
+          <dd className={cn(figure, "flex items-center gap-2")}>
+            {item.value}
+            {item.key === "agent-ratio" ? <PipelineOriginHelp /> : null}
+          </dd>
+          {item.sub ? (
+            <dd className="text-caption text-muted-foreground">
+              <EllipsisText content={item.sub} />
             </dd>
-            {item.sub ? (
-              <dd className="text-caption text-muted-foreground">
-                <EllipsisText content={item.sub} />
-              </dd>
-            ) : null}
-          </>
-        );
-        return (
-          <SummaryCell
-            key={item.key}
-            className={cn(cell, index > 0 && "border-t @2xl/board:border-t-0 @2xl/board:border-l")}
-            onClick={item.onClick}
-            asButton={Boolean(item.onClick)}
-          >
-            {inner}
-          </SummaryCell>
-        );
-      })}
+          ) : null}
+        </SummaryCell>
+      ))}
     </dl>
   );
 }

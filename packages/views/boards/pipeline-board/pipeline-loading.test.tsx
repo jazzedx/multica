@@ -26,6 +26,7 @@ vi.mock("@multica/core/paths", () => ({
     settings: () => "/acme/settings",
     boards: () => "/acme/boards",
     repositoryActivity: (repo: string, sha: string) => `/acme/repositories/${repo}/activity/${sha}`,
+    repositoryDetail: (repo: string) => `/acme/repositories/${repo}`,
   }),
 }));
 vi.mock("../use-board-clock", () => ({ useBoardClock: () => ({ long: () => "" }) }));

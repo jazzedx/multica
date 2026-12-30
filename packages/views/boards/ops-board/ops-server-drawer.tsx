@@ -5,6 +5,7 @@ import { useBoardClock } from "../use-board-clock";
 
 import { Box, Network, Server, X } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { cn } from "@multica/ui/lib/utils";
@@ -96,17 +97,17 @@ export function OpsServerDrawer({
       >
         <SheetHeader className={boardDrawerHeaderClass}>
           <div className="flex items-start">
-            <span
-              className={cn(
-                "inline-flex items-center rounded-full px-2.5 py-0.5 text-caption font-medium",
-                server.severity === "bad" && "bg-destructive/10 text-destructive",
-                server.severity === "lost" && "bg-warning/10 text-warning",
-                server.severity === "warn" && "bg-warning/10 text-warning",
-                server.severity === "ok" && "bg-surface text-muted-foreground",
-              )}
+            <Badge
+              variant={
+                server.severity === "bad"
+                  ? "destructive"
+                  : server.severity === "lost" || server.severity === "warn"
+                    ? "warning"
+                    : "neutral"
+              }
             >
               {statusLabel}
-            </span>
+            </Badge>
             <Button
               variant="ghost"
               size="icon-sm"
