@@ -590,8 +590,11 @@ describe("SearchCommand", () => {
       const user = userEvent.setup();
       renderSearch();
       // The Pages group is generated from WORKSPACE_PAGES — the registry the
-      // sidebar and the desktop tab bar read (MUL-6272).
+      // sidebar and the desktop tab bar read (MUL-6272). Repositories and
+      // servers now redirect into the Boards pipeline and ops views, so they
+      // are reached through the Go to rows instead of standalone Pages.
       for (const [key, page] of Object.entries(WORKSPACE_PAGES)) {
+        if (key === "repositories" || key === "servers") continue;
         await user.clear(input());
         await user.type(input(), enLayout.nav[page.navKey]);
         await waitFor(() => expect(renderedValues()).toContain(`page:${key}`));

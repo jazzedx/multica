@@ -35,7 +35,7 @@ function read() {
 it("groups the Boards scenes like the Boards panel, with the current board names", () => {
   renderWithI18n(<Catalog />, { locale: "zh-Hans" });
   const { groups, defaultSceneKey } = read();
-  expect(defaultSceneKey).toBe("servers.hub");
+  expect(defaultSceneKey).toBe("boards.collab.ops");
   expect(groups).toEqual([
     ["工作", ["work.inbox=收件箱", "work.my_issues=我的任务", "work.views=视图", "work.projects=项目"]],
     ["看板 · 概览", ["boards.overview=工作区总览", "boards.collab.workbench=个人工作台"]],
@@ -54,12 +54,7 @@ it("groups the Boards scenes like the Boards panel, with the current board names
     ],
     [
       "看板 · 研发与运维",
-      [
-        "boards.collab.pipeline=代码流水线",
-        "repositories.hub=代码活动",
-        "boards.collab.ops=运维看板",
-        "servers.hub=服务器",
-      ],
+      ["boards.collab.pipeline=代码流水线", "boards.collab.ops=运维看板"],
     ],
     ["看板 · 用量", ["boards.overview.usage=用量与成本"]],
     ["团队", ["team.agents=智能体", "team.squads=小队", "team.skills=Skills", "team.runtimes=运行时", "team.usage=统计"]],

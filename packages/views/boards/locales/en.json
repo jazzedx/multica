@@ -607,7 +607,10 @@
     "cicd_pending_deploy": "{{count}} commits not deployed yet",
     "cicd_pending_deploy_none": "All commits deployed",
     "cicd_pending_deploy_tip": "Counts commits on the main branch newer than the last successful deploy, excluding merge commits",
-    "cicd_pending_deploy_caveat": "Commits landing during a deploy may be counted; it refreshes after the next deploy"
+    "cicd_pending_deploy_caveat": "Commits landing during a deploy may be counted; it refreshes after the next deploy",
+    "range_custom": "Custom range",
+    "range_start": "Start date",
+    "range_end": "End date"
   },
   "ops": {
     "drawer_server_detail": "Server details",
@@ -785,7 +788,15 @@
     "col_service": "Service",
     "col_state": "State",
     "service_active": "Running",
-    "service_failed": "Failed"
+    "service_failed": "Failed",
+    "drawer_containers": "Containers",
+    "drawer_containers_empty": "No containers reported.",
+    "drawer_containers_unavailable": "Container list was not collected this sample.",
+    "drawer_all_services": "All services ({{count}})",
+    "drawer_services_empty": "No services reported.",
+    "drawer_services_unavailable": "Service list was not collected this sample.",
+    "drawer_last_success": "Last successful reading {{time}}",
+    "drawer_agent_access": "Agent access"
   },
   "delivery": {
     "title": "Project delivery",

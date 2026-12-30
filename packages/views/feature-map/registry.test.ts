@@ -149,14 +149,12 @@ describe("feature registry", () => {
       boards_agents: ["智能体关系协同", "Agent relationships"],
       boards_squads: ["小队视角", "Squad view"],
       boards_tasks: ["任务视角", "Task view"],
-      boards_pipeline: ["流水线看板", "Pipeline board"],
-      boards_code_activity: ["代码仓", "Repositories", "Repos"],
+      boards_pipeline: ["流水线看板", "Pipeline board", "代码仓", "Repositories", "Repos", "代码活动", "Code activity"],
       boards_usage: ["Token 消耗", "Token usage"],
       boards_overview: ["总览"],
       boards_workbench: ["个人工作台"],
       boards_delivery: ["项目交付"],
-      boards_ops: ["运维看板"],
-      boards_servers: ["服务器"],
+      boards_ops: ["运维看板", "服务器", "Servers"],
       chat_history: ["全部聊天记录", "All chat history"],
       settings_code: ["代码", "Code"],
       settings_servers: ["服务器", "Servers"],
@@ -207,9 +205,7 @@ describe("feature registry", () => {
       boards_squads: "/acme/overview?board=squads",
       boards_tasks: "/acme/overview?board=tasks",
       boards_pipeline: "/acme/boards?view=pipeline",
-      boards_code_activity: "/acme/repositories",
       boards_ops: "/acme/boards?view=ops",
-      boards_servers: "/acme/servers",
       boards_usage: "/acme/overview?board=usage",
     });
   });
@@ -233,9 +229,7 @@ describe("feature registry", () => {
       ["boards_squads", "Squad activity", "小队动态"],
       ["boards_tasks", "Task timeline", "任务时间线"],
       ["boards_pipeline", "Code pipeline", "代码流水线"],
-      ["boards_code_activity", "Code activity", "代码活动"],
       ["boards_ops", "Ops board", "运维看板"],
-      ["boards_servers", "Servers", "服务器"],
       ["boards_usage", "Usage & cost", "用量与成本"],
     ]);
     const sections = FEATURE_SECTIONS.filter((section) => section.space === "boards").map((section) => [
@@ -262,7 +256,7 @@ describe("feature registry", () => {
       ["boards_overview", ["boards_overview", "boards_workbench"]],
       ["boards_delivery", ["boards_delivery", "boards_efficiency", "boards_missions"]],
       ["boards_collaboration", ["boards_agents", "boards_squads", "boards_tasks"]],
-      ["boards_engineering", ["boards_pipeline", "boards_code_activity", "boards_ops", "boards_servers"]],
+      ["boards_engineering", ["boards_pipeline", "boards_ops"]],
       ["boards_usage", ["boards_usage"]],
     ]);
   });
@@ -272,9 +266,9 @@ describe("feature registry", () => {
       const { pathname, searchParams } = locate(href);
       return activeFeature(FEATURE_ENTRIES, ws, pathname, searchParams)?.id ?? null;
     };
-    expect(at(ws.repositoryDetail("r1"))).toBe("boards_code_activity");
-    expect(at(ws.repositoryActivity("r1", "a1"))).toBe("boards_code_activity");
-    expect(at(ws.serverDetail("s1"))).toBe("boards_servers");
+    expect(at(ws.repositoryDetail("r1"))).toBe("boards_pipeline");
+    expect(at(ws.repositoryActivity("r1", "a1"))).toBe("boards_pipeline");
+    expect(at(ws.serverDetail("s1"))).toBe("boards_ops");
     expect(at(`${ws.overview()}?board=unknown`)).toBe("boards_overview");
     expect(at(`${ws.overview()}?board=agents&scope=global`)).toBe("boards_agents");
     expect(at(`${ws.boards()}?view=agents`)).toBe("boards_efficiency");
@@ -322,9 +316,9 @@ describe("feature registry", () => {
   it("gives every Settings tab its own icon", () => {
     const settings = FEATURE_ENTRIES.filter((item) => item.space === "settings");
     expect(new Set(settings.map((item) => item.icon)).size).toBe(settings.length);
-    // Boards' Servers read-out keeps the server glyph; managing the
-    // connections in Settings uses a different one.
-    expect(featureEntry("settings_servers").icon).not.toBe(featureEntry("boards_servers").icon);
+    // Managing server connections in Settings uses a different glyph from
+    // the Ops board that reads the servers out.
+    expect(featureEntry("settings_servers").icon).not.toBe(featureEntry("boards_ops").icon);
   });
 });
 
@@ -374,9 +368,6 @@ describe("visibleFeatures", () => {
     expect(visible).not.toContain("settings_voice_input");
     expect(visible).not.toContain("settings_change_password");
     expect(visible).not.toContain("team_apps");
-    // Their own routes, not boards: still reachable.
-    expect(visible).toContain("boards_code_activity");
-    expect(visible).toContain("boards_servers");
   });
 
   it("gives guests their own issues and personal settings only", () => {

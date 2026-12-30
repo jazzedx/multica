@@ -4,7 +4,7 @@ import { useT } from "../../i18n";
 import { PanelBody, PanelHeader } from "../panel-nav";
 import { BoardsPanelSections } from "./boards-section";
 
-/** The Boards space: overview and collaboration boards, Code activity and Servers, in labelled sections. */
+/** The Boards space: every board and workbench, in labelled sections. */
 export function BoardsPanel() {
   const { t } = useT("overview");
   return (

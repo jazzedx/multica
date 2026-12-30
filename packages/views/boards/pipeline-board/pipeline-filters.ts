@@ -7,8 +7,8 @@ import { useNavigation } from "../../navigation";
 import { parsePipelinePageSize } from "./pipeline-page-size";
 import { DISPLAY_ORIGINS, type DisplayOrigin } from "./pipeline-board-model";
 
-const PRESET_DAYS = new Set([7, 30]);
-export type PipelineDayCount = 7 | 30;
+const PRESET_DAYS = new Set([1, 3, 7, 30]);
+export type PipelineDayCount = 1 | 3 | 7 | 30;
 export type PipelineOriginFilter = "all" | DisplayOrigin;
 export const PIPELINE_ORIGIN_FILTERS: readonly PipelineOriginFilter[] = ["all", ...DISPLAY_ORIGINS];
 

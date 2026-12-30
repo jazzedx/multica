@@ -77,6 +77,38 @@ describe("ops server drawer", () => {
     ).toHaveAttribute("href", "/acme/settings?tab=servers");
   });
 
+  it("shows containers and every service carried over from the servers page", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const server = assessOpsServer(
+      {
+        ...failed,
+        sample: {
+          ...failed.sample,
+          status: "available",
+          containers: [
+            { id: "c1", name: "web", image: "nginx:latest", state: "running", status: "" },
+          ],
+          containers_available: true,
+          services: [
+            { name: "nginx.service", state: "active", health: "healthy", ports: [] },
+            { name: "cron.service", state: "failed", health: "unknown", ports: [] },
+          ],
+          services_available: true,
+        },
+      },
+      Date.now(),
+    );
+    renderWithI18n(
+      <QueryClientProvider client={client}>
+        <OpsServerDrawer server={server} open onOpenChange={() => {}} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("Containers")).toBeInTheDocument();
+    expect(screen.getByText("web")).toBeInTheDocument();
+    expect(screen.getByText("All services (2)")).toBeInTheDocument();
+    expect(screen.getAllByText("cron.service").length).toBeGreaterThan(0);
+  });
+
   it("opens at the shared board drawer width, full screen on a phone", () => {
     open();
     expect(screen.getByRole("dialog", { name: "build-host" })).toHaveClass(
