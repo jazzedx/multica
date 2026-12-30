@@ -22,6 +22,7 @@ export function TestCard({ stage }: { stage: AiDeliveryTestStage }) {
         </span>
       </header>
       <div className="test-body">
+        <div className="col-label">{t(($) => $.test_agents_label)}</div>
         <div className="test-agents">
           {stage.agents.length === 0 ? (
             <div className="work-empty">{t(($) => $.no_test_agents)}</div>

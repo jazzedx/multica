@@ -384,6 +384,7 @@
 .ai-delivery-board .pill-tone-amber { background: var(--warning-soft); border-color: color-mix(in oklab, var(--warning) 25%, var(--card)); color: var(--warning); }
 .ai-delivery-board .pill-tone-blue { background: var(--info-soft); border-color: color-mix(in oklab, var(--info) 25%, var(--card)); color: var(--info); }
 .ai-delivery-board .pill-tone-cyan { background: var(--info-soft); border-color: color-mix(in oklab, var(--info) 25%, var(--card)); color: var(--info); }
+.ai-delivery-board .pill-tone-red { background: var(--destructive-soft); border-color: color-mix(in oklab, var(--destructive) 25%, var(--card)); color: var(--destructive); }
 
 .ai-delivery-board .status-online {
   flex: none;

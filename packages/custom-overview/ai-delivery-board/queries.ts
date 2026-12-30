@@ -153,6 +153,7 @@ const workGroupSchema = z
     subtitle: text,
     tone: z.enum(["blue", "red"]).catch("blue"),
     status: text,
+    agentCount: z.string().optional(),
     items: z.array(workItemSchema).catch([]),
   })
   .loose();
@@ -196,6 +197,7 @@ const deliveryStageSchema = z
       .catch([]),
     progress: count.optional(),
     progressLabel: z.string().optional(),
+    agentCount: z.string().optional(),
   })
   .loose();
 const closureSchema = z
