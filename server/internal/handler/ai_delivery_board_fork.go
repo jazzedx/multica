@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -347,6 +348,9 @@ func formatInt(n int64) string {
 }
 
 func formatLineCount(n int64) (string, string) {
+	if n >= 100_000_000 {
+		return fmt.Sprintf("%.2f", float64(n)/100_000_000), "亿行"
+	}
 	if n >= 10000 {
 		return fmt.Sprintf("%.2f", float64(n)/10000), "万行"
 	}
@@ -735,12 +739,17 @@ LEFT JOIN "user" u ON a.actor_type = 'member' AND u.id = a.actor_id
 LEFT JOIN issue i ON i.id = a.issue_id
 WHERE a.action IN ('status_changed', 'task_completed', 'issue_reviewed', 'created', 'task_rerun', 'assignee_changed')
 ORDER BY a.created_at DESC
-LIMIT $1`, limit)
+LIMIT 60`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []AiDeliveryEvent{}
+	type candidate struct {
+		event   AiDeliveryEvent
+		action  string
+		created time.Time
+	}
+	var candidates []candidate
 	for rows.Next() {
 		var createdAt time.Time
 		var action, actorType, actorName, title string
@@ -761,7 +770,20 @@ LIMIT $1`, limit)
 		case "status_changed":
 			to, _ := details["to"].(string)
 			text = fmt.Sprintf("任务 #%d %s 状态变更为 %s", number, short, statusLabel(to))
-			tag, tone = "变更", "blue"
+			switch to {
+			case "done":
+				tag, tone = "完成", "green"
+			case "in_review":
+				tag, tone = "评审", "green"
+			case "blocked":
+				tag, tone = "阻塞", "red"
+			case "in_progress", "develop":
+				tag, tone = "进行", "blue"
+			case "started_2", "started_3", "started_4", "started_5", "started_6", "started_7", "design", "verify", "deliver":
+				tag, tone = "流转", "amber"
+			default:
+				tag, tone = "变更", "blue"
+			}
 		case "task_completed":
 			text = fmt.Sprintf("任务 #%d %s 已完成", number, short)
 			tag, tone = "完成", "green"
@@ -787,15 +809,56 @@ LIMIT $1`, limit)
 		default:
 			continue
 		}
-		out = append(out, AiDeliveryEvent{
-			Time:  createdAt.In(loc).Format("15:04:05"),
-			Actor: actor,
-			Text:  text,
-			Tag:   tag,
-			Tone:  tone,
+		candidates = append(candidates, candidate{
+			event: AiDeliveryEvent{
+				Time:  createdAt.In(loc).Format("15:04:05"),
+				Actor: actor,
+				Text:  text,
+				Tag:   tag,
+				Tone:  tone,
+			},
+			action:  action,
+			created: createdAt,
 		})
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Prefer one event per action so the stream reads as a mix of activity,
+	// then fill the rest from the latest events.
+	selected := make([]candidate, 0, limit)
+	seenAction := map[string]bool{}
+	for _, item := range candidates {
+		if len(selected) >= limit {
+			break
+		}
+		if seenAction[item.action] {
+			continue
+		}
+		seenAction[item.action] = true
+		selected = append(selected, item)
+	}
+	for _, item := range candidates {
+		if len(selected) >= limit {
+			break
+		}
+		found := false
+		for _, picked := range selected {
+			if picked.created.Equal(item.created) && picked.event.Text == item.event.Text {
+				found = true
+				break
+			}
+		}
+		if !found {
+			selected = append(selected, item)
+		}
+	}
+	sort.SliceStable(selected, func(i, j int) bool { return selected[i].created.After(selected[j].created) })
+	out := make([]AiDeliveryEvent, 0, len(selected))
+	for _, item := range selected {
+		out = append(out, item.event)
+	}
+	return out, nil
 }
 
 func pickAiDeliveryAgents(pool []aiDeliveryAgentStat, stage string, count int, used map[string]bool) []aiDeliveryAgentStat {
@@ -866,6 +929,26 @@ func aiDeliveryTaskProgress(status string) int {
 	default:
 		return 10
 	}
+}
+
+func dedupeAiDeliveryTasks(tasks []aiDeliveryActiveTask, limit int) []aiDeliveryActiveTask {
+	out := make([]aiDeliveryActiveTask, 0, limit)
+	seen := map[string]bool{}
+	for _, task := range tasks {
+		if len(out) >= limit {
+			break
+		}
+		key := task.TaskID
+		if task.IssueNumber > 0 {
+			key = fmt.Sprintf("issue:%d", task.IssueNumber)
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, task)
+	}
+	return out
 }
 
 func aiDeliveryTaskItems(tasks []aiDeliveryActiveTask, prefix string, failed bool) []AiDeliveryWorkItem {
@@ -991,7 +1074,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	failedTasks, err := h.readAiDeliveryFailedTasks(ctx, today, now, 2)
+	failedTasks, err := h.readAiDeliveryFailedTasks(ctx, today, now, 12)
 	if err != nil {
 		slog.Warn("ai delivery failed tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
@@ -1177,8 +1260,8 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		hub.Status = "idle"
 	}
 
-	devItems := aiDeliveryTaskItems(activeTasks, "开发", false)
-	fixItems := aiDeliveryTaskItems(failedTasks, "修复", true)
+	devItems := aiDeliveryTaskItems(dedupeAiDeliveryTasks(activeTasks, 3), "开发", false)
+	fixItems := aiDeliveryTaskItems(dedupeAiDeliveryTasks(failedTasks, 2), "修复", true)
 	ciChecks := []AiDeliveryGateCheck{
 		{Name: "流水线检查", Desc: fmt.Sprintf("今日 %d 次", ciPassed+ciFailed)},
 		{Name: "通过", Desc: fmt.Sprintf("%d 次", ciPassed)},
