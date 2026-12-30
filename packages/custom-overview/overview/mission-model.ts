@@ -12,20 +12,22 @@ export interface MissionDependency {
   targetId: string;
 }
 
+export interface MissionCounts {
+  total: number;
+  unstarted: number;
+  started: number;
+  done: number;
+  closed: number;
+  blocked: number;
+}
+
 export interface Mission {
   root: Issue;
   nodes: MissionNode[];
   nodeById: Map<string, MissionNode>;
   waves: MissionNode[][];
   edges: MissionDependency[];
-  counts: {
-    total: number;
-    unstarted: number;
-    started: number;
-    done: number;
-    closed: number;
-    blocked: number;
-  };
+  counts: MissionCounts;
   completion: number;
   hasCycles: boolean;
 }
@@ -33,6 +35,203 @@ export interface Mission {
 export interface MissionOverview {
   missions: Mission[];
   missionById: Map<string, Mission>;
+}
+
+export interface ForestNode {
+  issue: Issue;
+  depth: number;
+  parentId: string | null;
+  childIds: string[];
+  treeId: string;
+  subtreeSize: number;
+  subtreeDepth: number;
+  externalBlockers: string[];
+}
+
+export interface MissionTree {
+  root: ForestNode;
+  nodes: ForestNode[];
+  nodeById: Map<string, ForestNode>;
+  depth: number;
+  counts: MissionCounts;
+  completion: number;
+}
+
+export interface MissionForest {
+  /** Parent tasks that have at least one visible subtask. */
+  trees: MissionTree[];
+  /** Parent tasks without subtasks, kept in the overview so every task is visible. */
+  standalone: ForestNode[];
+  nodeById: Map<string, ForestNode>;
+  /** Tasks per decomposition level: 0 is the parent level, 1+ are subtask levels. */
+  depthCounts: number[];
+  /** Parent tasks per tree depth: index 1 is a one-level breakdown. */
+  missionDepthCounts: number[];
+  totals: {
+    trees: number;
+    standalone: number;
+    tasks: number;
+    subtasks: number;
+    maxDepth: number;
+  };
+}
+
+function compareIssues(left: Issue, right: Issue) {
+  const order = (left.position ?? 0) - (right.position ?? 0);
+  if (order !== 0) return order;
+  const number = (left.number ?? 0) - (right.number ?? 0);
+  if (number !== 0) return number;
+  return left.identifier.localeCompare(right.identifier);
+}
+
+function isOpen(issue: Issue) {
+  const category = issueStatusCategory(issue);
+  return category !== "done" && category !== "closed";
+}
+
+/**
+ * Every visible task as one forest: parent tasks with subtasks become trees
+ * laid out by depth, while tasks without subtasks are returned separately so
+ * the board can show them without pretending they were broken down.
+ */
+export function buildMissionForest(issues: readonly Issue[]): MissionForest {
+  const byId = new Map(issues.map((issue) => [issue.id, issue]));
+  const children = new Map<string, Issue[]>();
+  for (const issue of issues) {
+    const parentId = issue.parent_issue_id;
+    if (!parentId || parentId === issue.id || !byId.has(parentId)) continue;
+    const list = children.get(parentId) ?? [];
+    list.push(issue);
+    children.set(parentId, list);
+  }
+  for (const list of children.values()) list.sort(compareIssues);
+
+  const visited = new Set<string>();
+  const nodeById = new Map<string, ForestNode>();
+
+  const buildStandalone = (issue: Issue): ForestNode => {
+    visited.add(issue.id);
+    const node: ForestNode = {
+      issue,
+      depth: 0,
+      parentId: null,
+      childIds: [],
+      treeId: issue.id,
+      subtreeSize: 1,
+      subtreeDepth: 0,
+      externalBlockers: (issue.blocked_by ?? []).map((blocker) => blocker.identifier ?? blocker.id),
+    };
+    nodeById.set(issue.id, node);
+    return node;
+  };
+
+  const buildTree = (rootIssue: Issue): MissionTree => {
+    const nodes: ForestNode[] = [];
+    const treeNodes = new Map<string, ForestNode>();
+    const queue: Array<{ issue: Issue; depth: number; parentId: string | null }> = [
+      { issue: rootIssue, depth: 0, parentId: null },
+    ];
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const current = queue[cursor]!;
+      if (visited.has(current.issue.id)) continue;
+      visited.add(current.issue.id);
+      const node: ForestNode = {
+        issue: current.issue,
+        depth: current.depth,
+        parentId: current.parentId,
+        childIds: [],
+        treeId: rootIssue.id,
+        subtreeSize: 1,
+        subtreeDepth: 0,
+        externalBlockers: [],
+      };
+      nodes.push(node);
+      treeNodes.set(node.issue.id, node);
+      nodeById.set(node.issue.id, node);
+      for (const child of children.get(current.issue.id) ?? []) {
+        if (visited.has(child.id)) continue;
+        node.childIds.push(child.id);
+        queue.push({ issue: child, depth: current.depth + 1, parentId: current.issue.id });
+      }
+    }
+    for (let index = nodes.length - 1; index >= 0; index--) {
+      const node = nodes[index]!;
+      if (!node.parentId) continue;
+      const parent = treeNodes.get(node.parentId);
+      if (!parent) continue;
+      parent.subtreeSize += node.subtreeSize;
+      parent.subtreeDepth = Math.max(parent.subtreeDepth, node.subtreeDepth + 1);
+    }
+    for (const node of nodes) {
+      node.externalBlockers = (node.issue.blocked_by ?? [])
+        .filter((blocker) => !treeNodes.has(blocker.id))
+        .map((blocker) => blocker.identifier ?? blocker.id);
+    }
+    const depth = nodes.reduce((peak, node) => Math.max(peak, node.depth), 0);
+    const counts = countIssues(nodes.map((node) => node.issue));
+    const denominator = counts.total - counts.closed;
+    return {
+      root: treeNodes.get(rootIssue.id)!,
+      nodes,
+      nodeById: treeNodes,
+      depth,
+      counts,
+      completion: denominator > 0 ? Math.round((counts.done / denominator) * 100) : 0,
+    };
+  };
+
+  const trees: MissionTree[] = [];
+  const standalone: ForestNode[] = [];
+  const roots = issues.filter(
+    (issue) => !issue.parent_issue_id || issue.parent_issue_id === issue.id || !byId.has(issue.parent_issue_id),
+  );
+  const consider = (issue: Issue) => {
+    if (visited.has(issue.id)) return;
+    if ((children.get(issue.id)?.length ?? 0) > 0) trees.push(buildTree(issue));
+    else standalone.push(buildStandalone(issue));
+  };
+  for (const root of roots) consider(root);
+  // A parent cycle leaves its members without a top-level parent; show each
+  // remaining component as its own tree instead of dropping it from the board.
+  for (const issue of issues) consider(issue);
+
+  trees.sort((left, right) => {
+    const leftOpen = left.counts.total - left.counts.done - left.counts.closed;
+    const rightOpen = right.counts.total - right.counts.done - right.counts.closed;
+    if (leftOpen > 0 !== rightOpen > 0) return leftOpen > 0 ? -1 : 1;
+    if (right.counts.blocked !== left.counts.blocked) return right.counts.blocked - left.counts.blocked;
+    const updated =
+      new Date(right.root.issue.updated_at).getTime() - new Date(left.root.issue.updated_at).getTime();
+    return updated || compareIssues(left.root.issue, right.root.issue);
+  });
+  standalone.sort(
+    (left, right) =>
+      Number(isOpen(right.issue)) - Number(isOpen(left.issue)) ||
+      new Date(right.issue.updated_at).getTime() - new Date(left.issue.updated_at).getTime() ||
+      compareIssues(left.issue, right.issue),
+  );
+
+  const allNodes = [...nodeById.values()];
+  const maxDepth = allNodes.reduce((peak, node) => Math.max(peak, node.depth), 0);
+  const depthCounts = allNodes.length ? Array<number>(maxDepth + 1).fill(0) : [];
+  const missionDepthCounts = allNodes.length ? Array<number>(maxDepth + 1).fill(0) : [];
+  for (const node of allNodes) depthCounts[node.depth] = (depthCounts[node.depth] ?? 0) + 1;
+  for (const tree of trees) missionDepthCounts[tree.depth] = (missionDepthCounts[tree.depth] ?? 0) + 1;
+
+  return {
+    trees,
+    standalone,
+    nodeById,
+    depthCounts,
+    missionDepthCounts,
+    totals: {
+      trees: trees.length,
+      standalone: standalone.length,
+      tasks: allNodes.length,
+      subtasks: allNodes.length - trees.length - standalone.length,
+      maxDepth,
+    },
+  };
 }
 
 export function buildMissionOverview(issues: readonly Issue[]): MissionOverview {

@@ -111,3 +111,8 @@ The rows show the state (building with a pulse, queued, merged, failed), an **Ex
 
 - [Projects](/projects) — the project a row stands for, and its tasks.
 - [Analytics](/analytics) — cost, tokens and failures by agent. The delivery board shows tokens and reference cost by member only.
+
+
+## Task breakdown
+
+**Task breakdown** (`/overview?board=missions`) shows every parent task in the workspace as one forest on a single canvas: each tree branches from left to right by decomposition level, cards take the owner's color, and tasks without subtasks sit in a separate grid so the whole workspace is accounted for. The header counts parent tasks, subtasks, tasks not broken down, the deepest level and the owners; the side panel summarizes breakdown depth and owner distribution. Click any task or branch to see its path from the parent task, its direct subtasks and subtree size, or to focus that branch. Drag to pan, Ctrl+scroll to zoom, and use **Single task flow** for the execution-wave and dependency view of one parent task.

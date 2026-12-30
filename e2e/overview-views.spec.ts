@@ -57,7 +57,7 @@ test("task flows keep the selected group through search and clear without leavin
   }
 });
 
-test("parent task diagrams switch from the current plan to the actual hierarchy", async ({ page }) => {
+test("task breakdown shows the workspace forest and opens branch detail on click", async ({ page }) => {
   const api = new TestApiClient();
   const slug = "plans-" + Date.now();
   await api.login(slug + "@localhost", "Plan QA");
@@ -76,43 +76,34 @@ test("parent task diagrams switch from the current plan to the actual hierarchy"
       localStorage.setItem("multica_token", token!);
       localStorage.setItem("multica:chat:isOpen", "false");
     }, api.getToken());
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/" + slug + "/overview?board=missions");
     const frame = page.locator('[data-viz="missions"]');
-    const pick = (name: string) => frame.getByRole("button", { name, exact: true });
-    const root = page.getByRole("combobox", { name: "Parent tasks" });
-    // The parent-task picker is the app Select (Base UI), not a native <select>:
-    // open the trigger, choose the option, and confirm the trigger shows it.
-    const chooseRoot = async (title: string) => {
-      await root.click();
-      await page.getByRole("option", { name: new RegExp("· " + title + "$") }).click();
-      await expect(root).toContainText(title);
-    };
     await expect(frame).toBeVisible({ timeout: 25000 });
-    await chooseRoot("First parent");
-    await pick("Hierarchy").click();
-    const parent = frame.getByRole("button", { name: /· First parent ·/ });
-    await expect(parent).toBeInViewport();
-    await pick("Next step").click();
-    const playback = frame.getByRole("slider", { name: "Plan preview" });
-    await expect(playback).toHaveValue("1");
-    await playback.press("End");
-    await expect(playback).toHaveValue("3");
-    await pick("Show all").click();
-    await pick("Dependencies").click();
-    await expect(parent).toHaveCount(0);
+    const pick = (name: string) => frame.getByRole("button", { name, exact: true });
+    await expect(frame.getByRole("button", { name: /· First parent ·/ })).toBeVisible();
+    await expect(frame.getByRole("button", { name: /· Second parent ·/ })).toBeVisible();
+    await expect(frame.getByText("Breakdown depth")).toBeVisible();
+    await expect(frame.getByText("Owner distribution")).toBeVisible();
+    await frame.getByRole("button", { name: /· Review checklist ·/ }).click();
+    const detail = frame.getByRole("complementary", { name: "Task breakdown detail" });
+    await expect(detail).toBeVisible();
+    await expect(detail.getByText("Review checklist")).toBeVisible();
+    await expect(detail.getByText("Direct subtasks · 10")).toBeVisible();
+    await detail.getByRole("button", { name: /Milestone 9/ }).click();
+    await expect(detail.getByText("Milestone 9", { exact: true })).toBeVisible();
+    await detail.getByRole("button", { name: "Back to overview" }).click();
+    await expect(frame.getByRole("complementary", { name: "Breakdown overview" })).toBeVisible();
+    await frame.getByRole("textbox").fill("Milestone 9");
+    await expect(frame.getByRole("button", { name: /· Milestone 9 ·/ })).toBeInViewport();
+    await frame.getByRole("textbox").press("Escape");
     await pick("Zoom in").click();
     await expect(pick("Pan using the minimap")).toBeVisible();
     await pick("Reset view").click();
-    await frame.getByRole("textbox").fill("Milestone 9");
-    const point = frame.getByRole("button", { name: /· Milestone 9 ·/ });
-    await expect(point).toHaveAttribute("aria-pressed", "true");
-    await expect(point).toBeInViewport();
-    await page.getByRole("button", { name: "Task cards", exact: true }).click();
-    await expect(page.getByRole("link", { name: "Review checklist", exact: true })).toBeVisible();
-    await chooseRoot("Second parent");
-    await page.getByRole("button", { name: "Graph", exact: true }).click();
-    await expect(frame.getByRole("textbox")).toHaveValue("");
-    await expect(frame.getByRole("button", { name: /· Design a test ·/ })).toBeVisible();
+    await page.getByRole("button", { name: "Single task flow", exact: true }).click();
+    await expect(frame.getByText("Execution flow")).toBeVisible();
+    await page.getByRole("button", { name: "Breakdown overview", exact: true }).click();
+    await expect(frame.getByRole("button", { name: /· Second parent ·/ })).toBeVisible();
   } finally {
     await api.cleanup();
     await api.deleteWorkspace();

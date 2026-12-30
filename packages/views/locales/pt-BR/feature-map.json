@@ -92,8 +92,8 @@
       "keywords": "delivery efficiency, task board, collaboration boards"
     },
     "boards_missions": {
-      "purpose": "See how each parent task breaks into sub-tasks, in what order they run, and which agents work on them.",
-      "keywords": "task breakdown, parent tasks, missions, sub-tasks"
+      "purpose": "See how every task in the workspace breaks down: branching depth, owner distribution, and which branches are worth opening.",
+      "keywords": "task breakdown, parent tasks, missions, sub-tasks, owner distribution, breakdown depth"
     },
     "boards_agents": {
       "purpose": "Which agents hand work to each other, and how often.",
