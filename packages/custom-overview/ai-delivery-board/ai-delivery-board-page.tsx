@@ -6,6 +6,7 @@ import { ApiError } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { Bot, Layers, Maximize2, Minimize2, RefreshCw, Shield } from "@multica/ui/icons";
+import { cn } from "@multica/ui/lib/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   Select,
@@ -37,6 +38,7 @@ export function AiDeliveryBoardPage() {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const [workspace, setWorkspace] = useState("all");
+  const [period, setPeriod] = useState("today");
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,7 +48,7 @@ export function AiDeliveryBoardPage() {
   }, [access.ready, access.allowed, navigation, paths]);
 
   const query = useQuery({
-    ...aiDeliveryBoardOptions(wsId, timezone, workspace),
+    ...aiDeliveryBoardOptions(wsId, timezone, workspace, period),
     enabled: access.allowed && !!wsId,
   });
   const data = query.data;
@@ -175,6 +177,7 @@ export function AiDeliveryBoardPage() {
               workspaces={data.workspaces ?? []}
               onChange={setWorkspace}
             />
+            <PeriodControl value={period} onChange={setPeriod} />
             {data.summary ? (
               <span
                 className="min-w-0 flex-1 truncate text-caption text-muted-foreground"
@@ -280,6 +283,48 @@ function WorkspaceControl({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+const PERIOD_OPTIONS = [
+  { value: "today", key: "period_today" },
+  { value: "7d", key: "period_7" },
+  { value: "30d", key: "period_30" },
+  { value: "90d", key: "period_90" },
+] as const;
+
+function PeriodControl({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useAiDeliveryBoardT();
+  return (
+    <div
+      role="group"
+      aria-label={t(($) => $.period_label)}
+      className="inline-flex rounded-md bg-muted p-0.5"
+    >
+      {PERIOD_OPTIONS.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={value === option.value}
+          data-testid={`period-${option.value}`}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            "h-7 rounded-sm px-2.5 text-caption transition-colors outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+            value === option.value
+              ? "bg-card font-medium text-foreground shadow-surface"
+              : "text-muted-foreground",
+          )}
+        >
+          {t(($) => $[option.key])}
+        </button>
+      ))}
+    </div>
   );
 }
 
