@@ -129,6 +129,9 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 		})
 	}},
 	"mcp-servers/{serverId}":         {why: "a workspace MCP server"},
+	"groups/{groupId}":               {why: "a workspace WeLink notification recipient group"},
+	"policies/{policyId}":            {why: "a workspace WeLink notification policy"},
+	"agent/{agentId}":                {why: "a company silicon-board agent view keyed by agent id"},
 	"relays/{relayID}":               {why: "a workspace relay station"},
 	"machines/{daemonId}":            {why: "a workspace machine, keyed by its daemon id"},
 	"squads/{id}":                    {why: "a workspace squad"},

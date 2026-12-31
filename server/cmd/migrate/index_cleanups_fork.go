@@ -47,6 +47,7 @@ var forkConcurrentIndexCleanups = map[string]string{
 	"20261230033624_welink_log_workspace_page_idx":               "idx_welink_log_workspace_page",
 	"20261230033641_welink_log_attempt_idx":                      "idx_welink_log_attempt",
 	"20261230120100_attachment_feedback_comment_idx":             "idx_attachment_feedback_comment",
+	"20261230111956_welink_agent_notification_idem_idx":          "idx_welink_push_queue_agent_idem",
 }
 
 func withForkIndexCleanups(upstream map[string]string) map[string]string {
