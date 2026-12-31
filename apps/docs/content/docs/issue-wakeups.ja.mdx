@@ -197,6 +197,8 @@ multica issue wakeup create OPS-56 --until-status in_review --instruction "成�
 | `multica issue wakeup delete <タスク> <ウェイクアップ ID>` | ルールを削除し、まだ始まっていない実行を取り下げる |
 | `multica issue wakeup checkin <タスク> <ウェイクアップ ID> --note "..."` | 1～500 文字のメモでサイレントチェックを記録します。このルールが開始した、上記の条件を満たす実行だけが使えます。`update` でルールを置き換えると、元の実行にはコメントが必要です。 |
 
+同じエージェント実行で単発のイベントと予備タイマーを登録する場合は、両方の `create` に同じ `--dispatch-intent <uuid>` を指定し、対象と指示を揃えます。手動起動や再実行の前に新しい `--idempotency-key <uuid>` を決めます。応答がない場合は、まず `multica issue dispatch-receipt <issue> <uuid>` で結果を確認します。
+
 `list`、`get`、`runs` は `--output table` で表形式になります。ほかのコマンドは [CLI を使う](/cli)を参照してください。
 
 ## オートパイロットとの違い [#vs-autopilots]

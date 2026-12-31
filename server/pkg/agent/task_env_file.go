@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/multica-ai/multica/server/internal/custom/processbinding"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -34,6 +35,8 @@ const TaskEnvFileEnv = "MULTICA_TASK_ENV_FILE"
 var TaskEnvVolatileKeys = []string{
 	"MULTICA_TOKEN",
 	"MULTICA_TASK_ID",
+	"MULTICA_RECOVERY_RUNTIME",
+	"MULTICA_RECOVERY_CLAIM",
 	"MULTICA_TASK_CONFIG_ROOT",
 	"MULTICA_TASK_SLOT",
 	"MULTICA_AUTOPILOT_RUN_ID",
@@ -128,6 +131,7 @@ func writeTaskEnvFilePayload(path string, payload taskEnvFilePayload) error {
 		return fmt.Errorf("replace task env overlay: %w", err)
 	}
 	cleanupTmp = false
+	processbinding.Turn(path, payload.Env)
 	return nil
 }
 

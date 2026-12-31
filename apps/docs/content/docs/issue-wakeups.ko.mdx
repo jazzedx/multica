@@ -197,6 +197,8 @@ multica issue wakeup create OPS-56 --until-status in_review --instruction "결�
 | `multica issue wakeup delete <태스크> <깨우기 ID>` | 규칙을 삭제하고 아직 시작하지 않은 실행 거둬들이기 |
 | `multica issue wakeup checkin <태스크> <깨우기 ID> --note "..."` | 1~500자의 메모로 조용한 확인을 기록합니다. 이 규칙이 시작하고 위 조건을 만족하는 실행만 사용할 수 있습니다. `update`로 규칙을 교체하면 기존 실행은 댓글을 남겨야 합니다. |
 
+동일한 에이전트 실행에서 일회성 이벤트와 예비 타이머를 등록할 때는 두 `create` 명령에 동일한 `--dispatch-intent <uuid>`와 같은 대상 및 지시를 사용하세요. 수동 실행이나 재실행 전에 새 `--idempotency-key <uuid>`를 정하세요. 응답이 없으면 `multica issue dispatch-receipt <issue> <uuid>`로 결과를 먼저 확인하세요.
+
 `list`, `get`, `runs`에 `--output table`을 붙이면 표로 출력합니다. 다른 명령은 [CLI 사용](/cli)을 참고하세요.
 
 ## 오토파일럿과의 차이 [#vs-autopilots]

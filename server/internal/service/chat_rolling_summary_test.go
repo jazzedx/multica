@@ -557,7 +557,9 @@ func TestIsolatedProjectCheckinRetryPreservesForceFreshSession(t *testing.T) {
 	checkinTaskID := f.load(t).CheckinLastTaskID
 	f.fx.Exec(t, `UPDATE agent_task_queue SET status='running', started_at=now() WHERE id=$1`, checkinTaskID)
 
-	if _, err := f.Tasks.FailTask(t.Context(), checkinTaskID, "dial tcp: connection reset by peer", taskfailure.ReasonAgentProviderNetwork.String(), "ephemeral-checkin-1", "", "", false, "", ""); err != nil {
+	if _, _, err := f.Tasks.FailTaskWithTransition(t.Context(), checkinTaskID, protocol.TaskFailRequest{
+		Error: "dial tcp: connection reset by peer", FailureReason: taskfailure.ReasonAgentProviderNetwork.String(), SessionID: "ephemeral-checkin-1", NoToolCallsStarted: true,
+	}); err != nil {
 		t.Fatalf("FailTask on isolated check-in failed: %v", err)
 	}
 

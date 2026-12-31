@@ -364,7 +364,7 @@ func (h *Handler) updateIssueWithStatusGuard(ctx context.Context, workspaceID pg
 			}
 		}
 		if review != nil {
-			return review.record(ctx, q)
+			return review.record(ctx, q, current, issue)
 		}
 		return nil
 	})

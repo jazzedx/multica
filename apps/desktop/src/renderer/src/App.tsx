@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { RunDeliveryProvider } from "@multica/custom-overview/run-delivery";
 import { CoreProvider } from "@multica/core/platform";
 import { HTML_LANG, pickLocale, type SupportedLocale } from "@multica/core/i18n";
 import { useAuthStore } from "@multica/core/auth";
@@ -627,11 +628,9 @@ export default function App() {
                 apiUrl={runtimeConfigResult.config.apiUrl}
               />
             )}
-            {isEntityWindowContext(windowContext) ? (
-              <EntityWindowContent />
-            ) : (
-              <AppContent />
-            )}
+            <RunDeliveryProvider>
+              {isEntityWindowContext(windowContext) ? <EntityWindowContent /> : <AppContent />}
+            </RunDeliveryProvider>
             {/* Opt-in dev status bar; see "Dev Toolbar" in CONTRIBUTING.md. */}
             {import.meta.env.DEV &&
               import.meta.env.VITE_DEV_TOOLBAR &&

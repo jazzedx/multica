@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
 	"github.com/multica-ai/multica/server/internal/gitenv"
 	"github.com/multica-ai/multica/server/pkg/redact"
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
@@ -326,7 +327,7 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 		sawResult := turn.sawResult
 		resultIsError := turn.resultIsError
 		terminalReasonError := turn.terminalReasonError
-		finalStopReason := turn.finalStopReason
+		finalStopReason, evidence := turn.finalStopReason, turn.evidence
 		sawAsyncLaunch := turn.sawAsyncLaunch
 		backgroundPending := turn.background.pending()
 		sessionID := turn.sessionID
@@ -535,7 +536,7 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 
 		resCh <- Result{
 			Status:           finalStatus,
-			Output:           finalOutput,
+			Output:           runmetrics.VisibleDraft(finalOutput, finalStopReason, resultIsError, finalResultText, lastAssistantText),
 			Error:            finalError,
 			DurationMs:       duration.Milliseconds(),
 			SessionID:        reportedSessionID,
@@ -544,6 +545,8 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 			Parked:           parked,
 			ContextCompacted: contextCompacted,
 			StopReason:       finalStopReason,
+			RunOutputTokens:  runmetrics.TotalReported(usage, func(u TokenUsage) int64 { return u.OutputTokens }),
+			Evidence:         runmetrics.ClaudeLimits(evidence, b.cfg.Env, proc.cmd.Env),
 		}
 	}()
 
@@ -606,6 +609,7 @@ type claudeTurn struct {
 	// finalStopReason is the last result frame's raw API stop_reason, carried
 	// to Result.StopReason so the end reason survives past this adapter.
 	finalStopReason          string
+	evidence                 runmetrics.Evidence
 	contextCompacted         bool
 	sessionID                string
 	lastUsageResult          *claudeSDKMessage
@@ -786,7 +790,8 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 		t.finalResultText = msg.ResultText
 		t.resultIsError = msg.IsError
 		t.finalStopReason = msg.StopReason
-		t.terminalReasonError = claudeTerminalReasonFailure(msg.TerminalReason, msg.ResultText)
+		t.evidence = runmetrics.Claude(msg.Evidence, msg.Model)
+		t.terminalReasonError = runmetrics.StopFailure("claude", msg.StopReason, claudeTerminalReasonFailure(msg.TerminalReason, msg.ResultText))
 		if t.terminalReasonError == "" {
 			t.terminalReasonError = claudeRefusalFailure(msg.StopReason, t.sawRefusalNoFallback, msg.IsError, msg.ResultText)
 		}
@@ -1410,6 +1415,7 @@ func emitClaudeMCPWarnings(ch chan<- Message, raw json.RawMessage, warned map[cl
 // ── Claude SDK JSON types ──
 
 type claudeSDKMessage struct {
+	runmetrics.Evidence
 	MCPServers      json.RawMessage `json:"mcp_servers,omitempty"`
 	Type            string          `json:"type"`
 	Message         json.RawMessage `json:"message,omitempty"`

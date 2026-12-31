@@ -12,6 +12,9 @@ type ProcessIdentity struct {
 // and stop it after the one that started it died. See ObserveProcessGroups and
 // StopProcessGroup.
 type ProcessGroup struct {
+	TaskID       string `json:"task_id,omitempty"`
+	RuntimeID    string `json:"runtime_id,omitempty"`
+	DispatchedAt string `json:"dispatched_at,omitempty"`
 	// Owner is the process that started the group. While it lives, the group
 	// is its business.
 	Owner ProcessIdentity `json:"owner"`

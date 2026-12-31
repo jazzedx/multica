@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/spf13/cobra"
 )
@@ -605,7 +606,7 @@ func runRepoCheckout(cmd *cobra.Command, args []string) error {
 			}
 		}
 		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("checkout failed: %s%s", string(body), relayGitDeniedHint(resp.Header.Get(relayGitDeniedStageHeader)))
+			return fmt.Errorf("checkout failed: %s%s", runmetrics.CheckoutMessage(string(body), resp.Header.Get(relayGitDeniedStageHeader)), relayGitDeniedHint(resp.Header.Get(relayGitDeniedStageHeader)))
 		}
 		break
 	}
@@ -638,7 +639,7 @@ func relayGitDeniedHint(stage string) string {
 	case "project_repo":
 		hint = "this repository does not match the project's registered repositories or the connection the task was granted; check the project repository resources and the code host connection"
 	case "upstream_permission":
-		hint = "the code host refused the credential; check that the personal access token has the read_repository scope (write_repository to push) and that the member can access the project"
+		hint = "the code host refused the credential; check that the personal access token has the read_repository scope and that the member can access the project"
 	case "relay_forward":
 		hint = "the relay station could not forward the request; check that the station is online and has workspace connections enabled"
 	default:

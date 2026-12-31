@@ -159,6 +159,8 @@ multica issue runs MUL-123
 multica issue export MUL-123 -o MUL-123-context.md
 ```
 
+The `LAST/RUN/CAP` column in `multica issue runs` shows output tokens for the last turn, the run total and the confirmed output limit. A dash means the runtime did not report a value. An `output_limit` failure keeps any visible draft separate from completed work and does not retry automatically. Use `--output json` to inspect the reported limits and their source.
+
 `multica issue export MUL-123` writes the task context as a Markdown handoff file for another Agent CLI: the issue fields and description, project, workflow step instructions, sub-issues, comment threads and recent runs. Pass `-o <path>` to save it to a file, or omit it to write to stdout.
 
 `multica issue search` matches titles, descriptions, and comments. In a workspace with many comments, the comments may not all be searched in time. The command then lists the title and description matches and prints a note on stderr; with `--output json`, the result carries `"comments_incomplete": true`. An issue that matches only in a comment may be missing, so narrow the search with `--project <project-id>` or try again later.
@@ -180,6 +182,9 @@ multica issue run-messages <task-id> --issue MUL-123
 multica issue cancel-task <task-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123 --fresh
+multica issue rerun-task <run-id> --issue MUL-123 --idempotency-key <uuid>
+multica issue dispatch-receipt MUL-123 <uuid>
+multica issue dispatch-receipt MUL-123 <run-id> --run
 ```
 
 Add a comment to a run that is still working, instead of queueing a follow-up run (only runs that accept additional messages; you can steer an agent exactly when your comment could start it):

@@ -17,6 +17,7 @@ import {
   useInboxUnreadCount,
 } from "./queries";
 import {
+  INBOX_REFRESH_DEBOUNCE_MS,
   onInboxInvalidate,
   onInboxNew,
   onInboxSummaryInvalidate,
@@ -38,7 +39,10 @@ import {
  */
 
 vi.mock("../hooks", () => ({ useWorkspaceId: () => "ws-1" }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const WS = "ws-1";
 // Deterministic, so this is a fixed set of interleavings. Seeds 242, 244 and
@@ -118,9 +122,9 @@ class FakeServer {
   }
 }
 
-async function tick() {
+async function tick(ms = 1) {
   await act(async () => {
-    await new Promise((r) => setTimeout(r, 0));
+    await vi.advanceTimersByTimeAsync(ms);
   });
 }
 
@@ -131,6 +135,8 @@ function unreadIn(list: InboxItem[] | undefined) {
 it.each(SEEDS)(
   "badge converges on the listed unread rows (seed %i)",
   async (seed) => {
+    // A slow worker must not fire the read debounce at a different step.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const rand = mulberry32(seed);
     const server = new FakeServer();
     for (const issue of ["i1", "i2", "i3"]) server.notify(issue);
@@ -230,15 +236,18 @@ it.each(SEEDS)(
         for (let i = 0; i < 4; i++) await tick();
       }
       void flushCoalescedRefresh(qc, WS);
-      await tick();
-      while (pending.length) await act(async () => pending.shift()!());
-      for (let i = 0; i < 6; i++) await tick();
-
       const truth = server.unread();
-      expect({
-        badge: shell.result.current.badge,
-        listed: unreadIn(page.result.current).length,
-      }).toEqual({ badge: truth, listed: truth });
+      // Check stale replies before a later read refresh could mask them,
+      // then verify the same invariant after the debounce has fired.
+      for (const elapsed of [1, INBOX_REFRESH_DEBOUNCE_MS]) {
+        await tick(elapsed);
+        while (pending.length) await act(async () => pending.shift()!());
+        for (let i = 0; i < 6; i++) await tick();
+        expect({
+          badge: shell.result.current.badge,
+          listed: unreadIn(page.result.current).length,
+        }).toEqual({ badge: truth, listed: truth });
+      }
     } finally {
       for (const release of pending) release();
       page?.unmount();

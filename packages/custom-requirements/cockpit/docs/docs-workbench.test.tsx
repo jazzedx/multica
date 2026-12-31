@@ -4773,14 +4773,13 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     expect(head.textContent).toContain("跨端消息已读同步");
     expect(head.textContent).toContain("REQ-0241 · 需求调研");
 
-    await waitFor(() =>
-      expect(container.querySelectorAll("[data-epic-gate-step]")).toHaveLength(4),
-    );
-    const steps = container.querySelectorAll("[data-epic-gate-step]");
-    expect(steps).toHaveLength(4);
-    expect(
-      container.querySelector('[data-epic-gate-step="gate_2"]')?.getAttribute("data-epic-gate-state"),
-    ).toBe("done");
+    // All four steps mount before the timeline supplies the approval.
+    await waitFor(() => {
+      expect(container.querySelectorAll("[data-epic-gate-step]")).toHaveLength(4);
+      expect(
+        container.querySelector('[data-epic-gate-step="gate_2"]')?.getAttribute("data-epic-gate-state"),
+      ).toBe("done");
+    });
     expect(
       container.querySelector('[data-epic-gate-step="gate_3"]')?.getAttribute("data-epic-gate-state"),
     ).toBe("now");

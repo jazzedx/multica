@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/custom/issueexport"
+	"github.com/multica-ai/multica/server/internal/custom/runevidence"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -196,7 +197,7 @@ func (h *Handler) buildIssueExportDocument(ctx context.Context, issue db.Issue, 
 			Status:      task.Status,
 			StartedAt:   timestampToString(task.StartedAt),
 			CompletedAt: timestampToString(task.CompletedAt),
-			Error:       textValue(task.Error),
+			Error:       ptrValue(runevidence.SafeError(task.Error, runevidence.ForRow(task, false))),
 			Attempt:     task.Attempt,
 		})
 	}

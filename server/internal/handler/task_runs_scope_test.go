@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"github.com/multica-ai/multica/server/internal/custom/runevidence/runcheck"
 	"net/http"
 	"os"
 	"sort"
@@ -626,4 +627,9 @@ func TestListTasksByIssueFamilyScopePayloadStaysLean(t *testing.T) {
 			t.Errorf("family row missing %q", key)
 		}
 	}
+}
+
+func TestIssueTimelineOutcomeParity(t *testing.T) {
+	f := newFamilyFixture(t)
+	runcheck.Timeline(t, f.childA, f.task(t, f.childA, "running"), f.task(t, f.childA, "running"), completeTaskRequest, runsRequest)
 }

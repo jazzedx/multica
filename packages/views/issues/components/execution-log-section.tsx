@@ -1,5 +1,6 @@
 "use client";
 
+import { RunExtension } from "../../common/run-extension";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Loader2, Maximize2, Square } from "@multica/ui/icons";
@@ -530,17 +531,19 @@ function PastRow({ task, issueId, showIssue = false }: { task: AgentTask; issueI
             {canRetryRun(task) && <RetryRunButton task={task} issueId={issueId} />}
           </RowActions>
         </div>
-        {reason && (
-          <p className="break-words text-micro text-muted-foreground">
-            {agentName && (
-              <>
-                {agentName}
-                <span className="text-faint-foreground"> · </span>
-              </>
-            )}
-            <span className={task.status === "failed" ? "text-destructive" : undefined}>{reason}</span>
-          </p>
-        )}
+        <RunExtension task={task} area="summary">
+          {reason && (
+            <p className="break-words text-micro text-muted-foreground">
+              {agentName && (
+                <>
+                  {agentName}
+                  <span className="text-faint-foreground"> · </span>
+                </>
+              )}
+              <span className={task.status === "failed" ? "text-destructive" : undefined}>{reason}</span>
+            </p>
+          )}
+        </RunExtension>
       </div>
     </RowShell>
   );

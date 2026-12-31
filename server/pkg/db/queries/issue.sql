@@ -689,6 +689,12 @@ cleared_task_context_receipts AS (
 ),
 -- task_phase_timing / task_phase_usage have no FK either, and carry issue_id
 -- for exactly this sweep.
+cleared_dispatch_receipts AS (
+    DELETE FROM run_dispatch_receipt WHERE workspace_id = $2 AND issue_id IN (SELECT target.id FROM target)
+),
+cleared_run_delivery_revisions AS (
+    DELETE FROM run_delivery_revision WHERE workspace_id = $2 AND issue_id IN (SELECT target.id FROM target)
+),
 cleared_task_phase_timings AS (
     DELETE FROM task_phase_timing WHERE issue_id IN (SELECT target.id FROM target)
 ),

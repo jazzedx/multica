@@ -159,6 +159,8 @@ multica issue runs MUL-123
 multica issue export MUL-123 -o MUL-123-context.md
 ```
 
+La colonne `LAST/RUN/CAP` de `multica issue runs` indique les jetons de sortie du dernier tour, le total de l’exécution et la limite de sortie confirmée. Un tiret signale une valeur non communiquée. En cas d’échec `output_limit`, le brouillon visible est conservé sans être considéré comme livré. Aucune nouvelle tentative automatique ne démarre. Ajoutez `--output json` pour consulter les limites signalées et leur source.
+
 `multica issue export MUL-123` produit le contexte de la tâche en fichier Markdown de reprise pour une autre Agent CLI : champs et description de la tâche, projet, instructions de l'étape du workflow, sous-tâches, fils de commentaires et dernières exécutions. Utilisez `-o <chemin>` pour l'enregistrer, ou omettez-le pour écrire sur la sortie standard.
 
 `multica issue search` cherche dans les titres, les descriptions et les commentaires. Dans un espace de travail qui compte beaucoup de commentaires, il arrive que tous ne puissent pas être parcourus à temps. La commande affiche alors les tâches trouvées par titre et description, avec un avertissement sur stderr ; avec `--output json`, le résultat contient `"comments_incomplete": true`. Une tâche qui ne correspond que par un commentaire peut manquer : restreignez la recherche avec `--project <project-id>` ou réessayez plus tard.
@@ -180,6 +182,9 @@ multica issue run-messages <task-id> --issue MUL-123
 multica issue cancel-task <task-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123 --fresh
+multica issue rerun-task <run-id> --issue MUL-123 --idempotency-key <uuid>
+multica issue dispatch-receipt MUL-123 <uuid>
+multica issue dispatch-receipt MUL-123 <run-id> --run
 ```
 
 Ajouter un commentaire à une exécution encore en cours, au lieu de mettre une exécution de suivi en file d'attente (uniquement les exécutions qui acceptent des messages supplémentaires, et seulement pour un agent que votre commentaire pourrait démarrer) :

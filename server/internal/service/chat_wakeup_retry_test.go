@@ -82,7 +82,9 @@ func TestChatWakeupAutoRetryAfterCheckIn(t *testing.T) {
 			if _, err := f.svc.CheckIn(ctx, first, w.ID, "Still building"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.svc.Tasks.FailTask(ctx, first.ID, "provider connection closed mid-response", "", "", "", "agent_error.provider_network", false, "", ""); err != nil {
+			if _, _, err := f.svc.Tasks.FailTaskWithTransition(ctx, first.ID, protocol.TaskFailRequest{
+				Error: "provider connection closed mid-response", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+			}); err != nil {
 				t.Fatal(err)
 			}
 

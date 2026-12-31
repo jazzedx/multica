@@ -15,9 +15,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
 	"github.com/multica-ai/multica/server/internal/daemon/repocache"
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
 	"github.com/multica-ai/multica/server/internal/util"
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
 
 // HealthResponse is returned by the daemon's local health endpoint.
@@ -925,9 +927,9 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 			if errors.Is(err, ErrRepoNotConfigured) {
 				statusCode = http.StatusBadRequest
 			}
-			d.logger.Error("repo checkout readiness failed", "workspace_id", req.WorkspaceID, "url", req.URL, "error", err)
+			d.logger.Error("repo checkout readiness failed", "workspace_id", req.WorkspaceID, "error", runmetrics.CheckoutMessage(err.Error(), ""))
 			d.writeRelayGitDeniedStage(w, r, req.WorkspaceID, req.TaskID, req.URL, err)
-			http.Error(w, err.Error(), statusCode)
+			http.Error(w, runmetrics.CheckoutMessage(err.Error(), w.Header().Get(relayprotocol.GitDeniedStageHeader)), statusCode)
 			return
 		}
 		req.URL = registeredURL
@@ -1113,9 +1115,9 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			d.logger.Error("repo checkout failed", "url", req.URL, "error", err)
+			d.logger.Error("repo checkout failed", "error", runmetrics.CheckoutMessage(err.Error(), ""))
 			d.writeRelayGitDeniedStage(w, r, req.WorkspaceID, req.TaskID, req.URL, err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, runmetrics.CheckoutMessage(err.Error(), w.Header().Get(relayprotocol.GitDeniedStageHeader)), http.StatusInternalServerError)
 			return
 		}
 

@@ -15,6 +15,7 @@ func timelineTask(r db.ListIssueTimelineTasksRow) db.AgentTaskQueue {
 		StartedAt:            r.StartedAt,
 		CompletedAt:          r.CompletedAt,
 		Result:               r.Result,
+		Outcome:              r.Outcome,
 		Error:                r.Error,
 		CreatedAt:            r.CreatedAt,
 		Context:              r.Context,

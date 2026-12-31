@@ -159,6 +159,8 @@ multica issue runs MUL-123
 multica issue export MUL-123 -o MUL-123-context.md
 ```
 
+`multica issue runs` 的 `LAST/RUN/CAP` 列依次显示末轮输出量、整次运行的累计输出量和已确认的输出上限，单位为 Token。短横线表示未上报。运行因 `output_limit` 失败时，可见草稿会保留，不会自动重试或算作交付。加上 `--output json` 可查看已上报的上限及来源。
+
 `multica issue export MUL-123` 会把任务上下文导出为便于在其他 Agent CLI 继续执行的 Markdown 文件，包含任务字段与描述、项目、工作流步骤指令、子任务、评论串和最近的运行记录。用 `-o <路径>` 保存到文件，不传则输出到标准输出。
 
 `multica issue search` 会搜索标题、描述和评论。工作区评论很多时，可能来不及搜完全部评论。这时命令只列出标题和描述匹配的任务，并在 stderr 给出提示；使用 `--output json` 时，结果里会带上 `"comments_incomplete": true`。只在评论里匹配的任务可能没有列出，可以用 `--project <project-id>` 缩小范围，或稍后再试。
@@ -180,6 +182,9 @@ multica issue run-messages <task-id> --issue MUL-123
 multica issue cancel-task <task-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123 --fresh
+multica issue rerun-task <run-id> --issue MUL-123 --idempotency-key <uuid>
+multica issue dispatch-receipt MUL-123 <uuid>
+multica issue dispatch-receipt MUL-123 <run-id> --run
 ```
 
 把评论插话到仍在进行中的运行，而不是排队一个后续运行（仅限支持插话的运行；你的评论能启动哪个智能体，就能向它插话）：

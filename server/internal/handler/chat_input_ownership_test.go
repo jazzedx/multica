@@ -485,7 +485,8 @@ func TestFailTask_ChatRetryInheritsInputOwnerAndPriority(t *testing.T) {
 	ctx := context.Background()
 	agentID, sessionID, _, _ := setupDirectChatSession(t, ctx, "retry chat")
 	rootID := sendDirectChat(t, ctx, agentID, sessionID, "root question")
-	markTaskRunning(t, ctx, rootID)
+	// A connectivity loss before launch can retry with the same input owner.
+	dbfx.Exec(t, `UPDATE agent_task_queue SET status='dispatched', dispatched_at=now() WHERE id=$1`, rootID)
 
 	if _, err := testHandler.TaskService.FailTask(ctx, parseUUID(rootID), "runtime went away", "", "", "", "runtime_offline", false, "", ""); err != nil {
 		t.Fatalf("fail task: %v", err)

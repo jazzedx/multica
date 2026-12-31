@@ -47,6 +47,7 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 | `LOG_LEVEL` | 应用默认 | 日志级别 |
 | `MULTICA_SHUTDOWN_HOLD_DURATION` | `0` | 收到终止信号后，开始优雅退出前等待多久 |
 | `MULTICA_RUNTIME_RECONNECT_GRACE` | `3h` | 运行时离线后可重新连接且不终止在途运行的宽限时间；低于 `150s` 时按 `150s` 处理 |
+| `MULTICA_DISPATCH_QUOTA_SCOPES` | 空（关闭） | 管理员核实的共享额度范围，使用 JSON 数组。每项填写 `workspace_id`、`scope_id`、`provider`、`model`、`runtime_ids`、`verified_at`。服务商明确拒绝额度后，只暂停同一范围内的新任务。换模型还需要管理员在 `approved_replacements` 中核准，并由原发起人确认。 |
 | `MULTICA_AUTOPILOT_SCHEDULE_JITTER` | `0`（关闭） | 如果 cron 的分钟字段包含 0 或 30，每次触发都会加上由触发器 ID 决定的固定延迟。延迟大于等于零且小于设置的 Go 时长（如 `4m`）。其他时间表不受影响。 |
 | `MULTICA_REVIEW_REMINDER_WORKSPACE_ID` | 空（关闭） | 开启[评审提醒](/inbox)的工作区 ID，多个用英文逗号分隔。新加入的工作区里，已经等待评审满 48 小时的任务会马上开始提醒，每 5 分钟最多 100 个 |
 | `FF_LOCAL_SEARCH_INDEX` | `on` | Web 和 Desktop 为每个工作区维护本地搜索索引。评论总量超过 16 MiB 的任务只索引任务本身，本地搜索搜不到这些评论里的内容。设为 `off` 可切回由服务端搜索 |

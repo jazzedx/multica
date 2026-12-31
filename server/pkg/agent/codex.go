@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
 	"github.com/multica-ai/multica/server/pkg/awakeclock"
 	"github.com/multica-ai/multica/server/pkg/redact"
 )
@@ -1957,6 +1958,9 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			proc.Alive() &&
 			runCtx.Err() == nil
 
+		c.usageMu.Lock()
+		observation := c.observation
+		c.usageMu.Unlock()
 		var u TokenUsage
 		var cleanupConfirmed bool
 		if parked {
@@ -2090,13 +2094,16 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 		}
 
 		resCh <- Result{
-			Status:                       finalStatus,
-			Output:                       finalOutput,
-			Error:                        finalError,
-			SessionID:                    threadID,
-			DurationMs:                   duration.Milliseconds(),
-			Usage:                        usageMap,
-			QuotaRefusedModel:            quotaRefusedModel,
+			Status:               finalStatus,
+			Output:               finalOutput,
+			Error:                finalError,
+			SessionID:            threadID,
+			DurationMs:           duration.Milliseconds(),
+			Usage:                usageMap,
+			QuotaRefusedModel:    quotaRefusedModel,
+			Evidence:             observation.Evidence,
+			LastTurnOutputTokens: observation.Last, RunOutputTokens: observation.Total,
+			ResumeConfirmed:              resumed && opts.ResumeSessionID != "",
 			Parked:                       parked,
 			ContextCompacted:             c.contextCompacted.Load(),
 			codexStartupRefreshRetrySafe: startupRefreshRetrySafe,
@@ -2873,6 +2880,7 @@ type codexClient struct {
 	// duplicate delivery idempotent while retaining multi-response turns.
 	usageTotal    codexRawTokenUsage
 	usageTotalSet bool
+	observation   runmetrics.Snapshot
 
 	// Per-turn background work, reset in attachTurnHooks. openCommands holds
 	// commands (v2 item id or legacy call_id) that started without finishing;
@@ -4641,6 +4649,7 @@ func (c *codexClient) updateThreadTokenUsage(params map[string]any) {
 	u := codexTokenUsage(delta)
 	c.usage.InputTokens += u.InputTokens
 	c.usage.OutputTokens += u.OutputTokens
+	c.observation.ObserveCodex(turnID, tokenUsage, last, c.usage.OutputTokens)
 	c.usage.CacheReadTokens += u.CacheReadTokens
 	c.usage.CacheWriteTokens += u.CacheWriteTokens
 	c.usageMu.Unlock()

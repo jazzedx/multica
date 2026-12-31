@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/multica-ai/multica/server/internal/custom/runrecovery"
 	"slices"
 	"strings"
 	"time"
@@ -600,6 +601,11 @@ func (s *IssueWakeupService) reserveForRun(ctx context.Context, q *db.Queries, i
 			return nil, nil, nil
 		}
 		return nil, nil, q.ReleaseWakeupReceipts(ctx, held)
+	}
+	if independent, e := runrecovery.IndependentRule(ctx, q, w); e != nil {
+		return nil, nil, e
+	} else if !independent {
+		return release()
 	}
 	if onceAlreadyStarted || len(receipts) == 0 || !active || w.DisabledAt.Valid || w.IssueID != task.IssueID {
 		return release()

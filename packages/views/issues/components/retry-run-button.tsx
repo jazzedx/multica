@@ -16,6 +16,7 @@ import { useSharedAgentOutcomeT } from "../shared-agent-outcome/i18n";
 
 /** Retry only makes sense for terminal-but-not-success runs that weren't switched away or withdrawn. */
 export function canRetryRun(task: AgentTask): boolean {
+  if (task.outcome?.retry_allowed === false || task.stop_reason_class === "output_limit" || task.outcome?.stop_reason_class === "output_limit") return false;
   return (task.status === "failed" || task.status === "cancelled") && !task.reassigned_to_task_id && !isWithdrawnWakeupRun(task);
 }
 

@@ -126,6 +126,10 @@ vi.mock("@multica/core/modals", () => ({
   },
 }));
 
+// These shell fixtures render the cockpit signed out. The step card has
+// separate tests with a viewer and a fully scoped API response.
+vi.mock("@multica/core/auth", () => ({ useAuthStore: () => null }));
+
 vi.mock("@multica/core/paths", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@multica/core/paths")>();
   return {

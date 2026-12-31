@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
 )
 
 // Backend is the unified interface for executing prompts via coding agents.
@@ -385,6 +387,7 @@ const CostUSDTicksPerUSD = 10_000_000_000
 
 // Result is the final outcome after an agent session completes.
 type Result struct {
+	Evidence   runmetrics.Evidence
 	Status     string // "completed", "failed", "aborted", "timeout", "cancelled"
 	Output     string // final user-facing output selected by the backend
 	Error      string // error message if failed
@@ -443,6 +446,8 @@ type Result struct {
 	// shouldRetryWithFreshSession, where "was this run a resume?" is already
 	// known. Do not encode it here.
 	ResumeRejected bool
+	// ResumeConfirmed requires a positive provider acknowledgement, never an echoed ID.
+	ResumeConfirmed bool
 	// ResumeRejectedTransient is positive evidence that this run's requested
 	// resume cannot proceed right now, but the session itself remains healthy.
 	// The daemon may use a fresh session for this turn, but must not retire the

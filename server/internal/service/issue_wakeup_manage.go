@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/multica-ai/multica/server/internal/custom/runrecovery"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -108,6 +109,9 @@ func (s *IssueWakeupService) triggerWithKey(ctx context.Context, issueID, id, me
 	receipt, err := q.RecordWakeupReceipt(ctx, db.RecordWakeupReceiptParams{ID: dbid.NewV7(), WakeupID: w.ID, Revision: w.Revision, EventKey: key, EventType: wakeupManualEventType, Payload: payload})
 	if err != nil {
 		return err
+	}
+	if replay, e := runrecovery.ReserveManual(ctx, q, w, member, idempotencyKey, receipt); e != nil || replay {
+		return e
 	}
 	if idempotencyKey != "" && receipt.ProcessedAt.Valid {
 		// This key already produced (and settled) a run: do not dispatch again.

@@ -443,7 +443,9 @@ func TestChatSupplementRetryClaimKeepsColdInputAndOmitsResumedGuidance(t *testin
 			req := withURLParams(newOwnerDaemonRequest(http.MethodPost, "/ack", map[string]any{"delivered": true}), "taskId", taskID, "commentId", sent.MessageID)
 			testutil.Call(t, testHandler.AckTaskSupplement, req).Want(http.StatusOK)
 			sendChatGuidance(t, sessionID, map[string]any{"steer": true, "content": "pending guidance"})
-			if _, err := testHandler.TaskService.FailTask(t.Context(), parseUUID(taskID), "connection reset", "provider-session", "/work", "", "agent_error.provider_network", false, "", ""); err != nil {
+			if _, _, err := testHandler.TaskService.FailTaskWithTransition(t.Context(), parseUUID(taskID), protocol.TaskFailRequest{
+				Error: "connection reset", SessionID: "provider-session", WorkDir: "/work", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+			}); err != nil {
 				t.Fatal(err)
 			}
 			if !sameSession {
@@ -486,7 +488,9 @@ func TestChatSupplementRetryKeepsInputAndOrder(t *testing.T) {
 				activeID := rootID
 				fail := func(taskID string) db.AgentTaskQueue {
 					t.Helper()
-					if _, err := testHandler.TaskService.FailTask(t.Context(), parseUUID(taskID), "connection reset", "", "", "", "agent_error.provider_network", false, "", ""); err != nil {
+					if _, _, err := testHandler.TaskService.FailTaskWithTransition(t.Context(), parseUUID(taskID), protocol.TaskFailRequest{
+						Error: "connection reset", SessionID: "", WorkDir: "", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+					}); err != nil {
 						t.Fatal(err)
 					}
 					var childID string
@@ -545,7 +549,9 @@ func TestChatSupplementExhaustedRetryQueuesGuidance(t *testing.T) {
 	sessionID, taskID, _ := newChatSupplementFixture(t, true)
 	dbfx.Exec(t, `UPDATE agent_task_queue SET attempt=3 WHERE id=$1`, taskID)
 	sent := sendChatGuidance(t, sessionID, map[string]any{"steer": true, "content": "next turn after the failure"})
-	if _, err := testHandler.TaskService.FailTask(t.Context(), parseUUID(taskID), "connection reset", "", "", "", "agent_error.provider_network", false, "", ""); err != nil {
+	if _, _, err := testHandler.TaskService.FailTaskWithTransition(t.Context(), parseUUID(taskID), protocol.TaskFailRequest{
+		Error: "connection reset", SessionID: "", WorkDir: "", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	var nextID string
@@ -576,6 +582,8 @@ func TestChatSupplementDaemonRecoveryRetainsRetryInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Only pre-launch recovery may replay the input batch.
+	dbfx.Exec(t, `UPDATE agent_task_queue SET status='dispatched', started_at=NULL, prepare_lease_expires_at=NULL WHERE id=$1`, taskID)
 	failed, err := testHandler.TaskService.RecoverOrphanedTasksForRuntime(t.Context(), task.RuntimeID)
 	if err != nil {
 		t.Fatal(err)

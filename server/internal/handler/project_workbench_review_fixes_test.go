@@ -1430,7 +1430,9 @@ func TestProjectWorkbench_NetworkRetryInterleavedWithLeadSwap_Bidirectional(t *t
 		}), testUserID), "id", proj.ID)).Want(http.StatusOK)
 
 		// A encounters network disconnect (retryable provider_network).
-		if _, err := h.TaskService.FailTask(ctx, parseUUID(taskA), "connection reset", "sess-a", "/tmp/a", "", "agent_error.provider_network", false, "", ""); err != nil {
+		if _, _, err := h.TaskService.FailTaskWithTransition(ctx, parseUUID(taskA), protocol.TaskFailRequest{
+			Error: "connection reset", SessionID: "sess-a", WorkDir: "/tmp/a", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+		}); err != nil {
 			t.Fatalf("FailTask: %v", err)
 		}
 
@@ -1488,7 +1490,9 @@ func TestProjectWorkbench_NetworkRetryInterleavedWithLeadSwap_Bidirectional(t *t
 			"lead_agent_id": agentNoRT,
 		}), testUserID), "id", proj.ID)).Want(http.StatusOK)
 
-		if _, err := h.TaskService.FailTask(ctx, parseUUID(taskA), "connection reset", "sess-a", "/tmp/a", "", "agent_error.provider_network", false, "", ""); err != nil {
+		if _, _, err := h.TaskService.FailTaskWithTransition(ctx, parseUUID(taskA), protocol.TaskFailRequest{
+			Error: "connection reset", SessionID: "sess-a", WorkDir: "/tmp/a", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+		}); err != nil {
 			t.Fatalf("FailTask: %v", err)
 		}
 
@@ -1524,7 +1528,9 @@ func TestProjectWorkbench_NetworkRetryInterleavedWithLeadSwap_Bidirectional(t *t
 		}), testUserID), "sessionId", sessionID)).Want(http.StatusCreated).JSON(&pendSup)
 
 		// Disconnect FIRST -> creates retry child on A with chat_input_task_id = taskRoot.
-		if _, err := h.TaskService.FailTask(ctx, parseUUID(taskRoot), "connection reset", "sess-a-old", "/tmp/a-old", "", "agent_error.provider_network", false, "", ""); err != nil {
+		if _, _, err := h.TaskService.FailTaskWithTransition(ctx, parseUUID(taskRoot), protocol.TaskFailRequest{
+			Error: "connection reset", SessionID: "sess-a-old", WorkDir: "/tmp/a-old", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+		}); err != nil {
 			t.Fatalf("FailTask: %v", err)
 		}
 
@@ -1587,7 +1593,9 @@ func TestProjectWorkbench_NetworkRetryInterleavedWithLeadSwap_Bidirectional(t *t
 			"content": "Unclaimed supplement on deferred retry", "steer": true,
 		}), testUserID), "sessionId", sessionID)).Want(http.StatusCreated).JSON(&pendSup)
 
-		if _, err := h.TaskService.FailTask(ctx, parseUUID(taskRoot), "connection reset", "sess-a", "/tmp/a", "", "agent_error.provider_network", false, "", ""); err != nil {
+		if _, _, err := h.TaskService.FailTaskWithTransition(ctx, parseUUID(taskRoot), protocol.TaskFailRequest{
+			Error: "connection reset", SessionID: "sess-a", WorkDir: "/tmp/a", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+		}); err != nil {
 			t.Fatalf("FailTask: %v", err)
 		}
 		var deferredCount int
@@ -2009,7 +2017,9 @@ func TestProjectWorkbench_DisconnectRetryAndLeadSwap_ConfirmedSupplementInHandof
 		testutil.Call(t, h.UpdateProject, withURLParam(withMemberEvalCtx(t, newRequest(http.MethodPut, "/api/projects/"+proj.ID, map[string]any{
 			"lead_agent_id": agentB,
 		}), testUserID), "id", proj.ID)).Want(http.StatusOK)
-		if _, err := h.TaskService.FailTask(ctx, parseUUID(taskRoot), "connection reset", "sess-a", "/tmp/a", "", "agent_error.provider_network", false, "", ""); err != nil {
+		if _, _, err := h.TaskService.FailTaskWithTransition(ctx, parseUUID(taskRoot), protocol.TaskFailRequest{
+			Error: "connection reset", SessionID: "sess-a", WorkDir: "/tmp/a", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+		}); err != nil {
 			t.Fatalf("FailTask: %v", err)
 		}
 
@@ -2036,7 +2046,9 @@ func TestProjectWorkbench_DisconnectRetryAndLeadSwap_ConfirmedSupplementInHandof
 		h, proj, _, taskRoot, _, agentB, rtA, rtB, rootText, s1Text, s2Text := setupConfirmedAndPending(t, "drop-then-swap")
 
 		// Disconnect FIRST -> creates retry child on A with chat_input_task_id = taskRoot.
-		if _, err := h.TaskService.FailTask(ctx, parseUUID(taskRoot), "connection reset", "sess-a", "/tmp/a", "", "agent_error.provider_network", false, "", ""); err != nil {
+		if _, _, err := h.TaskService.FailTaskWithTransition(ctx, parseUUID(taskRoot), protocol.TaskFailRequest{
+			Error: "connection reset", SessionID: "sess-a", WorkDir: "/tmp/a", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+		}); err != nil {
 			t.Fatalf("FailTask: %v", err)
 		}
 		// Swap A -> B AFTER retry was created.
@@ -2070,7 +2082,9 @@ func TestProjectWorkbench_DisconnectRetryAndLeadSwap_ConfirmedSupplementInHandof
 		h, _, sessionID, taskRoot, _, _, rtA, _, rootText, s1Text, s2Text := setupConfirmedAndPending(t, "same-lead-cold")
 
 		// Fail with no saved provider session so same Lead A cold-starts on retry.
-		if _, err := h.TaskService.FailTask(ctx, parseUUID(taskRoot), "connection reset", "", "", "", "agent_error.provider_network", false, "", ""); err != nil {
+		if _, _, err := h.TaskService.FailTaskWithTransition(ctx, parseUUID(taskRoot), protocol.TaskFailRequest{
+			Error: "connection reset", SessionID: "", WorkDir: "", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+		}); err != nil {
 			t.Fatalf("FailTask: %v", err)
 		}
 		dbfx.Exec(t, `UPDATE chat_session SET session_id = NULL, work_dir = NULL WHERE id = $1`, sessionID)
@@ -2095,7 +2109,9 @@ func TestProjectWorkbench_DisconnectRetryAndLeadSwap_ConfirmedSupplementInHandof
 			ON CONFLICT (chat_session_id, agent_id) DO UPDATE SET runtime_id = EXCLUDED.runtime_id, session_id = EXCLUDED.session_id, work_dir = EXCLUDED.work_dir
 		`, sessionID, agentB, rtB)
 
-		if _, err := h.TaskService.FailTask(ctx, parseUUID(taskRoot), "connection reset", "sess-a", "/tmp/a", "", "agent_error.provider_network", false, "", ""); err != nil {
+		if _, _, err := h.TaskService.FailTaskWithTransition(ctx, parseUUID(taskRoot), protocol.TaskFailRequest{
+			Error: "connection reset", SessionID: "sess-a", WorkDir: "/tmp/a", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+		}); err != nil {
 			t.Fatalf("FailTask: %v", err)
 		}
 		testutil.Call(t, h.UpdateProject, withURLParam(withMemberEvalCtx(t, newRequest(http.MethodPut, "/api/projects/"+proj.ID, map[string]any{
@@ -2121,7 +2137,7 @@ func TestProjectWorkbench_DisconnectRetryAndLeadSwap_ConfirmedSupplementInHandof
 
 // TestProjectWorkbench_DaemonRestartRecovery_ClearAndRebindSameLeadSuppressesRetry
 // verifies Round 6 Must-fix (P1): when a daemon restarts while Lead A is
-// running and RecoverOrphanedTasksForRuntime marks the turn failed BEFORE
+// preparing and RecoverOrphanedTasksForRuntime marks the turn failed BEFORE
 // HandleFailedTasks -> MaybeRetryFailedTask runs, clearing Lead and re-binding
 // Lead A must suppress the pending auto-retry for BOTH zero-supplement turns
 // and turns whose supplements were all already delivered, while normal recovery
@@ -2201,6 +2217,9 @@ func TestProjectWorkbench_DaemonRestartRecovery_ClearAndRebindSameLeadSuppresses
 				return body.Task
 			}
 
+			// Model a dispatch that accepted guidance but did not launch a worker.
+			// A started worker without process evidence cannot be replayed.
+			dbfx.Exec(t, `UPDATE agent_task_queue SET status='dispatched', started_at=NULL, prepare_lease_expires_at=NULL WHERE id=$1`, taskID)
 			if c.clearAndRebindSame {
 				// Step 1 of RecoverOrphanedTasks: daemon restart marks T1 failed
 				// with runtime_recovery before retry scheduling runs.
@@ -2245,14 +2264,14 @@ func TestProjectWorkbench_DaemonRestartRecovery_ClearAndRebindSameLeadSuppresses
 					}
 				}
 			} else {
-				// Control: normal daemon restart recovery without Lead clear retries once.
-				var recoverResp struct {
-					Orphaned int `json:"orphaned"`
-					Retried  int `json:"retried"`
+				// Exercise the same trusted service-level settlement as the preceding
+				// branch. A bare daemon POST no longer proves a started worker exited.
+				failedRows, err := h.TaskService.RecoverOrphanedTasksForRuntime(ctx, parseUUID(rtA))
+				if err != nil || len(failedRows) != 1 {
+					t.Fatalf("recovery rows=%d err=%v", len(failedRows), err)
 				}
-				testutil.Call(t, h.RecoverOrphanedTasks, withURLParam(newOwnerDaemonRequest(http.MethodPost, "/api/daemon/runtimes/"+rtA+"/recover-orphans", nil), "runtimeId", rtA)).Want(http.StatusOK).JSON(&recoverResp)
-				if recoverResp.Orphaned != 1 || recoverResp.Retried != 1 {
-					t.Fatalf("RecoverOrphanedTasks = %+v, want orphaned=1 retried=1", recoverResp)
+				if got := h.TaskService.HandleFailedTasks(ctx, failedRows); got != 1 {
+					t.Fatalf("retries=%d, want 1", got)
 				}
 				got := claimA()
 				if got == nil {

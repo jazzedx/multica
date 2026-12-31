@@ -6,6 +6,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+
+	"github.com/multica-ai/multica/server/internal/custom/dispatchcli"
+	"github.com/spf13/cobra"
 )
 
 func TestIssueWakeupCLIPreservesInstructionAndDuration(t *testing.T) {
@@ -241,5 +244,46 @@ func TestIssueWakeupCLIConditionsAndManagement(t *testing.T) {
 	}
 	if err := run("checkin", issue, "w1"); err == nil {
 		t.Error("check-in without a note accepted")
+	}
+}
+
+func TestIssueDispatchCLIUsesChosenRequestWithoutResending(t *testing.T) {
+	const issue = "a57c0511-1ebc-471d-a314-438ca16cc75d"
+	const uuid = "2d6507ef-cea4-4429-b757-243096efd434"
+	const path = "/api/issues/" + issue
+	for _, tc := range []struct {
+		name, method, route, header string
+		args                        []string
+	}{
+		{"create", "POST", path + "/wakeups", "Dispatch-Intent", []string{"create", issue, "--kind", "at", "--after", "10m", "--instruction", "check", "--dispatch-intent", uuid}},
+		{"trigger", "POST", path + "/wakeups/" + uuid + "/trigger", "Idempotency-Key", []string{"trigger", issue, uuid, "--idempotency-key", uuid}},
+		{"receipt", "GET", path + "/dispatch-receipts/" + uuid, "", []string{issue, uuid}},
+		{"run", "GET", path + "/task-runs/" + uuid + "/dispatch-receipts", "", []string{issue, uuid, "--run"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			requests := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				if r.Method != tc.method || r.URL.Path != tc.route || (tc.header != "" && r.Header.Get(tc.header) != uuid) {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+				_, _ = w.Write([]byte(`{"id":"wake","triggered":true}`))
+			}))
+			defer srv.Close()
+			t.Setenv("MULTICA_SERVER_URL", srv.URL)
+			t.Setenv("MULTICA_WORKSPACE_ID", "ws-isolated")
+			t.Setenv("MULTICA_TOKEN", "test-token")
+			var command *cobra.Command
+			if tc.method == "GET" {
+				command = dispatchcli.Receipt(runIssueWakeup)
+			} else {
+				command = newIssueWakeupCommand()
+			}
+			command.SetArgs(tc.args)
+			if err := command.Execute(); err != nil || requests != 1 {
+				t.Fatalf("requests=%d err=%v", requests, err)
+			}
+		})
 	}
 }

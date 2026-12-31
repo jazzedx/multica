@@ -652,7 +652,7 @@ export const COLLAB_COPY = {
   /** One-line "what to do next" guide above the stage strip. */
   nextStep: {
     region: "下一步指引",
-    title: "下一步",
+    title: "协同流程",
     currentLabel: "当前阶段",
     requirementFallback: "当前需求",
     actions: {
@@ -663,7 +663,7 @@ export const COLLAB_COPY = {
       viewProducts: "查看阶段产物",
     },
     hints: {
-      notStarted: (owner: string) => `流程还没正式开始，由 ${owner} 负责；下一步先让 Mika 分析这条需求。`,
+      notStarted: (owner: string) => `协同流程还没正式开始，需求分析由 ${owner} 负责。`,
       analyze: (owner: string) =>
         `还没有需求分析结果，下一步请 ${owner} 分析这条需求，产出目标、范围、验收标准与待确认项。`,
       analysisReady: "Mika 已给出需求分析结果，下一步请打开查看并核对；确认后才会交给小队。",

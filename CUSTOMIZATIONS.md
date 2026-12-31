@@ -16,6 +16,67 @@ list.
 - `packages/views/settings/components/relays-tab.test.tsx` — represent missing timestamps in offline and revoked primary relay samples as the relay schema does.
 - `packages/views/settings/components/code-tab.test.tsx` — supply the code settings navigation hook and link from a single mock regardless of module load order.
 
+## Versioned delivery evidence and next step
+
+The evidence journal lives under `server/internal/custom/rundelivery`. An
+issue lock orders revisions, receipts, independent checks and explicit review
+bindings. There is no execution trigger. The three workbench routes share
+`packages/custom-requirements/cockpit/next-step-card.tsx`, with existing task
+navigation as the only action.
+
+- `server/cmd/server/router.go` and `server/internal/handler/run_delivery_fork.go` mount evidence reads and writes behind existing visibility and actor checks.
+- `server/internal/handler/run_delivery_fork_test.go` exercises the handler and authenticated task fixtures.
+- `server/internal/handler/issue.go` passes the locked issue snapshots to the review transaction (high-risk hook).
+- `server/internal/handler/issue_review.go` carries the optional binding, checks the handoff and commits evidence alongside the existing activity (high-risk hook).
+- `server/migrations/20261231165228_run_delivery_revision.up.sql` and `server/migrations/20261231165228_run_delivery_revision.down.sql` create and remove the empty journal independently of task history.
+- `server/pkg/db/queries/run_delivery.sql` and `server/pkg/db/generated/run_delivery.sql.go` implement scoped, revision-bound reads and inserts.
+- `server/pkg/db/queries/issue.sql`, `server/pkg/db/queries/workspace_delete.sql` and `server/internal/handler/workspace_delete_manifest_test.go` clean evidence with its owning records.
+- `server/pkg/db/generated/models.go`, `server/pkg/db/generated/issue.sql.go` and `server/pkg/db/generated/workspace_delete.sql.go` are generated model and cleanup adapters.
+- `pnpm-lock.yaml` registers the existing schema dependency for the requirements package.
+
+## Run evidence, delivery and issue intake (VTX-538)
+
+`packages/custom-overview/run-delivery` owns the scoped queries, safe display
+projection, localized views and editor. Issue creation retains the existing
+assignee picker, workflow and submission path. The review uses the existing
+issue review preview and mutation with both scope and delivery revisions.
+
+- `packages/views/common/run-extension.tsx` — injectable slots and plain host contracts shared by browser and desktop.
+- `packages/views/package.json` — export the slot contract without depending on a custom package.
+- `apps/web/components/web-providers.tsx` — mount the run and intake provider for web.
+- `apps/web/app/globals.css` — register the package for the web style scan.
+- `apps/desktop/src/renderer/src/App.tsx` — mount the provider for main and entity windows.
+- `apps/desktop/src/renderer/src/globals.css` — register the package for the desktop style scan.
+- `packages/views/issues/components/issue-runs-dialog.tsx` — mount summaries, scoped details and visible source anchors, keeping narrow layouts operable.
+- `packages/views/issues/components/execution-log-section.tsx` — mount the shared reason beside each execution log row.
+- `packages/views/agents/components/tabs/activity-tab.tsx` — mount the same summary in recent activity.
+- `packages/views/common/task-transcript/agent-transcript-dialog.tsx` — mount the delivery disclosure in authorized transcripts and delegate diagnostic rendering.
+- `packages/views/modals/create-issue.tsx` — mount the intent guide in both editors and delegate note formatting for existing issues (high-risk submit hook).
+- `packages/views/issues/components/retry-run-button.tsx` — honor the server's retry veto and legacy output-limit marker (high-risk shared eligibility hook).
+- `packages/core/types/agent.ts` — optional retry policy field on the existing outcome.
+- `packages/core/api/client.ts` — forward a stable per-call idempotency key for manual reruns and wake-ups (high-risk request hooks).
+- `apps/docs/content/docs/issues.fr.mdx` — describe draft guidance and non-triggering notes.
+- `apps/docs/content/docs/issues.ja.mdx` — describe draft guidance and non-triggering notes.
+- `apps/docs/content/docs/issues.ko.mdx` — describe draft guidance and non-triggering notes.
+- `apps/docs/content/docs/issues.pt-BR.mdx` — describe draft guidance and non-triggering notes.
+- `apps/docs/content/docs/issues.zh-Hant.mdx` — describe draft guidance and non-triggering notes.
+- `apps/docs/content/docs/issues.zh.mdx` — describe draft guidance and non-triggering notes.
+- `apps/docs/content/docs/issues.mdx` — describe draft guidance and non-triggering notes.
+- `apps/docs/content/docs/tasks.fr.mdx` — document recovery, delivery and independent acceptance.
+- `apps/docs/content/docs/tasks.ja.mdx` — document recovery, delivery and independent acceptance.
+- `apps/docs/content/docs/tasks.ko.mdx` — document recovery, delivery and independent acceptance.
+- `apps/docs/content/docs/tasks.pt-BR.mdx` — document recovery, delivery and independent acceptance.
+- `apps/docs/content/docs/tasks.zh-Hant.mdx` — document recovery, delivery and independent acceptance.
+- `apps/docs/content/docs/tasks.zh.mdx` — document recovery, delivery and independent acceptance.
+- `apps/docs/content/docs/tasks.mdx` — document recovery, delivery and independent acceptance.
+- `apps/docs/content/docs/analytics.fr.mdx` — distinguish reported run limits from output counts.
+- `apps/docs/content/docs/analytics.ja.mdx` — distinguish reported run limits from output counts.
+- `apps/docs/content/docs/analytics.ko.mdx` — distinguish reported run limits from output counts.
+- `apps/docs/content/docs/analytics.pt-BR.mdx` — distinguish reported run limits from output counts.
+- `apps/docs/content/docs/analytics.zh-Hant.mdx` — distinguish reported run limits from output counts.
+- `apps/docs/content/docs/analytics.zh.mdx` — distinguish reported run limits from output counts.
+- `apps/docs/content/docs/analytics.mdx` — distinguish reported run limits from output counts.
+
 ## packages/custom-overview (CUST-3, workspace overview boards)
 
 Owns `packages/custom-overview/overview` (React overview page + models),
@@ -92,6 +153,57 @@ Rules of thumb:
 - Do not import `@multica/custom-overview` from `packages/views` or
   `packages/core`; the dependency direction is
   `custom-overview -> core + ui + views -> core + ui`.
+
+## server/internal/custom/runmetrics and server/internal/custom/runevidence
+
+Provider evidence, limits, safe preparation errors and CLI projection live
+in `runmetrics`. `runevidence` validates the same facts for callbacks, stored
+rows and events. It reuses the delegated-failure outbox. Only a confirmed cap
+suppresses whole-run retry. Missing telemetry stays absent. Read authorization,
+certificate checks, repository write rules and chat privacy remain mandatory.
+
+Every function-body integration below is a **high-risk seam**. Check the
+terminal, reconnect, replay and cancellation paths together on an upstream merge.
+
+| File | Reason |
+| --- | --- |
+| `server/pkg/runoutcome/outcome.go` | Optional, typed evidence and diagnostic fields. |
+| `server/pkg/protocol/messages.go` | Optional partial output on existing failure reports. |
+| `server/pkg/agent/agent.go` | Result carries observed provider facts. |
+| `server/pkg/agent/acp_stop_reason.go` | Recognize an explicit output cap. |
+| `server/pkg/agent/claude.go` | Capture reported usage, request limits and visible partial output. |
+| `server/pkg/agent/codex.go` | Snapshot token evidence before parking a process. |
+| `server/pkg/agent/codex_process.go` | Clear the snapshot on reattach. |
+| `server/pkg/agent/dsh.go` | Deduplicate observed turns and keep the first terminal result. |
+| `server/pkg/agent/pi.go` | Carry run usage and classify provider-specific length signals. |
+| `server/internal/daemon/client.go` | Send the optional partial output. |
+| `server/internal/daemon/daemon.go` | Connect preflight, terminal gating, safe logging, partial work and retry handling. |
+| `server/internal/daemon/health.go` | Project checkout errors without forwarding secrets or command output. |
+| `server/internal/daemon/prompt.go` | Distinguish allowed read work from unapproved writes. |
+| `server/internal/daemon/run_outcome.go` | Attach observed evidence and delegate startup diagnostics. |
+| `server/internal/daemon/terminal_report_queue.go` | Preserve the sanitized outcome across durable replay. |
+| `server/internal/daemon/types.go` | Carry a draft separately from the error. |
+| `server/internal/handler/agent.go` | Return the authorized projection of both legacy results and current rows. |
+| `server/internal/handler/chat_task_privacy.go` | Clear derived outcome fields when redacting a chat. |
+| `server/internal/handler/daemon.go` | Route legacy capped completions to failure and pass viewer scope to the projection. |
+| `server/internal/handler/issue_context_export.go` | Apply the same public diagnostic summary to exports. |
+| `server/internal/handler/issue_timeline_task.go` | Forward the outcome from the compact timeline query. |
+| `server/internal/handler/task_runs_scope_test.go` | Exercise timeline parity with the existing authenticated fixture. |
+| `server/internal/service/delegated_failure.go` | Supply a remaining-work prompt for capped delegated runs. |
+| `server/internal/service/delegated_failure_recovery_test.go` | Exercise signal idempotency with the existing delegation fixture. |
+| `server/internal/service/run_outcome.go` | Project stored and emitted evidence through a common classifier. |
+| `server/internal/service/task.go` | Apply the retry gate and preserve existing authorization, cleanup and notification checks. |
+| `server/pkg/db/queries/agent.sql` | Store optional drafts atomically and include evidence in the timeline projection. |
+| `server/pkg/db/generated/agent.sql.go` | Generated query bindings, regenerated with `make sqlc`. |
+| `server/cmd/multica/cmd_issue.go` | Clean legacy payloads and print measured turn, run and limit values. |
+| `server/cmd/multica/cmd_repo.go` | Use safe diagnostics for checkout and read-scope errors. |
+| `apps/docs/content/docs/cli.fr.mdx` | Document the optional run counters. |
+| `apps/docs/content/docs/cli.ja.mdx` | Document the optional run counters. |
+| `apps/docs/content/docs/cli.ko.mdx` | Document the optional run counters. |
+| `apps/docs/content/docs/cli.mdx` | Document the optional run counters. |
+| `apps/docs/content/docs/cli.pt-BR.mdx` | Document the optional run counters. |
+| `apps/docs/content/docs/cli.zh-Hant.mdx` | Document the optional run counters. |
+| `apps/docs/content/docs/cli.zh.mdx` | Document the optional run counters. |
 
 ## server/internal/custom/taskphase (CUST-4, per-phase run measurement)
 
@@ -2167,3 +2279,27 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 | `packages/views/common/native-app.ts`、`packages/views/apps/components/app-agents-card.tsx`、`app-capabilities-card.tsx`、`packages/views/agents/components/*`、`packages/views/apps/lib/agent-apps.ts` | 原生应用类型；拆分「仅个人账号」与「依赖本地 CLI」判断，WeLink 不检查 Lark CLI；WeLink 能力面板仅查询/发送、只读/允许发送选择、默认只读、旧确认值提示重新授权、绑定/授权范围说明 | Medium. 上游组件薄分支，复用现有选择器与令牌。 |
 | `packages/core/types/connected-apps.ts`、`packages/core/api/schemas.ts`、`packages/views/issues/components/issue-apps-section.tsx`、`packages/custom-overview/welink-log/log-tab.tsx` | 任务「应用」与投递日志展示 WeLink 投递状态（入队/重试/模拟/已受理/失败/过期/未知）与 delivery_id 关联；调用逐次计数、投递按 delivery_id 去重；「已受理」保留短标签，说明放在可 hover/键盘 focus 的黑色 Tooltip；模拟上游提示只说明当前新发送，历史按行状态展示 | Low. 可选字段与展示分支。 |
 | `packages/views/welink-notify/locales/{en,zh-Hans}.json` | WeLink 绑定/解绑提示、授权级别、投递状态文案、当前发送模式提示 | Low. Copy only. |
+
+## Dispatch receipts, session evidence and crash recovery
+
+| Integration seam | Purpose and merge risk |
+| --- | --- |
+| `server/internal/custom/dispatchcli/`, `server/cmd/multica/{cmd_issue,cmd_issue_wakeup,cmd_issue_wakeup_test}.go` | Expose caller-selected request IDs and read-only receipt lookup through the authenticated CLI. |
+| `apps/docs/content/docs/{cli,issue-wakeups}*.mdx`, `server/internal/service/builtin_skills/multica-platform/references/issues.md` | Explain how to reuse a stable ID and reconcile uncertain outcomes. |
+| `apps/docs/content/docs/environment-variables*.mdx` | Describe operator-reviewed quota scopes in every locale. |
+| `server/internal/custom/{runrecovery,sessionevidence,processbinding,processproof}/` | Own request binding, authorization snapshots, operator-reviewed quota scopes, bounded read-only observation and synthetic tests. |
+| `server/cmd/server/router.go`, `server/internal/handler/dispatch_receipts.go` | Mount authorized issue receipt reads and negotiate restart evidence. |
+| `server/internal/handler/issue_wakeup.go`, `server/internal/handler/task_lifecycle.go` | Pass opt-in request keys to normal admission and map replay, conflict and observation responses. High risk at mutation gates. |
+| `server/internal/service/issue_blocker.go`, `server/internal/service/issue_wakeup.go`, `server/internal/service/issue_wakeup_join.go`, `server/internal/service/issue_wakeup_manage.go` | Bind manual, timer and callback intents before commit. High risk at enqueue and join. |
+| `server/internal/service/task.go` | Recheck dispatch, quota and replay eligibility during claim, start, rerun, failure and recovery. High risk at transaction boundaries. |
+| `server/internal/handler/agent.go`, `server/internal/handler/daemon.go`, `server/internal/daemon/types.go` | Carry the permitted source and rejection code through claim. High risk at session selection. |
+| `server/internal/daemon/client.go`, `server/internal/daemon/daemon.go`, `server/internal/daemon/run_outcome.go` | Observe surviving groups, fence uncertain retries and derive continuation from explicit evidence. High risk at startup. |
+| `server/pkg/agent/agent.go`, `server/pkg/agent/codex.go`, `server/pkg/agent/droid.go` | Preserve affirmative native resume acknowledgements. |
+| `server/pkg/agent/process_identity.go`, `server/pkg/agent/process_group_unix.go`, `server/pkg/agent/process_group_other.go`, `server/pkg/agent/task_env_file.go` | Bind process records to claims including pooled turns and expose read-only process inspection. High risk at launch. |
+| `server/migrations/20261231165335_run_dispatch_receipt.{up,down}.sql`, `server/pkg/db/queries/{agent,issue,workspace_delete,run_dispatch_receipt}.sql`, corresponding `server/pkg/db/generated/*.sql.go` and `models.go`, `server/internal/handler/workspace_delete_manifest_test.go` | Store minimal request identity, preserve the exact source, and delete scoped data with the issue and workspace. |
+| `server/internal/service/{chat_wakeup_retry,chat_rolling_summary,project_checkin_manual}_test.go`, `server/internal/daemon/{leftover_agents,run_outcome}_test.go`, `server/internal/handler/{agent_runtime_switch_tasks,chat_input_ownership,chat_quote,chat_supplement,daemon,issue_triage_no_run,issue_wakeup_join,museapp_recovery,project_workbench_review_fixes,shared_agent_dispatch_matrix_fork,task_report_disconnect}_test.go` | Preserve explicit-stop, verified recovery, chat settlement and disconnect tests while refusing blind startup retries. |
+| `server/internal/handler/repository_activity_relay_test.go` | Keep the synthetic commit inside the rolling attribution window across calendar changes. |
+| `server/cmd/server/autopilot_listeners_test.go` | Cover safe pre-tool retries and uncertain timeouts separately, including completion of a verified retry. |
+| `server/cmd/server/private_project_routes_test.go` | Verify delivery and dispatch receipt routes with real private issue runs and member controls. |
+| `packages/core/inbox/badge-convergence.test.tsx` | Advance a controlled clock and assert unread agreement on both sides of the read debounce under worker load. |
+| `server/cmd/migrate/migrate_issue_delete_lookup_indexes_test.go` | Exercise both run tables in a clean schema, including indexed issue deletion and cross-workspace retention. |

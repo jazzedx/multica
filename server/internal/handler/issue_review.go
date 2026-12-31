@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/custom/rundelivery"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -61,6 +62,7 @@ type issueReviewResponse struct {
 }
 
 type issueReviewRequest struct {
+	rundelivery.Binding
 	reviewDecision
 	ExpectedRevision         int64 `json:"expected_revision"`
 	StopPreviousAssigneeRuns bool  `json:"stop_previous_assignee_runs,omitempty"`
@@ -69,6 +71,8 @@ type issueReviewRequest struct {
 }
 
 type issueReviewWrite struct {
+	access   rundelivery.ReviewAccess
+	binding  rundelivery.Binding
 	decision reviewDecision
 	actorID  pgtype.UUID
 	source   db.LatestIssueReviewReplyParams
@@ -235,19 +239,19 @@ func (h *Handler) parseIssueReview(w http.ResponseWriter, r *http.Request, issue
 	if req.Decision == "return" {
 		target = sendBack
 	}
-	if target == nil || target.Status != req.Status || target.Handoff != req.Handoff {
+	if target == nil || target.Status != req.Status || target.Handoff != req.Handoff || !req.Binding.Allows(target.Handoff, req.SuppressRun) {
 		writeError(w, http.StatusConflict, "review workflow has changed")
 		return nil, update, false
 	}
 	update = UpdateIssueRequest{Status: &req.Status, ExpectedRevision: &req.ExpectedRevision, HandoffNote: req.Note,
 		StopPreviousAssigneeRuns: req.StopPreviousAssigneeRuns && req.Handoff, SuppressRun: req.SuppressRun}
-	return &issueReviewWrite{decision: req.reviewDecision, actorID: member.UserID, source: source}, update, true
+	return &issueReviewWrite{access: h.deliveryReviewAccess(), binding: req.Binding, decision: req.reviewDecision, actorID: member.UserID, source: source}, update, true
 }
 
 // Called after the issue write while its row lock is still held. Re-check
 // the exact evidence the reviewer saw, including an absent reply. An edited
 // reply, deleted comment or failed history insert rolls back the status too.
-func (review *issueReviewWrite) record(ctx context.Context, q *db.Queries) error {
+func (review *issueReviewWrite) record(ctx context.Context, q *db.Queries, before, after db.Issue) error {
 	reply, err := q.LatestIssueReviewReply(ctx, review.source)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
@@ -267,5 +271,8 @@ func (review *issueReviewWrite) record(ctx context.Context, q *db.Queries) error
 		ID: dbid.NewV7(), WorkspaceID: review.source.WorkspaceID, IssueID: review.source.IssueID,
 		ActorType: strToText("member"), ActorID: review.actorID, Action: "issue_reviewed", Details: details,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return review.binding.Bind(ctx, q, before, after, review.source, review.activity, review.decision.Decision, review.decision.Note, reviewAllowed, review.access, errIssueFieldConflict)
 }

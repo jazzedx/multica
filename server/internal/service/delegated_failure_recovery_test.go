@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"github.com/multica-ai/multica/server/internal/custom/runevidence/runcheck"
 	"strings"
 	"testing"
 	"time"
@@ -1457,4 +1458,9 @@ func TestUnparkingStatusDoesNotRetroactivelyTriggerDelegatedFailureRecovery(t *t
 	if n := f.recoveryTasks(t, preToggleFailedID); n != 0 {
 		t.Fatalf("pre-toggle recovery tasks after post-toggle sweep = %d, want 0", n)
 	}
+}
+
+func TestDelegatedFailureOutputLimit(t *testing.T) {
+	f, svc := seedDelegatedFailureFixture(t)
+	runcheck.Signal(t, f.pool, f.issueID, f.workerIssue, func() pgtype.UUID { return f.insertWorkerTask(t, "running", "comment", 1, 3) }, svc.FailReportedTask)
 }

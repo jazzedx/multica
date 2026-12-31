@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/multica-ai/multica/server/internal/custom/sessionevidence"
 	"hash/fnv"
 	"io"
 	"log/slog"
@@ -33,6 +34,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
 	"github.com/multica-ai/multica/server/internal/custom/taskphase"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/internal/daemon/localenv"
@@ -237,6 +239,9 @@ func taskMulticaEnvironment(task Task, provider, agentName, token, configRoot, w
 		"TMPDIR":               tempDir,
 		"TMP":                  tempDir,
 		"TEMP":                 tempDir,
+	}
+	if task.DispatchedAt != "" && task.RuntimeID != "" {
+		env["MULTICA_RECOVERY_RUNTIME"], env["MULTICA_RECOVERY_CLAIM"] = task.RuntimeID, task.DispatchedAt
 	}
 	// The daemon's own API clients trust MULTICA_CA_BUNDLE, but providers strip
 	// inherited MULTICA_* variables from the run, so the CLI the agent calls
@@ -2250,7 +2255,7 @@ func (d *Daemon) reregisterWorkspaceAfterRuntimeGone(ctx context.Context, worksp
 	// because its surviving runtime IDs may still be actively executing
 	// tasks for the user (MUL-3332).
 	for _, rid := range newIDs {
-		if err := d.client.RecoverOrphans(ctx, rid); err != nil {
+		if err := d.client.RecoverOrphans(ctx, rid, leftoverAgentsDir(d.cfg)); err != nil {
 			d.logger.Warn("recover-orphans after re-register failed",
 				"runtime_id", rid, "error", err)
 		}
@@ -2449,9 +2454,7 @@ func (d *Daemon) run(ctx context.Context, healthLn net.Listener) error {
 	// already run, so a missing token still fails fast before we begin serving.
 	go d.serveHealth(ctx, healthLn, time.Now())
 
-	// Before the workspace sync below has the server retry the tasks of an
-	// earlier daemon.
-	d.stopLeftoverAgents(ctx)
+	// Startup observes surviving groups. Only explicit stop may signal them.
 	defer d.recordRunningAgents()()
 
 	// Renew the PAT before the first API call, then do the initial
@@ -5276,7 +5279,7 @@ func (d *Daemon) syncWorkspaces(ctx context.Context, reconcile bool, listWorkspa
 		// at in_progress until the slow heartbeat sweeper or the in-flight
 		// task timeout (2.5h) kicks in.
 		for _, rid := range runtimeIDs {
-			if err := d.client.RecoverOrphans(ctx, rid); err != nil {
+			if err := d.client.RecoverOrphans(ctx, rid, leftoverAgentsDir(d.cfg)); err != nil {
 				d.logger.Warn("recover-orphans failed", "runtime_id", rid, "error", err)
 			}
 		}
@@ -7166,7 +7169,7 @@ func (d *Daemon) handleTaskWithPendingEnvMark(ctx context.Context, task Task, sl
 
 	if err != nil {
 		terminalSummaryPhase = "failed"
-		taskLog.Error("task failed", "error", err)
+		taskLog.Error("task failed", "error", runmetrics.Alarm(result.Outcome, err.Error()))
 		// runTask may have reached worktree finalization before returning the
 		// error. Preserve any delivery metadata that defer attached to the named
 		// result, especially the actual/preserved workdir and delivered branch.
@@ -7177,7 +7180,7 @@ func (d *Daemon) handleTaskWithPendingEnvMark(ctx context.Context, task Task, sl
 		if failErr := d.reportTerminalTask(ctx, terminalTaskReport{
 			kind:             terminalTaskReportFail,
 			taskID:           task.ID,
-			errorMessage:     err.Error(),
+			errorMessage:     runmetrics.Alarm(result.Outcome, err.Error()),
 			branchName:       result.BranchName,
 			workDir:          result.WorkDir,
 			durableWorkDir:   result.DurableWorkDir,
@@ -7719,7 +7722,8 @@ func (d *Daemon) reportTaskResult(ctx context.Context, taskID string, result Tas
 		if err := d.reportTerminalTask(ctx, terminalTaskReport{
 			kind:           terminalTaskReportFail,
 			taskID:         taskID,
-			errorMessage:   result.Comment,
+			errorMessage:   runmetrics.Alarm(result.Outcome, result.Comment),
+			output:         result.PartialOutput,
 			sessionID:      result.SessionID,
 			workDir:        result.WorkDir,
 			durableWorkDir: result.DurableWorkDir,
@@ -7789,6 +7793,7 @@ func (d *Daemon) recoverTaskPanic(task Task, recovered any) {
 // 30-second drain, but terminal callbacks must still use that remaining window.
 // The explicit timeout keeps this detached work bounded during normal runs.
 func (d *Daemon) reportTerminalTask(parentCtx context.Context, report terminalTaskReport) error {
+	report.outcome = runmetrics.Clean(report.outcome, true)
 	if _, err := persistedTerminalReport(report, time.Now()); err != nil {
 		return err
 	}
@@ -8242,7 +8247,9 @@ func copyFileAtomically(dst string, r io.Reader) error {
 
 func gateResumeToReachableSession(task *Task, taskCtx *execenv.TaskContextForEnv, provider, envWorkDir string, sessionHomeReachable, refusesMissingSessionCwd, codexWorktreeResumeEligible, transcriptMigrated bool, taskLog *slog.Logger) bool {
 	var reachable bool
-	if providerUsesPiSessionFile(provider) {
+	if task.RequireResumeDirectory && !sameExistingDir(envWorkDir, task.PriorWorkDir) {
+		reachable = false
+	} else if providerUsesPiSessionFile(provider) {
 		reachable = piSessionResumable(task.PriorSessionID, refusesMissingSessionCwd)
 	} else if provider == "hermes" {
 		reachable = sessionHomeReachable
@@ -8264,9 +8271,6 @@ func gateResumeToReachableSession(task *Task, taskCtx *execenv.TaskContextForEnv
 	if !reachable && task.PriorSessionID != "" {
 		taskLog.Info("dropping prior session: session store not reachable from this run",
 			"provider", provider,
-			"session_id", task.PriorSessionID,
-			"prior_workdir", task.PriorWorkDir,
-			"workdir", envWorkDir,
 			"session_home_reachable", sessionHomeReachable,
 		)
 		task.PriorSessionID = ""
@@ -9406,7 +9410,7 @@ func (d *Daemon) prepareExecutionEnvironment(ctx context.Context, params execenv
 	if err != nil {
 		return nil, err
 	}
-	return execenv.PrepareIsolated(ctx, command, params, taskLog)
+	return execenv.PrepareIsolated(ctx, command, params, runmetrics.PreparationLogger(taskLog))
 }
 
 func (d *Daemon) reuseExecutionEnvironment(ctx context.Context, params execenv.ReuseParams, taskLog *slog.Logger) (*execenv.Environment, error) {
@@ -9417,7 +9421,7 @@ func (d *Daemon) reuseExecutionEnvironment(ctx context.Context, params execenv.R
 	if err != nil {
 		return nil, err
 	}
-	return execenv.ReuseIsolated(ctx, command, params, taskLog)
+	return execenv.ReuseIsolated(ctx, command, params, runmetrics.PreparationLogger(taskLog))
 }
 
 func (d *Daemon) effectiveTaskPrepareTimeout() time.Duration {
@@ -9651,9 +9655,10 @@ func qualifyTaskModel(
 }
 
 func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot int, taskLog *slog.Logger) (taskResult TaskResult, returnErr error) {
+	var resolvedVersion string
 	defer func() {
 		if returnErr != nil && taskResult.Outcome == nil {
-			if outcome := startupOutcomeFromError(returnErr); outcome != nil {
+			if outcome := startupOutcomeForVersion(returnErr, resolvedVersion); outcome != nil {
 				taskResult.Outcome = outcome
 			}
 		}
@@ -9664,7 +9669,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	priorSessionID := task.PriorSessionID
 	priorWorkDir := task.PriorWorkDir
 	freshRetryHappened := false
-	resumeDropReason := ""
+	resumeDropReason := task.ResumeDropReason
 	phaseRecorder := taskPhaseRecorderFromContext(ctx)
 	phaseRecorder.Mark(taskPhasePrepareStarted)
 	phaseMeter := taskPhaseMeterFromContext(ctx)
@@ -9731,7 +9736,6 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// resolvedVersion is the CLI version of the built-in binary entry.Path
 	// resolves to, paired with the path by resolveAgentEntry so a just-upgraded
 	// codex is never launched under the previous version's policy (MUL-4486).
-	var resolvedVersion string
 	// usesCustomProfileCommand distinguishes "this provider's own binary" from
 	// "some other binary speaking this provider's protocol". Backends need it
 	// for compatibility exceptions verified against a specific vendor's CLI,
@@ -9749,7 +9753,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		ok = true
 		d.logger.Info("task uses custom runtime profile command",
 			"task_id", task.ID, "runtime_id", task.RuntimeID,
-			"provider", provider, "command_path", customSpec.path,
+			"provider", provider,
 			"fixed_args", len(profileFixedArgs))
 	} else if ok {
 		// Built-in provider: self-heal a pinned executable path that an in-place
@@ -9759,13 +9763,13 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		var resolveErr error
 		entry, resolvedVersion, resolveErr = d.resolveAgentEntryForLaunch(prepareCtx, provider, entry)
 		if resolveErr != nil {
-			return TaskResult{}, resolveErr
+			return TaskResult{}, withStartupDiagnostics(resolveErr, "preflight", "resolve_executable", entry.Path, "")
 		}
 	}
 	if !ok {
 		return TaskResult{}, fmt.Errorf("no agent configured for provider %q", provider)
 	}
-	if !usesCustomProfileCommand {
+	if usesCustomProfileCommand || provider != "museapp" {
 		// VTX-461 pre-flight: verify the resolved executable is runnable before
 		// building the environment, and report a structured diagnostic when it
 		// is not (sanitized path, operation, OS error, time).
@@ -10894,7 +10898,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// does not override config or home variables. Apply the same blocklist as
 	// the eventual child env.
 	transcriptMigrated := false
-	if store, ok := worktreeTranscriptStore(provider, !usesCustomProfileCommand, sanitizeAgentEnv(agentEnvOverrides), agentCustomArgs); ok {
+	if store, ok := worktreeTranscriptStore(provider, !usesCustomProfileCommand, sanitizeAgentEnv(agentEnvOverrides), agentCustomArgs); ok && (!task.RequireResumeDirectory || sameExistingDir(env.WorkDir, task.PriorWorkDir)) {
 		transcriptMigrated = migrateWorktreeTranscript(store, env, task.PriorSessionID, env.WorkDir, task.PriorWorkDir, taskLog)
 	}
 	piResumeRelocation := piWorktreeResumeEligible(provider, !usesCustomProfileCommand, env, task.PriorSessionID, taskCtx)
@@ -10927,6 +10931,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 	}
 
+	if priorSessionID != "" && task.PriorSessionID == "" && resumeDropReason == "" {
+		resumeDropReason = "session_unavailable"
+	}
 	// Build the runtime brief and inject it into the provider-specific
 	// instruction file when supported.
 	runtimeBrief, err := execenv.InjectRuntimeConfig(env.WorkDir, provider, taskCtx)
@@ -11781,6 +11788,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if err != nil {
 		return TaskResult{}, err
 	}
+	result.Status, result.Error = runmetrics.Gate(result.Status, result.Error, result.StopReason, result.Evidence.Source)
 	if result.Status == "cleanup_unconfirmed" {
 		if env.LocalWorktree != nil {
 			env.LocalWorktree.AbortWithReason(errors.New(result.Error))
@@ -11789,7 +11797,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 
 	// A later repair or fresh-session turn cannot certify the original prompt.
 	noToolCallsStarted := result.NoToolCallsStarted && tools == 0
-	if shouldRetryWithFreshSession(result, task.PriorSessionID, tools, provider) {
+	if shouldRetryWithFreshSession(result, task.PriorSessionID, tools, provider) && sessionevidence.FreshSafe(result) {
 		freshRetryHappened = true
 		noToolCallsStarted = false
 		firstResult := result
@@ -11945,7 +11953,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		"output_bytes", len(result.Output),
 		"session_id", result.SessionID,
 		"models_with_usage", len(result.Usage),
-		"agent_error", result.Error,
+		"agent_error", runmetrics.DiagnosticSummary(runmetrics.RuntimeDiagnostics(result.Error), result.Error),
 	)
 
 	// Convert agent usage map to task usage entries. Same conversion the live
@@ -11988,6 +11996,8 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			RuntimeID:      task.RuntimeID,
 			Model:          model,
 		})
+		taskResult.PartialOutput = runmetrics.Partial(taskResult.Outcome, result.Output)
+		runmetrics.Attach(taskResult.Outcome, result.Status, result.Error, resolvedVersion)
 	}()
 
 	_, poisonedCompleted := classifyPoisonedOutput(result.Output)
@@ -12305,7 +12315,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 //     attempts, so a retry after real work re-plans on top of its own
 //     half-finished commits.
 func shouldRetryWithFreshSession(result agent.Result, priorSessionID string, tools int32, provider string) bool {
-	if result.Status != "failed" || priorSessionID == "" || tools > 0 {
+	if result.Status != "failed" || priorSessionID == "" || tools > 0 || runmetrics.OutputLimit(result.StopReason, result.Evidence.Source) {
 		return false
 	}
 	// Positive evidence: the backend proved the resume was refused.

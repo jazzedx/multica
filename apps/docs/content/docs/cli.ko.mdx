@@ -159,6 +159,8 @@ multica issue runs MUL-123
 multica issue export MUL-123 -o MUL-123-context.md
 ```
 
+`multica issue runs`의 `LAST/RUN/CAP` 열에는 마지막 턴의 출력 토큰 수, 실행 전체의 출력 토큰 수, 확인된 출력 한도가 차례로 표시됩니다. 대시는 보고된 값이 없다는 뜻입니다. `output_limit`으로 실패하면 표시된 초안은 보존되며 완료된 결과로 처리되거나 자동으로 재시도되지 않습니다. `--output json`으로 보고된 한도와 출처를 확인하세요.
+
 `multica issue export MUL-123`는 다른 Agent CLI에서 이어서 진행할 수 있도록 태스크 컨텍스트를 Markdown 파일로 출력합니다. 태스크 항목과 설명, 프로젝트, 워크플로 단계 지침, 하위 태스크, 댓글 스레드, 최근 실행 기록이 포함됩니다. `-o <경로>`로 파일에 저장하거나 생략하면 표준 출력으로 보냅니다.
 
 `multica issue search`는 제목, 설명, 댓글을 검색합니다. 댓글이 많은 워크스페이스에서는 제한 시간 안에 모든 댓글을 검색하지 못할 수 있습니다. 이때는 제목과 설명에서 일치한 태스크만 표시하고 stderr에 안내를 출력합니다. `--output json`에서는 결과에 `"comments_incomplete": true`가 포함됩니다. 댓글에서만 일치하는 태스크가 빠질 수 있으니 `--project <project-id>`로 범위를 좁히거나 나중에 다시 시도하세요.
@@ -180,6 +182,9 @@ multica issue run-messages <task-id> --issue MUL-123
 multica issue cancel-task <task-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123 --fresh
+multica issue rerun-task <run-id> --issue MUL-123 --idempotency-key <uuid>
+multica issue dispatch-receipt MUL-123 <uuid>
+multica issue dispatch-receipt MUL-123 <run-id> --run
 ```
 
 후속 실행을 대기열에 넣는 대신 아직 진행 중인 실행에 댓글을 추가합니다(추가 메시지를 받을 수 있는 실행만 해당하며, 댓글로 시작할 수 있는 에이전트에만 가능합니다).

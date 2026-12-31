@@ -197,6 +197,8 @@ Para gerenciar regras existentes:
 | `multica issue wakeup delete <issue> <wakeup-id>` | Exclui a regra e retira execuções que ainda não começaram |
 | `multica issue wakeup checkin <issue> <wakeup-id> --note "..."` | Registrar uma verificação silenciosa com uma nota de 1 a 500 caracteres. Só uma execução iniciada por esta regra e que atenda aos critérios acima pode fazer isso. Se `update` substituir a regra, a execução anterior precisa publicar um comentário. |
 
+Ao criar um evento único e um temporizador de reserva na mesma execução do agente, use o mesmo `--dispatch-intent <uuid>` nos dois comandos `create`, com o mesmo destino e instrução. Escolha uma nova chave `--idempotency-key <uuid>` antes de acionar ou repetir manualmente. Se a resposta se perder, confira o resultado com `multica issue dispatch-receipt <issue> <uuid>` antes de continuar.
+
 `list`, `get` e `runs` imprimem uma tabela com `--output table`. Para outros comandos, consulte [Usando a CLI](/cli).
 
 ## Despertares e automações [#vs-autopilots]

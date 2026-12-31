@@ -10,6 +10,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 // taskRuntimes reads each task's runtime_id, keyed by task id.
@@ -147,8 +148,9 @@ func TestUpdateAgent_RuntimeSwitch_RetryLeavesSessionOnOldRuntime(t *testing.T) 
 	if w := patchAgentRuntime(t, agentID, newRuntimeID); w.Code != http.StatusOK {
 		t.Fatalf("switch runtime: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	if _, err := testHandler.TaskService.FailTask(ctx, parseUUID(runningID),
-		"run died", "", "", "", "timeout", false, "", ""); err != nil {
+	if _, _, err := testHandler.TaskService.FailTaskWithTransition(ctx, parseUUID(runningID), protocol.TaskFailRequest{
+		Error: "network failure before execution", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+	}); err != nil {
 		t.Fatalf("fail the run on the old runtime: %v", err)
 	}
 

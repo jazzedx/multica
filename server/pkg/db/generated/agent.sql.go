@@ -4447,6 +4447,7 @@ SET status = 'failed',
     session_rollout_missing = $4,
     retired_session_id = COALESCE($9, retired_session_id),
     outcome = COALESCE($10, outcome),
+    result = CASE WHEN transcript_purged_at IS NULL THEN COALESCE($11::jsonb, result) ELSE result END,
     prepare_lease_expires_at = NULL
 WHERE id = $1 AND status IN ('dispatched', 'running', 'waiting_local_directory')
 RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, trigger_summary, force_fresh_session, is_leader_task, wait_reason, initiator_user_id, handoff_note, prepare_lease_expires_at, squad_id, runtime_mcp_overlay, escalation_for_task_id, fire_at, originator_user_id, runtime_connected_apps, coalesced_comment_ids, delivered_comment_ids, chat_input_task_id, chat_finalize_deferred_at, originator_source, delegated_from_task_id, retry_of_task_id, rerun_of_task_id, rule_version_id, trigger_evidence_kind, trigger_evidence_ref_id, accountable_user_id, session_rollout_missing, retired_session_id, quick_actions_disabled, regenerate_quick_actions_for, branch_name, durable_work_dir, channel_context_revision, comment_thread_id, cancelled_by_type, cancelled_by_id, cancelled_by_name, issue_snapshot, workflow_step, usage_squad_id, doc_id, doc_thread_id, doc_comment_id, transcript_purged_at, transcript_purged_by, first_dispatched_at, requester_timezone, outcome
@@ -4463,6 +4464,7 @@ type FailAgentTaskParams struct {
 	BranchName            pgtype.Text `json:"branch_name"`
 	RetiredSessionID      pgtype.Text `json:"retired_session_id"`
 	Outcome               []byte      `json:"outcome"`
+	PartialResult         []byte      `json:"partial_result"`
 }
 
 // Marks a task as failed. session_id and work_dir are merged via COALESCE so
@@ -4492,6 +4494,7 @@ func (q *Queries) FailAgentTask(ctx context.Context, arg FailAgentTaskParams) (A
 		arg.BranchName,
 		arg.RetiredSessionID,
 		arg.Outcome,
+		arg.PartialResult,
 	)
 	var i AgentTaskQueue
 	err := row.Scan(
@@ -5641,7 +5644,7 @@ WITH retired_sessions AS (
       )
 ), latest_per_session AS (
     SELECT DISTINCT ON (t.session_id)
-        t.session_id, t.work_dir, t.runtime_id, t.status, t.failure_reason,
+        t.id, t.session_id, t.work_dir, t.runtime_id, t.status, t.failure_reason,
         -- Counts in the adapter summary are not upstream HTTP statuses.
         -- Keep this pattern aligned with taskfailure.WithoutCodebuddyProtocolSummary.
         regexp_replace(COALESCE(t.error, ''), '^\[codebuddy protocol: exit_code=-?[0-9]+ stdout_bytes=[0-9]+ stderr_bytes=[0-9]+ event_count=[0-9]+ invalid_event_count=[0-9]+ assistant_event_count=[0-9]+ tool_use_count=[0-9]+ saw_result=(true|false) result_is_error=(true|false) result_bytes=[0-9]+ last_assistant_bytes=[0-9]+ scanner_error=(true|false)\]$', '', 'gn') AS error,
@@ -5654,7 +5657,7 @@ WITH retired_sessions AS (
       AND t.status IN ('completed', 'failed', 'cancelled')
     ORDER BY t.session_id, COALESCE(t.completed_at, t.started_at, t.dispatched_at, t.created_at) DESC
 )
-SELECT session_id, work_dir, runtime_id, status, started_at, issue_snapshot FROM latest_per_session
+SELECT id, session_id, work_dir, runtime_id, status, started_at, issue_snapshot FROM latest_per_session
 WHERE session_id NOT IN (SELECT session_id FROM retired_sessions)
   AND (
     status IN ('completed', 'cancelled')
@@ -5716,6 +5719,7 @@ type GetLastTaskSessionParams struct {
 }
 
 type GetLastTaskSessionRow struct {
+	ID            pgtype.UUID        `json:"id"`
 	SessionID     pgtype.Text        `json:"session_id"`
 	WorkDir       pgtype.Text        `json:"work_dir"`
 	RuntimeID     pgtype.UUID        `json:"runtime_id"`
@@ -5752,6 +5756,7 @@ func (q *Queries) GetLastTaskSession(ctx context.Context, arg GetLastTaskSession
 	row := q.db.QueryRow(ctx, getLastTaskSession, arg.AgentID, arg.IssueID)
 	var i GetLastTaskSessionRow
 	err := row.Scan(
+		&i.ID,
 		&i.SessionID,
 		&i.WorkDir,
 		&i.RuntimeID,
@@ -7645,7 +7650,7 @@ SELECT atq.id, atq.agent_id, atq.issue_id, atq.status, atq.priority,
        atq.trigger_evidence_ref_id, atq.accountable_user_id, atq.branch_name,
        atq.durable_work_dir, atq.cancelled_by_type, atq.cancelled_by_id,
        atq.cancelled_by_name, atq.usage_squad_id, atq.doc_id, atq.doc_thread_id,
-       atq.doc_comment_id, atq.transcript_purged_at, atq.transcript_purged_by,
+       atq.doc_comment_id, atq.transcript_purged_at, atq.transcript_purged_by, atq.outcome,
        i.title AS issue_title, i.number AS issue_number, w.issue_prefix
 FROM agent_task_queue atq
 JOIN subtree ON subtree.id = atq.issue_id
@@ -7711,6 +7716,7 @@ type ListIssueTimelineTasksRow struct {
 	DocCommentID         pgtype.UUID        `json:"doc_comment_id"`
 	TranscriptPurgedAt   pgtype.Timestamptz `json:"transcript_purged_at"`
 	TranscriptPurgedBy   pgtype.UUID        `json:"transcript_purged_by"`
+	Outcome              []byte             `json:"outcome"`
 	IssueTitle           string             `json:"issue_title"`
 	IssueNumber          int32              `json:"issue_number"`
 	IssuePrefix          string             `json:"issue_prefix"`
@@ -7782,6 +7788,7 @@ func (q *Queries) ListIssueTimelineTasks(ctx context.Context, arg ListIssueTimel
 			&i.DocCommentID,
 			&i.TranscriptPurgedAt,
 			&i.TranscriptPurgedBy,
+			&i.Outcome,
 			&i.IssueTitle,
 			&i.IssueNumber,
 			&i.IssuePrefix,

@@ -556,8 +556,8 @@ func TestWakeupJoinedOncePreStartFailureAndMultiRoundRetry(t *testing.T) {
 		startRun(t, attempt1)
 		runWakeupTick(t)
 		_, transitioned, err := testHandler.TaskService.FailTaskWithTransition(ctx, parseUUID(attempt1), protocol.TaskFailRequest{
-			Error:         "execution timeout",
-			FailureReason: string(taskfailure.ReasonTimeout),
+			Error:         "provider timeout before execution",
+			FailureReason: string(taskfailure.ReasonAgentProviderNetwork), NoToolCallsStarted: true,
 		})
 		if err != nil || !transitioned {
 			t.Fatalf("timeout attempt 1: transitioned=%t err=%v", transitioned, err)
@@ -874,7 +874,7 @@ func TestWakeupJoinedOnceMultiEventNotDuplicatedOnStartedRetry(t *testing.T) {
 	startRun(t, attempt1)
 	_, transitioned, err := testHandler.TaskService.FailTaskWithTransition(ctx, parseUUID(attempt1), protocol.TaskFailRequest{
 		Error:         "connection closed mid-response",
-		FailureReason: string(taskfailure.ReasonAgentProviderNetwork),
+		FailureReason: string(taskfailure.ReasonAgentProviderNetwork), NoToolCallsStarted: true,
 	})
 	if err != nil || !transitioned {
 		t.Fatalf("FailTaskWithTransition: transitioned=%t err=%v", transitioned, err)
@@ -1045,8 +1045,8 @@ func TestWakeupJoinedLegacyEntriesWithoutTaskID(t *testing.T) {
 				_ = claimWithJoined(t, attempt1)
 				startRun(t, attempt1)
 				_, transitioned, err := testHandler.TaskService.FailTaskWithTransition(ctx, parseUUID(attempt1), protocol.TaskFailRequest{
-					Error:         "execution timeout",
-					FailureReason: string(taskfailure.ReasonTimeout),
+					Error:         "provider timeout before execution",
+					FailureReason: string(taskfailure.ReasonAgentProviderNetwork), NoToolCallsStarted: true,
 				})
 				if err != nil || !transitioned {
 					t.Fatalf("timeout attempt 1: transitioned=%t err=%v", transitioned, err)
@@ -1398,7 +1398,7 @@ func TestWakeupJoinedRetryChainRebuiltCappedAtLimit(t *testing.T) {
 	// Attempt 1 (started) fails with provider_network -> attempt 2 inherits 32.
 	_, transitioned, err := testHandler.TaskService.FailTaskWithTransition(ctx, parseUUID(attempt1), protocol.TaskFailRequest{
 		Error:         "provider network blip",
-		FailureReason: string(taskfailure.ReasonAgentProviderNetwork),
+		FailureReason: string(taskfailure.ReasonAgentProviderNetwork), NoToolCallsStarted: true,
 	})
 	if err != nil || !transitioned {
 		t.Fatalf("fail attempt 1: transitioned=%t err=%v", transitioned, err)

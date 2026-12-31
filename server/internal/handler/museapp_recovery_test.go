@@ -122,6 +122,14 @@ func TestMuseAppInfrastructureRecoveryPolicies(t *testing.T) {
 					}
 					return
 				}
+				if path == "restart" && tc.status == "running" && !tc.protected {
+					var status, processState string
+					dbfx.QueryRow(t, `SELECT status, outcome->'diagnostics'->>'process_state' FROM agent_task_queue WHERE id=$1`, taskID).Scan(&status, &processState)
+					if recovered != nil || status != "running" || processState != "unknown" {
+						t.Fatalf("unobserved worker failed on restart: status=%s state=%s", status, processState)
+					}
+					return
+				}
 				if recovered == nil {
 					t.Fatal("fixture task was not recovered")
 				}
@@ -143,14 +151,14 @@ func TestMuseAppInfrastructureRecoveryPolicies(t *testing.T) {
 				var retries int
 				dbfx.QueryRow(t, `SELECT count(*) FROM agent_task_queue WHERE retry_of_task_id=$1`, taskID).Scan(&retries)
 				wantRetries := 1
-				if tc.protected {
+				if tc.status == "running" {
 					wantRetries = 0
 				}
 				if retries != wantRetries {
 					t.Fatalf("retries = %d, want %d", retries, wantRetries)
 				}
 				var successor string
-				if tc.protected {
+				if tc.status == "running" {
 					successor = dbfx.Task(t, agentID, testutil.Cols{"runtime_id": runtimeID, "issue_id": issueID, "status": "dispatched"})
 				} else {
 					var state string

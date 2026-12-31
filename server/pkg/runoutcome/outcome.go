@@ -56,6 +56,10 @@ const (
 // nil (JSON null) when the runtime did not report the value, so a missing
 // figure is never mistaken for a reported zero.
 type Outcome struct {
+	Measurements
+	RelationKind     string `json:"relation_kind,omitempty"`
+	RetryAllowed     *bool  `json:"retry_allowed"`
+	StopReasonSource string `json:"stop_reason_source,omitempty"`
 	// StopReason is the provider's raw end-of-turn reason, verbatim.
 	StopReason string `json:"stop_reason,omitempty"`
 	// StopReasonClass is the unified classification of StopReason and the
@@ -108,6 +112,11 @@ type Outcome struct {
 // identity and exit code observed, the underlying system error and when it
 // happened. Missing facts stay nil/empty — never zero-filled.
 type Diagnostics struct {
+	Component       string `json:"component,omitempty"`
+	Version         string `json:"version,omitempty"`
+	SystemErrorCode string `json:"system_error_code,omitempty"`
+	EvidenceSource  string `json:"evidence_source,omitempty"`
+	ObservedAt      string `json:"observed_at,omitempty"`
 	// Step is the startup phase that failed (preflight, environment, launch).
 	Step string `json:"step,omitempty"`
 	// Operation is the action attempted at that step.
@@ -187,4 +196,17 @@ func Normalize(o *Outcome, status, errorText string) *Outcome {
 	}
 	o.FillClass(status, errorText)
 	return o
+}
+
+// Measurements contains only explicit limits and observations. The selected
+// model may differ from the one that ultimately served the turn.
+type Measurements struct {
+	TurnID                   string `json:"turn_id,omitempty"`
+	ReportedModel            string `json:"reported_model,omitempty"`
+	RequestedMaxOutputTokens *int64 `json:"requested_max_output_tokens"`
+	SentMaxOutputTokens      *int64 `json:"sent_max_output_tokens"`
+	ContextWindowTokens      *int64 `json:"context_window_tokens"`
+	UsageBasis               string `json:"usage_basis,omitempty"`
+	ReasoningTokens          *int64 `json:"reasoning_tokens"`
+	VisibleOutputTokens      *int64 `json:"visible_output_tokens"`
 }

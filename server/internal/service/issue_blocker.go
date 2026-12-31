@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/multica-ai/multica/server/internal/custom/runrecovery"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -20,7 +21,7 @@ const BlockersDoneInstruction = "All issues this issue was waiting for have ende
 // OriginCommentAssignee) leave a pending release intact so the assignee still
 // gets its blocker-release wakeup.
 func (s *TaskService) createIssueTaskWithBlockerRelease(ctx context.Context, origin RunOrigin, create func(*db.Queries) (db.AgentTaskQueue, error)) (db.AgentTaskQueue, error) {
-	if origin != OriginDerived {
+	if origin != OriginDerived && !runrecovery.HasRequest(ctx) {
 		return create(s.Queries)
 	}
 	var task db.AgentTaskQueue
@@ -28,6 +29,9 @@ func (s *TaskService) createIssueTaskWithBlockerRelease(ctx context.Context, ori
 		var err error
 		task, err = create(q)
 		if err != nil {
+			return err
+		}
+		if err := runrecovery.BindRerun(ctx, q, task); err != nil {
 			return err
 		}
 		return acknowledgeIssueBlockerRelease(ctx, q, origin, task.ID)

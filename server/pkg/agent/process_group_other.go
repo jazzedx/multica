@@ -22,3 +22,8 @@ func observeProcessGroupEnd(*exec.Cmd)                 {}
 func StopProcessGroup(context.Context, ProcessGroup, func(ProcessGroup)) (stopped bool, err error) {
 	return false, errors.New("process groups cannot be verified on this platform")
 }
+
+func ProcessBootID() string { return "" }
+func ObserveRecordedGroup(ProcessGroup) (bool, error) {
+	return false, errors.New("process groups cannot be verified on this platform")
+}

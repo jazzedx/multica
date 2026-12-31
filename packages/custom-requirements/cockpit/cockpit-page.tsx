@@ -1,5 +1,6 @@
 "use client";
 
+import { NextStepCard } from "./next-step-card";
 import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, LoaderCircle } from "@multica/ui/icons";
@@ -368,6 +369,9 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
               : "overflow-y-auto",
           )}
         >
+          {selected && !requirementsState.isLoading && !requirementsState.isError ? (
+            <NextStepCard wsId={wsId} slug={slug} row={selected} open={openHref} />
+          ) : null}
           {requirementsState.isLoading ? (
             <StateCard role="status" text={COCKPIT_COPY.loadingRequirements} loading />
           ) : requirementsState.isError ? (

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/multica-ai/multica/server/internal/custom/runrecovery"
 	"net/http"
 	"strconv"
 	"strings"
@@ -120,9 +121,9 @@ func wakeupError(w http.ResponseWriter, err error) {
 		return
 	}
 	switch {
-	case errors.Is(err, service.ErrWakeupConflict):
+	case errors.Is(err, service.ErrWakeupConflict), errors.Is(err, runrecovery.ErrConflict):
 		writeError(w, 409, err.Error())
-	case errors.Is(err, service.ErrWakeupInput):
+	case errors.Is(err, service.ErrWakeupInput), errors.Is(err, runrecovery.ErrInvalid):
 		writeError(w, 400, err.Error())
 	case errors.Is(err, service.ErrWakeupAgentNotInvocable):
 		writeErrorCode(w, 403, "wakeup_agent_not_invocable", err.Error())
@@ -287,7 +288,7 @@ func (h *Handler) CreateIssueWakeup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid wakeup id")
 		return
 	}
-	result, err := svc.Save(r.Context(), issue.ID, member, h.wakeupSourceTaskID(r), existingID, in)
+	result, err := svc.Save(runrecovery.WithPlan(r.Context(), r.Header), issue.ID, member, h.wakeupSourceTaskID(r), existingID, in)
 	if err != nil {
 		wakeupError(w, err)
 		return
@@ -496,6 +497,7 @@ func (h *Handler) TriggerIssueWakeup(w http.ResponseWriter, r *http.Request) {
 			wakeupError(w, err)
 			return
 		}
+		w.Header().Set("Location", runrecovery.Location(issue.ID, idempotencyKey))
 	} else if err := svc.Trigger(r.Context(), issue.ID, id, member); err != nil {
 		wakeupError(w, err)
 		return

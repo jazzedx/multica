@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/multica-ai/multica/server/internal/custom/runrecovery"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -25,6 +26,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/connectedapps"
+	"github.com/multica-ai/multica/server/internal/custom/runevidence"
 	"github.com/multica-ai/multica/server/internal/custom/taskphase"
 	"github.com/multica-ai/multica/server/internal/custom/workbench"
 	"github.com/multica-ai/multica/server/internal/daemonws"
@@ -4119,6 +4121,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		// claim actually hands back — see resumeAnchor there.
 		var commentDeltaScope *commentCountScope
 		var resumeAnchor *resumedRunAnchor
+		var resumeSource pgtype.UUID
 		// started_at of the run whose session this claim resumes, whatever its
 		// status. Unlike resumeAnchor it is set for failed/cancelled sources
 		// too: a cancelled run's transcript is exactly where an edited comment's
@@ -4481,6 +4484,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			// mount may still resolve it); only the per-cwd session is
 			// runtime-gated.
 			if src, err := h.Queries.GetAgentTask(r.Context(), task.RerunOfTaskID); err == nil && rerunSourceMatchesTaskScope(*task, src) {
+				resumeSource = src.ID
 				if src.WorkDir.Valid {
 					resp.PriorWorkDir = src.WorkDir.String
 				}
@@ -4528,6 +4532,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 				AgentID: task.AgentID,
 				IssueID: task.IssueID,
 			}); err == nil && prior.SessionID.Valid {
+				resumeSource = prior.ID
 				if prior.RuntimeID == task.RuntimeID {
 					resp.PriorSessionID = prior.SessionID.String
 					resumedRunStartedAt = prior.StartedAt
@@ -4559,9 +4564,20 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			// Automatic retry that must start a fresh session: continue in the
 			// parent's workdir, never its session. A force_fresh task with no
 			// retry lineage still resumes nothing.
+			resumeSource = task.RetryOfTaskID
 			applyFreshSessionRetryWorkdir(*task, &resp, requestHasClientCapability(r, protocol.DaemonCapabilityCheckoutKeepsWorkV1))
 		}
 
+		if e := runrecovery.GuardClaim(r.Context(), h.Queries, *task, agent, resumeSource, &issueSnapshot, &resp.PriorSessionID, &resp.PriorWorkDir, &resp.ResumeDropReason, &resp.PriorSessionResumeUnavailable, service.CanMemberInvokeAgent); e != nil {
+			if errors.Is(e, runrecovery.ErrConfirmation) {
+				return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(r.Context(), task, e.Error(), taskfailure.ReasonAgentProviderAuthOrAccess, "alternative_approval", http.StatusConflict, "alternative approval expired")
+			}
+			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, e, "resume_guard", uuidToString(task.ID))
+		}
+		resp.RequireResumeDirectory = resp.PriorSessionID != ""
+		if resp.PriorSessionID == "" {
+			resumeAnchor = nil
+		}
 		// MUL-8218: a comment edit cancels the affected run and retriggers from
 		// the edited comment, but the new run resumes that run's session, whose
 		// history still quotes the pre-edit text. Tell the agent which version
@@ -5721,7 +5737,7 @@ func (h *Handler) ClaimTaskByRuntime(w http.ResponseWriter, r *http.Request) {
 	task.DeliveredCommentIds = receipt
 	resp.DeliveredCommentIDs = uuidStringsOrEmpty(receipt)
 
-	slog.Info("task claimed by runtime", "task_id", uuidToString(task.ID), "runtime_id", runtimeID, "agent_id", uuidToString(task.AgentID), "prior_session", resp.PriorSessionID)
+	slog.Info("task claimed by runtime", "task_id", uuidToString(task.ID), "runtime_id", runtimeID, "agent_id", uuidToString(task.AgentID), "prior_session", resp.PriorSessionID != "")
 	if resp.Agent != nil && len(resp.Agent.Skills) > 0 {
 		if skillPayload, err := json.Marshal(resp.Agent.Skills); err == nil {
 			skillPayloadBytes = len(skillPayload)
@@ -5987,6 +6003,10 @@ func (h *Handler) StartTask(w http.ResponseWriter, r *http.Request) {
 			DispatchedAt: pgtype.Timestamptz{Time: generation, Valid: true},
 		}
 	}
+	if err := runrecovery.CheckGuard(r.Context(), h.Queries, startTask, startTask.IssueSnapshot, service.CanMemberInvokeAgent); err != nil {
+		writeError(w, http.StatusConflict, "claim configuration changed; check the current permissions")
+		return
+	}
 	// Check the requested generation before a cleanup guard can mutate a claim.
 	waiting, waitErr := h.Queries.TaskWaitingForProcessCleanup(r.Context(), startTask.ID)
 	if waitErr != nil {
@@ -6208,24 +6228,7 @@ type TaskCompleteRequest struct {
 // sanitizeRunOutcome scrubs the caller-supplied strings of an end-of-run
 // outcome before it reaches JSONB (which rejects a NUL byte, GH #7098).
 func sanitizeRunOutcome(outcome *runoutcome.Outcome) {
-	if outcome == nil {
-		return
-	}
-	outcome.StopReason = util.SanitizeTextForPostgres(outcome.StopReason)
-	outcome.ResumeReason = util.SanitizeTextForPostgres(outcome.ResumeReason)
-	outcome.LimitSource = util.SanitizeTextForPostgres(outcome.LimitSource)
-	outcome.Model = util.SanitizeTextForPostgres(outcome.Model)
-	outcome.RequestedSessionID = util.SanitizeTextForPostgres(outcome.RequestedSessionID)
-	outcome.ActualSessionID = util.SanitizeTextForPostgres(outcome.ActualSessionID)
-	if d := outcome.Diagnostics; d != nil {
-		d.Step = util.SanitizeTextForPostgres(d.Step)
-		d.Operation = util.SanitizeTextForPostgres(d.Operation)
-		d.Path = util.SanitizeTextForPostgres(d.Path)
-		d.ProcessState = util.SanitizeTextForPostgres(d.ProcessState)
-		d.ProcessIdentity = util.SanitizeTextForPostgres(d.ProcessIdentity)
-		d.SystemError = util.SanitizeTextForPostgres(d.SystemError)
-		d.At = util.SanitizeTextForPostgres(d.At)
-	}
+	runevidence.Sanitize(outcome)
 }
 
 // sanitizeTaskCompleteRequest / sanitizeTaskFailRequest scrub every
@@ -6251,6 +6254,7 @@ func sanitizeTaskCompleteRequest(req *TaskCompleteRequest) {
 
 func sanitizeTaskFailRequest(req *protocol.TaskFailRequest) {
 	req.Error = util.SanitizeTextForPostgres(req.Error)
+	req.PartialOutput = util.SanitizeTextForPostgres(req.PartialOutput)
 	req.SessionID = util.SanitizeTextForPostgres(req.SessionID)
 	req.WorkDir = util.SanitizeTextForPostgres(req.WorkDir)
 	req.DurableWorkDir = util.SanitizeTextForPostgres(req.DurableWorkDir)
@@ -6295,6 +6299,10 @@ func (h *Handler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 	// re-route below feeds req.Output into the failure classifier, and that
 	// classifier must see exactly the text we are going to persist.
 	sanitizeTaskCompleteRequest(&req)
+	if runevidence.Capped(req.Outcome) {
+		h.failTask(w, r, taskID, workspaceID, runevidence.Truncated(req.Outcome, req.Output, req.SessionID, req.WorkDir, req.DurableWorkDir, req.BranchName, req.RetiredSessionID, req.SessionRolloutMissing))
+		return
+	}
 
 	// GH #6402: a daemon whose backend does not (yet) read the provider's
 	// structured terminal reason reports a context-exhausted run as a clean
@@ -6314,6 +6322,7 @@ func (h *Handler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 		)
 		h.failTask(w, r, taskID, workspaceID, protocol.TaskFailRequest{
 			Error:          req.Output,
+			Outcome:        req.Outcome,
 			FailureReason:  string(taskfailure.ReasonAgentContextOverflow),
 			SessionID:      req.SessionID,
 			WorkDir:        req.WorkDir,
@@ -6349,6 +6358,7 @@ func (h *Handler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 		}
 		h.failTask(w, r, taskID, workspaceID, protocol.TaskFailRequest{
 			Error:                 taskfailure.ResumeNoOutputMessage,
+			Outcome:               req.Outcome,
 			FailureReason:         string(taskfailure.ReasonAgentContextOverflow),
 			SessionID:             req.SessionID,
 			WorkDir:               req.WorkDir,
@@ -8039,9 +8049,13 @@ func (h *Handler) ListTasksByIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tasks = visibleTaskHistory(tasks)
+	member, found := ctxMember(r.Context())
+	details := found && member.WorkspaceID == issue.WorkspaceID && isWorkspaceAdmin(member) && h.requestIsUser(r, member.UserID)
+	visible := runevidence.Visible(tasks, issue.ID)
 	resp := make([]AgentTaskResponse, len(tasks))
 	for i, t := range tasks {
-		resp[i] = taskToResponse(t, workspaceID)
+		resp[i] = taskToResponseForViewer(t, workspaceID, details)
+		visible.Relate(resp[i].Outcome, t)
 		if label, ok := labels[resp[i].IssueID]; ok {
 			resp[i].IssueIdentifier = label.identifier
 			resp[i].IssueTitle = label.title

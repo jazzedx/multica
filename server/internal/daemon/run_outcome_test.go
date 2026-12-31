@@ -2,11 +2,13 @@ package daemon
 
 import (
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/runoutcome"
 )
@@ -29,10 +31,10 @@ func TestBuildRunOutcome(t *testing.T) {
 			want:   runoutcome.ResumeNotRequested,
 		},
 		{
-			name:   "resumed same session",
+			name:   "same id alone is inconclusive",
 			result: agent.Result{Status: "completed", SessionID: "prior"},
 			prior:  "prior",
-			want:   runoutcome.ResumeResumed,
+			want:   runoutcome.ResumeUnknown,
 		},
 		{
 			name:       "resume rejected",
@@ -62,7 +64,7 @@ func TestBuildRunOutcome(t *testing.T) {
 			result:     agent.Result{Status: "completed", SessionID: "new"},
 			prior:      "prior",
 			dropReason: "working_directory_changed",
-			want:       runoutcome.ResumeRejected,
+			want:       runoutcome.ResumeNewSession,
 			wantReason: "working_directory_changed",
 		},
 		{
@@ -114,7 +116,7 @@ func TestBuildRunOutcome(t *testing.T) {
 func TestBuildRunOutcomeResumeEvidence(t *testing.T) {
 	dir := t.TempDir()
 	got := buildRunOutcome(agent.Result{
-		Status: "completed", SessionID: "prior",
+		Status: "completed", SessionID: "prior", ResumeConfirmed: true,
 	}, runOutcomeInput{
 		PriorSessionID: "prior", PriorWorkDir: dir, WorkDir: dir,
 		RuntimeID: "rt-1", Model: "dsh/model",
@@ -125,7 +127,7 @@ func TestBuildRunOutcomeResumeEvidence(t *testing.T) {
 	if got.Resumed == nil || !*got.Resumed {
 		t.Fatalf("resumed = %v, want true", got.Resumed)
 	}
-	if got.RequestedSessionID != "prior" || got.ActualSessionID != "prior" {
+	if got.RequestedSessionID != "" || got.ActualSessionID != "" {
 		t.Fatalf("session ids = %q/%q", got.RequestedSessionID, got.ActualSessionID)
 	}
 	if got.WorkDirMatches == nil || !*got.WorkDirMatches {
@@ -175,4 +177,18 @@ func (e osError) Error() string { return string(e) }
 func homeDirOrEmpty() string {
 	h, _ := os.UserHomeDir()
 	return h
+}
+
+func TestGuardedResumeRequiresTheOriginalDirectory(t *testing.T) {
+	oldDir, newDir := t.TempDir(), t.TempDir()
+	for _, provider := range []string{"codex", "hermes", "claude"} {
+		for _, dir := range []string{oldDir, newDir} {
+			task := Task{RequireResumeDirectory: true, PriorSessionID: "opaque", PriorWorkDir: oldDir}
+			ctx := execenv.TaskContextForEnv{PriorSessionResumed: true}
+			allowed := gateResumeToReachableSession(&task, &ctx, provider, dir, true, false, true, true, slog.Default())
+			if want := dir == oldDir; allowed != want || ctx.PriorSessionResumed != want || (task.PriorSessionID != "") != want {
+				t.Fatalf("directory guard for %s allowed=%v want=%v", provider, allowed, want)
+			}
+		}
+	}
 }

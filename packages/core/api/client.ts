@@ -2835,8 +2835,8 @@ export class ApiClient {
     return parseWithFallback<PausedWakeup[]>(raw, PausedWakeupSchema.array(), [], { endpoint: "GET /api/issue-wakeup-paused" });
   }
 
-  async triggerIssueWakeup(issueId: string, wakeupId: string): Promise<void> {
-    await this.fetch(`/api/issues/${encodeURIComponent(issueId)}/wakeups/${encodeURIComponent(wakeupId)}/trigger`, { method: "POST" });
+  async triggerIssueWakeup(issueId: string, wakeupId: string, idempotencyKey = createSafeId()): Promise<void> {
+    await this.fetch(`/api/issues/${encodeURIComponent(issueId)}/wakeups/${encodeURIComponent(wakeupId)}/trigger`, { method: "POST", headers: { "Idempotency-Key": idempotencyKey } });
   }
 
   async deleteIssueWakeup(issueId: string, wakeupId: string): Promise<void> {
@@ -5045,9 +5045,10 @@ export class ApiClient {
     return task;
   }
 
-  async rerunIssue(issueId: string, taskId?: string): Promise<AgentTask> {
+  async rerunIssue(issueId: string, taskId?: string, idempotencyKey = createSafeId()): Promise<AgentTask> {
     return this.fetch(`/api/issues/${issueId}/rerun`, {
       method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(taskId ? { task_id: taskId } : {}),
     });
   }

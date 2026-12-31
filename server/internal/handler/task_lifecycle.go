@@ -3,6 +3,8 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"github.com/multica-ai/multica/server/internal/custom/processproof"
+	"github.com/multica-ai/multica/server/internal/custom/runrecovery"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,24 +19,24 @@ import (
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
-// RecoverOrphanedTasks is called by the daemon at startup for each runtime
-// it owns. It atomically fails any dispatched/running tasks the server still
-// believes belong to that runtime — those are the tasks the previous daemon
-// process was running when it died — and triggers MaybeRetryFailedTask for
-// each so retry-safe work gets a fresh attempt. Started Muse executions retain
-// a cleanup fence because their workers can survive the daemon process.
-//
-// This is the targeted fix for "issue stuck at in_progress when daemon
-// restarts mid-task": the runtime heartbeat sweeper takes up to 75s + the
-// in-process task timeout (2.5h) to notice such tasks; the daemon itself
-// knows the moment it comes back up, so we let it report orphan recovery.
+// RecoverOrphanedTasks accepts read-only process observations. A missing
+// report is retained as unknown, not treated as an exit.
 func (h *Handler) RecoverOrphanedTasks(w http.ResponseWriter, r *http.Request) {
 	runtimeID := chi.URLParam(r, "runtimeId")
 	if _, ok := h.requireDaemonRuntimeAccess(w, r, runtimeID); !ok {
 		return
 	}
 
-	rows, err := h.TaskService.RecoverOrphanedTasksForRuntime(r.Context(), parseUUID(runtimeID))
+	if r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, map[string]string{"version": processproof.Version})
+		return
+	}
+	report, err := processproof.Parse(w, r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid recovery evidence")
+		return
+	}
+	rows, err := h.TaskService.RecoverOrphanedTasksForRuntime(processproof.WithReport(r.Context(), report), parseUUID(runtimeID))
 	if err != nil {
 		slog.Warn("recover-orphans failed", "runtime_id", runtimeID, "error", err)
 		writeError(w, http.StatusInternalServerError, "recover orphans failed")
@@ -263,7 +265,18 @@ func (h *Handler) rerunIssue(w http.ResponseWriter, r *http.Request, issue db.Is
 	}
 
 	actedAt := h.agentTriggerTime(r.Context())
+	if r, ok = runrecovery.PrepareRerun(w, r, issue, fresh); !ok {
+		return
+	}
 	task, err := h.TaskService.RerunIssue(r.Context(), issue.ID, sourceTaskID, pgtype.UUID{}, actorUserID, fresh, canInvoke, h.rerunLeaderResolver(r))
+	if errors.Is(err, runrecovery.ErrConfirmation) {
+		writeErrorCode(w, http.StatusConflict, "confirmation_required", err.Error())
+		return
+	}
+	if errors.Is(err, runrecovery.ErrConflict) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if errors.Is(err, errWorkflowSquadSetup) {
 		writeErrorCode(w, errWorkflowSquadSetup.status, errWorkflowSquadSetup.code, errWorkflowSquadSetup.message)
 		return
@@ -292,16 +305,21 @@ func (h *Handler) rerunIssue(w http.ResponseWriter, r *http.Request, issue db.Is
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	h.archiveActorInboxOnAgentTrigger(r.Context(), workspaceID, uuidToString(issue.ID), actorType, actorID, actedAt)
-	freshStr := "false"
-	if fresh {
-		freshStr = "true"
+	if runrecovery.HasRequest(r.Context()) {
+		w.Header().Set("Location", runrecovery.Location(issue.ID, r.Header.Get("Idempotency-Key")))
 	}
-	h.recordIssueActivity(r.Context(), issue.WorkspaceID, issue.ID, actorType, actorID, "task_rerun", map[string]string{
-		"task_id":  uuidToString(task.ID),
-		"agent_id": uuidToString(task.AgentID),
-		"fresh":    freshStr,
-	})
+	if !runrecovery.Replayed(r.Context()) {
+		h.archiveActorInboxOnAgentTrigger(r.Context(), workspaceID, uuidToString(issue.ID), actorType, actorID, actedAt)
+		freshStr := "false"
+		if fresh {
+			freshStr = "true"
+		}
+		h.recordIssueActivity(r.Context(), issue.WorkspaceID, issue.ID, actorType, actorID, "task_rerun", map[string]string{
+			"task_id":  uuidToString(task.ID),
+			"agent_id": uuidToString(task.AgentID),
+			"fresh":    freshStr,
+		})
+	}
 	resp := taskToResponse(*task, uuidToString(issue.WorkspaceID))
 	h.hydrateTaskAttributions(r.Context(), []*TaskAttribution{resp.Attribution})
 	writeJSON(w, http.StatusAccepted, resp)

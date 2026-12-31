@@ -305,7 +305,7 @@ func TestRepositoryActivityRelay(t *testing.T) {
 	// slash) is retried by numeric project id through the API operation; the
 	// resolved id is then reused without another path attempt.
 	const numericID = 4242
-	commitRow := fmt.Sprintf(`[{"id":%q,"message":"numeric-commit","committed_date":"2026-12-24T12:00:00Z","author_name":"reader","stats":{"additions":1,"deletions":0}}]`, sha)
+	commitRow := fmt.Sprintf(`[{"id":%q,"message":"numeric-commit","committed_date":%q,"author_name":"reader","stats":{"additions":1,"deletions":0}}]`, sha, time.Now().UTC().Add(-time.Hour).Format(time.RFC3339))
 	numericCalls := 0
 	numericAPI := func(payload string) (int, string) {
 		numericCalls++

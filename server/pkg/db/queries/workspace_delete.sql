@@ -263,6 +263,9 @@ deleted_draft_restores AS (
 deleted_task_context_receipts AS (
     DELETE FROM task_context_receipt WHERE task_id IN (SELECT id FROM batch)
 ),
+deleted_run_delivery_revisions AS (
+    DELETE FROM run_delivery_revision WHERE task_id IN (SELECT id FROM batch)
+),
 deleted_task_phase_timings AS (
     DELETE FROM task_phase_timing WHERE task_id IN (SELECT id FROM batch)
 ),
@@ -376,6 +379,9 @@ deleted_orphan_task_supplement_capabilities AS (
 ),
 deleted_orphan_task_context_receipts AS (
     DELETE FROM task_context_receipt WHERE workspace_id = $1
+),
+deleted_orphan_run_delivery_revisions AS (
+    DELETE FROM run_delivery_revision WHERE workspace_id = $1
 ),
 deleted_orphan_task_phase_timings AS (
     DELETE FROM task_phase_timing WHERE workspace_id = $1
@@ -723,7 +729,9 @@ DELETE FROM lark_installation WHERE lark_installation.workspace_id = $1;
 DELETE FROM comment WHERE comment.workspace_id = $1;
 
 -- name: DeleteWorkspaceIssueRoots :exec
-WITH deleted_wakeup_receipts AS (
+WITH deleted_dispatch_receipts AS (
+ DELETE FROM run_dispatch_receipt WHERE workspace_id=$1
+), deleted_wakeup_receipts AS (
  DELETE FROM issue_wakeup_receipt WHERE wakeup_id IN (SELECT id FROM issue_wakeup WHERE workspace_id=$1)
 ), deleted_wakeups AS (
  DELETE FROM issue_wakeup WHERE workspace_id=$1

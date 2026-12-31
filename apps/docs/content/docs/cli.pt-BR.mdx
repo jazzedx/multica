@@ -159,6 +159,8 @@ multica issue runs MUL-123
 multica issue export MUL-123 -o MUL-123-context.md
 ```
 
+A coluna `LAST/RUN/CAP` de `multica issue runs` mostra os tokens de saída do último turno, o total da execução e o limite de saída confirmado. Um traço indica um valor não informado. Se a execução falhar com `output_limit`, o rascunho visível é preservado sem contar como entrega. Não há nova tentativa automática. Use `--output json` para consultar os limites informados e a origem deles.
+
 `multica issue export MUL-123` grava o contexto da tarefa como um arquivo Markdown de passagem para outra Agent CLI: campos e descrição da tarefa, projeto, instruções da etapa do fluxo de trabalho, subtarefas, threads de comentários e execuções recentes. Use `-o <caminho>` para salvar em arquivo ou omita para escrever na saída padrão.
 
 `multica issue search` busca em títulos, descrições e comentários. Em um espaço de trabalho com muitos comentários, pode não haver tempo para pesquisar todos. Nesse caso, o comando lista as tarefas encontradas por título e descrição e mostra um aviso no stderr; com `--output json`, o resultado inclui `"comments_incomplete": true`. Uma tarefa que só corresponde em um comentário pode ficar de fora: restrinja a busca com `--project <project-id>` ou tente novamente mais tarde.
@@ -180,6 +182,9 @@ multica issue run-messages <task-id> --issue MUL-123
 multica issue cancel-task <task-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123 --fresh
+multica issue rerun-task <run-id> --issue MUL-123 --idempotency-key <uuid>
+multica issue dispatch-receipt MUL-123 <uuid>
+multica issue dispatch-receipt MUL-123 <run-id> --run
 ```
 
 Adicione um comentário a uma execução ainda em andamento em vez de enfileirar uma nova execução de acompanhamento (apenas em execuções que aceitam mensagens adicionais; você pode direcionar um agente exatamente quando seu comentário poderia iniciá-lo):

@@ -1831,7 +1831,7 @@ WITH retired_sessions AS (
       )
 ), latest_per_session AS (
     SELECT DISTINCT ON (t.session_id)
-        t.session_id, t.work_dir, t.runtime_id, t.status, t.failure_reason,
+        t.id, t.session_id, t.work_dir, t.runtime_id, t.status, t.failure_reason,
         -- Counts in the adapter summary are not upstream HTTP statuses.
         -- Keep this pattern aligned with taskfailure.WithoutCodebuddyProtocolSummary.
         regexp_replace(COALESCE(t.error, ''), '^\[codebuddy protocol: exit_code=-?[0-9]+ stdout_bytes=[0-9]+ stderr_bytes=[0-9]+ event_count=[0-9]+ invalid_event_count=[0-9]+ assistant_event_count=[0-9]+ tool_use_count=[0-9]+ saw_result=(true|false) result_is_error=(true|false) result_bytes=[0-9]+ last_assistant_bytes=[0-9]+ scanner_error=(true|false)\]$', '', 'gn') AS error,
@@ -1855,7 +1855,7 @@ WITH retired_sessions AS (
 -- and retired sessions, so it can legitimately return an OLDER run than the
 -- newest one. Measuring against the newest one would then tell an agent whose
 -- resumed memory predates an edit that the issue is unchanged.
-SELECT session_id, work_dir, runtime_id, status, started_at, issue_snapshot FROM latest_per_session
+SELECT id, session_id, work_dir, runtime_id, status, started_at, issue_snapshot FROM latest_per_session
 WHERE session_id NOT IN (SELECT session_id FROM retired_sessions)
   AND (
     status IN ('completed', 'cancelled')
@@ -1977,6 +1977,7 @@ SET status = 'failed',
     session_rollout_missing = sqlc.arg('session_rollout_missing'),
     retired_session_id = COALESCE(sqlc.narg('retired_session_id'), retired_session_id),
     outcome = COALESCE(sqlc.narg('outcome'), outcome),
+    result = CASE WHEN transcript_purged_at IS NULL THEN COALESCE(sqlc.narg('partial_result')::jsonb, result) ELSE result END,
     prepare_lease_expires_at = NULL
 WHERE id = $1 AND status IN ('dispatched', 'running', 'waiting_local_directory')
 RETURNING *;
@@ -3747,7 +3748,7 @@ SELECT atq.id, atq.agent_id, atq.issue_id, atq.status, atq.priority,
        atq.trigger_evidence_ref_id, atq.accountable_user_id, atq.branch_name,
        atq.durable_work_dir, atq.cancelled_by_type, atq.cancelled_by_id,
        atq.cancelled_by_name, atq.usage_squad_id, atq.doc_id, atq.doc_thread_id,
-       atq.doc_comment_id, atq.transcript_purged_at, atq.transcript_purged_by,
+       atq.doc_comment_id, atq.transcript_purged_at, atq.transcript_purged_by, atq.outcome,
        i.title AS issue_title, i.number AS issue_number, w.issue_prefix
 FROM agent_task_queue atq
 JOIN subtree ON subtree.id = atq.issue_id

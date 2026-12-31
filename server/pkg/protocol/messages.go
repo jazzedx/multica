@@ -361,6 +361,8 @@ type TaskUsageUpdatedPayload struct {
 
 // TaskFailRequest reports the terminal failure of a daemon task.
 type TaskFailRequest struct {
+	// PartialOutput is a visible draft, never a delivered result.
+	PartialOutput  string `json:"partial_output,omitempty"`
 	Error          string `json:"error"`
 	SessionID      string `json:"session_id,omitempty"`
 	WorkDir        string `json:"work_dir,omitempty"`

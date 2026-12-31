@@ -1,5 +1,6 @@
 "use client";
 
+import { RunExtension } from "../run-extension";
 import {
   useState,
   useRef,
@@ -1321,16 +1322,18 @@ export function AgentTranscriptDialog({
                     {completedLabel && (
                       <RunDetailRow label={t(($) => $.transcript.details_completed)} value={completedLabel} />
                     )}
-                    {task.error && (
-                      <>
-                        <div className="my-2 h-px bg-border" />
-                        <RunDetailRow
-                          label={t(($) => $.transcript.details_diagnostics)}
-                          value={task.error}
-                          mono
-                        />
-                      </>
-                    )}
+                    <RunExtension task={task} area="legacy">
+                      {task.error && (
+                        <>
+                          <div className="my-2 h-px bg-border" />
+                          <RunDetailRow
+                            label={t(($) => $.transcript.details_diagnostics)}
+                            value={task.error}
+                            mono
+                          />
+                        </>
+                      )}
+                    </RunExtension>
                     {usage && (
                       <>
                         <div className="my-2 h-px bg-border" />
@@ -1377,6 +1380,7 @@ export function AgentTranscriptDialog({
           </div>
         </header>
 
+        {!purge && open && <RunExtension task={task} area="transcript" />}
         <RunStageTimingStrip task={task} items={items} isLive={isLive} transcriptPending={!!contentState} />
         {/* ── Layer 2: 3-cell summary stats strip ─────────────────────── */}
         <dl className="grid shrink-0 grid-cols-1 divide-y divide-border border-b border-border sm:grid-cols-[1fr_1.15fr_1.35fr] sm:divide-x sm:divide-y-0">

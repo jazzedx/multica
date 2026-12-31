@@ -487,6 +487,12 @@ cleared_environment_configs AS (
 cleared_task_context_receipts AS (
     DELETE FROM task_context_receipt WHERE issue_id IN (SELECT target.id FROM target)
 ),
+cleared_dispatch_receipts AS (
+    DELETE FROM run_dispatch_receipt WHERE workspace_id = $2 AND issue_id IN (SELECT target.id FROM target)
+),
+cleared_run_delivery_revisions AS (
+    DELETE FROM run_delivery_revision WHERE workspace_id = $2 AND issue_id IN (SELECT target.id FROM target)
+),
 cleared_task_phase_timings AS (
     DELETE FROM task_phase_timing WHERE issue_id IN (SELECT target.id FROM target)
 ),

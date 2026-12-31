@@ -27,6 +27,8 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/custom/dispatchcli"
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
 	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/replyaction"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -866,6 +868,9 @@ func init() {
 	issueUsageCmd.Flags().String("output", "table", "Output format: table or json")
 
 	// issue rerun
+	dispatchcli.Flags(issueRerunCmd, "rerun")
+	dispatchcli.Flags(issueRerunTaskCmd, "rerun-task")
+	issueCmd.AddCommand(dispatchcli.Receipt(runIssueWakeup))
 	issueRerunCmd.Flags().String("output", "json", "Output format: table or json")
 	// issue rerun-task
 	issueRerunTaskCmd.Flags().String("output", "json", "Output format: table or json")
@@ -3763,6 +3768,7 @@ func runIssueRuns(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("list runs: %w", err)
 	}
+	runmetrics.CleanRuns(runs)
 	// A truncated coordination read and a complete one look identical in the
 	// body, and reading the first as the second is exactly the wrong
 	// conclusion: "no run on that sibling" when the answer was simply cut off.
@@ -3803,7 +3809,7 @@ func runIssueRuns(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	headers := []string{"ID", "AGENT", "STATUS", "STOP REASON", "STARTED", "COMPLETED", "ERROR"}
+	headers := []string{"ID", "AGENT", "STATUS", "STOP REASON", "LAST/RUN/CAP", "STARTED", "COMPLETED", "ERROR"}
 	rows := make([][]string, 0, len(runs))
 	for _, r := range runs {
 		started := tableTime(strVal(r, "started_at"))
@@ -3818,6 +3824,7 @@ func runIssueRuns(cmd *cobra.Command, args []string) error {
 			actors.agent(strVal(r, "agent_id")),
 			strVal(r, "status"),
 			runStopReasonLabel(strVal(r, "stop_reason"), strVal(r, "stop_reason_class")),
+			runmetrics.CLIUsage(r),
 			started,
 			completed,
 			errMsg,
@@ -4001,7 +4008,7 @@ func runIssueRerunTask(cmd *cobra.Command, args []string) error {
 	}
 	fresh, _ := cmd.Flags().GetBool("fresh")
 	var task map[string]any
-	if err := client.PostJSON(ctx, "/api/tasks/"+url.PathEscape(taskRef.ID)+"/rerun", map[string]any{"fresh": fresh}, &task); err != nil {
+	if err := dispatchcli.Post(ctx, cmd, client, "/api/tasks/"+url.PathEscape(taskRef.ID)+"/rerun", map[string]any{"fresh": fresh}, &task); err != nil {
 		return fmt.Errorf("rerun run: %w", err)
 	}
 	output, _ := cmd.Flags().GetString("output")
@@ -4028,7 +4035,7 @@ func runIssueRerun(cmd *cobra.Command, args []string) error {
 	}
 
 	var task map[string]any
-	if err := client.PostJSON(ctx, "/api/issues/"+issueRef.ID+"/rerun", map[string]any{}, &task); err != nil {
+	if err := dispatchcli.Post(ctx, cmd, client, "/api/issues/"+issueRef.ID+"/rerun", map[string]any{}, &task); err != nil {
 		return fmt.Errorf("rerun issue: %w", err)
 	}
 

@@ -24,6 +24,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/agentsecret"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/attribution"
+	"github.com/multica-ai/multica/server/internal/custom/runevidence"
 	"github.com/multica-ai/multica/server/internal/custom/taskphase"
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/entitlement"
@@ -537,6 +538,8 @@ type AgentTaskResponse struct {
 	// when an automatic retry continues in its parent's workdir under a fresh
 	// session (MUL-7034). omitempty keeps it off the wire for the common
 	// (no-gap) case and for old daemons.
+	RequireResumeDirectory        bool   `json:"require_resume_directory,omitempty"`
+	ResumeDropReason              string `json:"resume_drop_reason,omitempty"`
 	PriorSessionResumeUnavailable bool   `json:"prior_session_resume_unavailable,omitempty"`
 	WorkDir                       string `json:"work_dir,omitempty"` // local working directory pinned for this task; populated once the daemon reports it
 	// RelativeWorkDir is a privacy-safe display form of WorkDir intended for
@@ -1041,6 +1044,10 @@ func effectiveTaskSquadID(t db.AgentTaskQueue) pgtype.UUID {
 }
 
 func taskToResponse(t db.AgentTaskQueue, workspaceID string) AgentTaskResponse {
+	return taskToResponseForViewer(t, workspaceID, false)
+}
+
+func taskToResponseForViewer(t db.AgentTaskQueue, workspaceID string, details bool) AgentTaskResponse {
 	var cancellation struct {
 		TaskID                  string `json:"comment_change_cancelled_task_id"`
 		ReassignedCancelledTask string `json:"reassigned_cancelled_task_id"`
@@ -1081,25 +1088,7 @@ func taskToResponse(t db.AgentTaskQueue, workspaceID string) AgentTaskResponse {
 	if t.HandoffNote.Valid {
 		handoffNote = t.HandoffNote.String
 	}
-	var outcome *runoutcome.Outcome
-	if len(t.Outcome) > 0 {
-		var decoded runoutcome.Outcome
-		if json.Unmarshal(t.Outcome, &decoded) == nil {
-			outcome = runoutcome.Normalize(&decoded, t.Status, textValue(t.Error))
-		}
-	}
-	if outcome != nil && outcome.ParentRunID == "" {
-		// The dispatching run is recorded on the task row; fall back to it
-		// when the daemon could not name it.
-		switch {
-		case t.DelegatedFromTaskID.Valid:
-			outcome.ParentRunID = uuidToString(t.DelegatedFromTaskID)
-		case t.ParentTaskID.Valid:
-			outcome.ParentRunID = uuidToString(t.ParentTaskID)
-		case t.RerunOfTaskID.Valid:
-			outcome.ParentRunID = uuidToString(t.RerunOfTaskID)
-		}
-	}
+	outcome := runevidence.ForRow(t, details)
 	stopReason := ""
 	stopReasonClass := ""
 	if outcome != nil {
@@ -1138,8 +1127,8 @@ func taskToResponse(t db.AgentTaskQueue, workspaceID string) AgentTaskResponse {
 		CompletedAt:            timestampToPtr(t.CompletedAt),
 		TranscriptPurgedAt:     timestampToPtr(t.TranscriptPurgedAt),
 		TranscriptPurgedBy:     uuidToString(t.TranscriptPurgedBy),
-		Result:                 result,
-		Error:                  textToPtr(t.Error),
+		Result:                 runevidence.Result(result, outcome),
+		Error:                  runevidence.SafeError(t.Error, outcome),
 		FailureReason:          failureReason,
 		BranchName:             branchName,
 		Attempt:                t.Attempt,

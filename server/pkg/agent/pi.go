@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
 )
 
 // piBackend implements Backend by spawning the Pi CLI in non-interactive
@@ -945,7 +947,7 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 			// this the run reports success with no output.
 			finalStatus = "failed"
 			finalError = lastTurnError
-		} else if lastStopReason == "length" && finalStatus == "completed" {
+		} else if runmetrics.OutputLimit(lastStopReason, "pi") && finalStatus == "completed" {
 			authoritativeTerminal = true
 			finalStatus = "failed"
 			finalError = label + " response was cut off at the model's output length limit"
@@ -983,13 +985,15 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 		// still busy after Pi had already exited.
 		releaseSession()
 		resCh <- Result{
-			Status:     finalStatus,
-			Output:     output.String(),
-			Error:      finalError,
-			DurationMs: duration.Milliseconds(),
-			SessionID:  sessionPath,
-			Usage:      usage,
-			StopReason: lastStopReason,
+			Status:          finalStatus,
+			Output:          output.String(),
+			Error:           finalError,
+			DurationMs:      duration.Milliseconds(),
+			SessionID:       sessionPath,
+			Usage:           usage,
+			StopReason:      lastStopReason,
+			RunOutputTokens: runmetrics.TotalReported(usage, func(u TokenUsage) int64 { return u.OutputTokens }),
+			Evidence:        runmetrics.Evidence{Source: "pi"},
 
 			ResidualProcesses: residualProcesses,
 			// Only a run that asked to resume can have had a resume refused.

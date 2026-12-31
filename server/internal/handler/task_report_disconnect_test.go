@@ -72,8 +72,19 @@ func TestTaskReportFinishesAfterDaemonDisconnects(t *testing.T) {
 		})
 	}
 
-	t.Run("orphaned", func(t *testing.T) {
+	t.Run("legacy orphan after launch", func(t *testing.T) {
 		_, taskID := newRun(t)
+		sendAndDisconnect(t, testHandler.RecoverOrphanedTasks,
+			withURLParam(newOwnerDaemonRequest(http.MethodPost, "/api/daemon/runtimes/"+runtimeID+"/recover-orphans", nil), "runtimeId", runtimeID))
+		if taskStatusOf(t, taskID) != "running" || dbfx.Count(t, "SELECT count(*) FROM agent_task_queue WHERE retry_of_task_id=$1", taskID) != 0 {
+			t.Fatal("unknown process replayed")
+		}
+	})
+	t.Run("orphaned before launch", func(t *testing.T) {
+		_, taskID := newRun(t)
+		// A pre-start orphan is eligible for the normal disconnect retry. An
+		// already started task without a process observation must remain fenced.
+		dbfx.Exec(t, "UPDATE agent_task_queue SET status='dispatched',started_at=NULL WHERE id=$1", taskID)
 		sendAndDisconnect(t, testHandler.RecoverOrphanedTasks,
 			withURLParam(newOwnerDaemonRequest(http.MethodPost, "/api/daemon/runtimes/"+runtimeID+"/recover-orphans", nil), "runtimeId", runtimeID))
 		if got := taskStatusOf(t, taskID); got != "failed" {

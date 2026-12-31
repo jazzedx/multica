@@ -197,6 +197,8 @@ Pour gérer les règles existantes :
 | `multica issue wakeup delete <tâche> <id-réveil>` | Supprimer la règle et retirer les exécutions pas encore démarrées |
 | `multica issue wakeup checkin <tâche> <id-réveil> --note "..."` | Enregistrer une vérification silencieuse avec une note de 1 à 500 caractères. Seule une exécution lancée par cette règle et remplissant les conditions ci-dessus peut le faire. Après remplacement de la règle par `update`, l'exécution initiale doit publier un commentaire. |
 
+Pour deux réveils uniques créés par la même exécution, événement et minuterie de secours, passez le même `--dispatch-intent <uuid>` aux deux commandes `create` avec une cible et une consigne identiques. Choisissez une nouvelle clé `--idempotency-key <uuid>` avant un réveil manuel ou une relance. En cas de réponse perdue, vérifiez d’abord le résultat avec `multica issue dispatch-receipt <issue> <uuid>`.
+
 `list`, `get` et `runs` affichent un tableau avec `--output table`. Pour les autres commandes, voir [Utiliser le CLI](/cli).
 
 ## Réveils et automatisations [#vs-autopilots]

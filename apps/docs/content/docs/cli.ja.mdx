@@ -159,6 +159,8 @@ multica issue runs MUL-123
 multica issue export MUL-123 -o MUL-123-context.md
 ```
 
+`multica issue runs` の `LAST/RUN/CAP` 列には、最終ターンの出力トークン数、実行全体の合計、確認済みの出力上限が順に表示されます。未報告の値はハイフンで示します。`output_limit` で失敗した場合、表示された下書きは保持されますが、納品扱いにはならず、自動再試行も行われません。`--output json` で報告された上限とその情報源を確認できます。
+
 `multica issue export MUL-123` は、別の Agent CLI で続けるためのタスクコンテキストを Markdown ファイルとして出力します。タスクの項目と説明、プロジェクト、ワークフローのステップ手順、サブタスク、コメントスレッド、最近の実行履歴を含みます。`-o <パス>` でファイルに保存し、省略すると標準出力に書き込みます。
 
 `multica issue search` はタイトル、説明、コメントを検索します。コメントの多いワークスペースでは、時間内にすべてのコメントを検索できないことがあります。その場合はタイトルと説明に一致したタスクだけを表示し、stderr に注意を出力します。`--output json` では結果に `"comments_incomplete": true` が含まれます。コメントにだけ一致するタスクは漏れている可能性があるため、`--project <project-id>` で範囲を絞るか、時間をおいて再実行してください。
@@ -180,6 +182,9 @@ multica issue run-messages <task-id> --issue MUL-123
 multica issue cancel-task <task-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123
 multica issue rerun-task <run-id> --issue MUL-123 --fresh
+multica issue rerun-task <run-id> --issue MUL-123 --idempotency-key <uuid>
+multica issue dispatch-receipt MUL-123 <uuid>
+multica issue dispatch-receipt MUL-123 <run-id> --run
 ```
 
 後続の実行をキューに入れる代わりに、進行中の実行にコメントを追加する（追加メッセージを受け付ける実行のみ。コメントで起動できるエージェントに限る）:

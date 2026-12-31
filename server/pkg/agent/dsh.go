@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
 )
 
 const (
@@ -78,6 +80,7 @@ type dshWireError struct {
 }
 
 type dshFrame struct {
+	runmetrics.Evidence
 	Version          int             `json:"v"`
 	Type             string          `json:"type"`
 	Runtime          string          `json:"runtime,omitempty"`
@@ -94,7 +97,7 @@ type dshFrame struct {
 	Provider         string          `json:"provider,omitempty"`
 	Model            string          `json:"model,omitempty"`
 	InputTokens      int64           `json:"input_tokens,omitempty"`
-	OutputTokens     int64           `json:"output_tokens,omitempty"`
+	OutputTokens     *int64          `json:"output_tokens,omitempty"`
 	CacheReadTokens  int64           `json:"cache_read_tokens,omitempty"`
 	CacheWriteTokens int64           `json:"cache_write_tokens,omitempty"`
 	Status           string          `json:"status,omitempty"`
@@ -375,12 +378,8 @@ type dshRunState struct {
 	frameCount    int
 	invalidFrames int
 	usage         map[string]TokenUsage
-	// lastTurnOutputTokens is the output_tokens of the newest usage frame;
-	// runOutputTokens accumulates every usage frame's output tokens.
-	lastTurnOutputTokens int64
-	runOutputTokens      int64
-	hasOutputTokens      bool
-	result               *Result
+	measurements  runmetrics.TurnUsage
+	result        *Result
 }
 
 func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *dshRunState) {
@@ -388,7 +387,7 @@ func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *
 		state.protocolError = fmt.Sprintf("dsh returned unsupported protocol version %d", frame.Version)
 		return
 	}
-	if frame.RequestID != "" && frame.RequestID != requestID {
+	if state.result != nil || (frame.RequestID != "" && frame.RequestID != requestID) {
 		return
 	}
 	switch frame.Type {
@@ -414,6 +413,10 @@ func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *
 	case "tool_result":
 		trySend(ch, Message{Type: MessageToolResult, Tool: frame.Name, CallID: frame.CallID, Output: frame.Output})
 	case "usage":
+		count, accepted := state.measurements.Observe(frame.Evidence, frame.Model, frame.CallID, frame.OutputTokens)
+		if !accepted {
+			return
+		}
 		key := frame.Model
 		if frame.Provider != "" {
 			key = frame.Provider + "/" + frame.Model
@@ -421,14 +424,11 @@ func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *
 		if key != "" {
 			usage := state.usage[key]
 			usage.InputTokens += frame.InputTokens
-			usage.OutputTokens += frame.OutputTokens
+			usage.OutputTokens += count
 			usage.CacheReadTokens += frame.CacheReadTokens
 			usage.CacheWriteTokens += frame.CacheWriteTokens
 			state.usage[key] = usage
 		}
-		state.lastTurnOutputTokens = frame.OutputTokens
-		state.runOutputTokens += frame.OutputTokens
-		state.hasOutputTokens = true
 	case "protocol_error":
 		state.protocolError = strings.TrimSpace(frame.Code + ": " + frame.Message)
 	case "result":
@@ -480,12 +480,7 @@ func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *
 			// the original value are both carried to the server.
 			StopReason: frame.StopReason,
 		}
-		if state.hasOutputTokens {
-			last := state.lastTurnOutputTokens
-			run := state.runOutputTokens
-			state.result.LastTurnOutputTokens = &last
-			state.result.RunOutputTokens = &run
-		}
+		state.result.Evidence, state.result.LastTurnOutputTokens, state.result.RunOutputTokens = state.measurements.Finish(frame.Evidence, frame.Model)
 		if state.result.SessionID == "" {
 			state.result.SessionID = state.sessionID
 		}
@@ -500,9 +495,10 @@ func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *
 // classifies that pair as a context overflow, and a capped turn says nothing
 // about the conversation outgrowing the context window.
 func dshStopReasonFailure(stopReason string) string {
-	switch reason := strings.ToLower(strings.TrimSpace(stopReason)); reason {
-	case "max_tokens", "length", "max_output_tokens":
+	if runmetrics.OutputLimit(stopReason, "dsh") {
 		return "dsh stopped: the model hit its output length limit"
+	}
+	switch reason := strings.ToLower(strings.TrimSpace(stopReason)); reason {
 	case "max_turn_requests":
 		return "dsh stopped: the turn reached its maximum number of model requests"
 	case "refusal":

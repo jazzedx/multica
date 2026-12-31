@@ -152,8 +152,10 @@ type Task struct {
 	ReplyActionsEnabled           bool                   `json:"reply_actions_enabled,omitempty"`   // whether the server takes built-in reply actions (MUL-11939); current servers always send true. Absent on older servers: the brief leaves out `--action`
 	PriorSessionID                string                 `json:"prior_session_id,omitempty"`        // Claude session ID from a previous task on this issue
 	IsProjectMainChat             bool                   `json:"is_project_main_chat,omitempty"`
-	ProjectChatMemberLocale       string                 `json:"project_chat_member_locale,omitempty"`       // saved UI locale of this private project chat's member; omitted on older servers or when unset
-	PriorWorkDir                  string                 `json:"prior_work_dir,omitempty"`                   // work_dir from a previous task on this issue
+	ProjectChatMemberLocale       string                 `json:"project_chat_member_locale,omitempty"` // saved UI locale of this private project chat's member; omitted on older servers or when unset
+	PriorWorkDir                  string                 `json:"prior_work_dir,omitempty"`             // work_dir from a previous task on this issue
+	RequireResumeDirectory        bool                   `json:"require_resume_directory,omitempty"`
+	ResumeDropReason              string                 `json:"resume_drop_reason,omitempty"`
 	PriorSessionResumeUnavailable bool                   `json:"prior_session_resume_unavailable,omitempty"` // MUL-5305: server signals a more recent Codex session was withheld (rollout missing) and PriorSessionID (if any) is an older fallback; the run must disclose the continuity gap even if that older session resumes cleanly. Absent/false on old servers.
 	TriggerCommentID              string                 `json:"trigger_comment_id,omitempty"`               // comment that triggered this task
 	CoalescedCommentIDs           []string               `json:"coalesced_comment_ids,omitempty"`            // MUL-4195: earlier comments folded into this run while it was still queued; the agent must address these in addition to the (newest) triggering comment. Empty for old servers / non-merged runs
@@ -408,12 +410,13 @@ type TaskUsageEntry struct {
 
 // TaskResult is the outcome of executing a task.
 type TaskResult struct {
-	Status     string `json:"status"`
-	Comment    string `json:"comment"`
-	BranchName string `json:"branch_name,omitempty"`
-	EnvType    string `json:"env_type,omitempty"`
-	SessionID  string `json:"session_id,omitempty"` // Claude session ID for future resumption
-	WorkDir    string `json:"work_dir,omitempty"`   // working directory used during execution
+	PartialOutput string `json:"-"`
+	Status        string `json:"status"`
+	Comment       string `json:"comment"`
+	BranchName    string `json:"branch_name,omitempty"`
+	EnvType       string `json:"env_type,omitempty"`
+	SessionID     string `json:"session_id,omitempty"` // Claude session ID for future resumption
+	WorkDir       string `json:"work_dir,omitempty"`   // working directory used during execution
 	// DurableWorkDir replaces WorkDir only after a disposable local worktree
 	// was finalized and its removal was confirmed. Empty keeps WorkDir authoritative.
 	DurableWorkDir     string `json:"durable_work_dir,omitempty"`

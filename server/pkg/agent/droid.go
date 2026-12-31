@@ -363,7 +363,9 @@ func (b *droidBackend) Execute(ctx context.Context, prompt string, opts ExecOpti
 			DurationMs: time.Since(started).Milliseconds(), Usage: usage,
 			// Only an observed ID proves a session loaded. An empty ID lets the
 			// daemon apply its bounded pre-tool fresh-session recovery policy.
-			SessionID: state.sessionID,
+			SessionID:          state.sessionID,
+			ResumeConfirmed:    opts.ResumeSessionID != "" && state.loaded && opts.ResumeSessionID == state.sessionID,
+			NoToolCallsStarted: opts.ResumeSessionID != "" && state.failed && !state.executed && !state.loaded && state.sessionID == "" && state.errorText == "Could not load session",
 		}
 	}()
 	return &Session{Messages: msgCh, Result: resCh, TerminalObserved: terminalObserved.Load}, nil
@@ -423,6 +425,7 @@ type droidStreamEvent struct {
 type droidStreamState struct {
 	sessionID, model, finalText, errorText string
 	sawCompletion, failed                  bool
+	loaded, executed                       bool
 	usage                                  *TokenUsage
 }
 
@@ -436,15 +439,19 @@ func handleDroidEvent(e droidStreamEvent, ch chan<- Message, s *droidStreamState
 	switch e.Type {
 	case "system":
 		if e.Subtype == "init" {
+			s.loaded = true
 			trySend(ch, Message{Type: MessageStatus, Status: "running", SessionID: s.sessionID})
 		}
 	case "message":
+		s.executed = true
 		if e.Role == "assistant" && e.Text != "" {
 			trySend(ch, Message{Type: MessageText, Content: e.Text, SessionID: s.sessionID})
 		}
 	case "tool_call":
+		s.executed = true
 		trySend(ch, Message{Type: MessageToolUse, Tool: e.ToolName, CallID: e.ID, Input: e.Parameters})
 	case "tool_result":
+		s.executed = true
 		value := e.Value
 		if e.IsError {
 			value = e.Error
@@ -455,6 +462,7 @@ func handleDroidEvent(e droidStreamEvent, ch chan<- Message, s *droidStreamState
 		}
 		trySend(ch, Message{Type: MessageToolResult, CallID: e.ID, Output: output})
 	case "completion":
+		s.executed = true
 		s.sawCompletion = true
 		s.finalText = e.FinalText
 		if e.Usage != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 type manualCheckinFixture struct {
@@ -293,7 +294,9 @@ func TestProjectCheckinSilentAppliesOnlyToCompletingAttempt(t *testing.T) {
 				}
 			}
 			start(root, true)
-			if _, err := f.Tasks.FailTask(ctx, root, "connection reset", "", "", "", "agent_error.provider_network", false, "", ""); err != nil {
+			if _, _, err := f.Tasks.FailTaskWithTransition(ctx, root, protocol.TaskFailRequest{
+				Error: "connection reset", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+			}); err != nil {
 				t.Fatal(err)
 			}
 			var retry pgtype.UUID

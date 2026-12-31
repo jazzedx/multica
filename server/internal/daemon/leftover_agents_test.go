@@ -204,7 +204,7 @@ func (f *crashFixture) records(t *testing.T) []string {
 	return files
 }
 
-func TestRestartStopsAgentsOfCrashedDaemonBeforeRecoveringTasks(t *testing.T) {
+func TestRestartPreservesAgentsOfCrashedDaemonUntilExplicitStop(t *testing.T) {
 	f := newCrashFixture(t, "sleep 600")
 	pgid, crash := f.startCrashingDaemon(t)
 	crash()
@@ -215,20 +215,23 @@ func TestRestartStopsAgentsOfCrashedDaemonBeforeRecoveringTasks(t *testing.T) {
 	var aliveAtRecovery atomic.Bool
 	f.onRecover = func() { aliveAtRecovery.Store(processGroupAlive(pgid)) }
 	f.start(t, "crash")
-	if aliveAtRecovery.Load() {
-		t.Fatalf("daemon told the server to retry while the previous agent (process group %d) was still running", pgid)
+	if !aliveAtRecovery.Load() || !processGroupAlive(pgid) || len(f.records(t)) != 1 {
+		t.Fatal("startup signalled a surviving agent or lost its identity")
 	}
-	if left := f.records(t); len(left) != 0 {
-		t.Fatalf("records left after the agent was stopped: %v", left)
-	}
-	// The next start has nothing left to do.
 	f.start(t, "crash")
+	if !processGroupAlive(pgid) {
+		t.Fatal("subsequent startup interrupted the surviving agent")
+	}
+	crashFixtureDaemon(f.dir, f.serverURL, "crash").stopLeftoverAgents(t.Context())
+	if processGroupAlive(pgid) || len(f.records(t)) != 0 {
+		t.Fatal("explicit stop did not clean up the recorded group")
+	}
 }
 
 // The daemon is killed again while it stops a leftover agent: the agent itself
 // has exited, a tool that ignores SIGTERM has not. The start after that
-// finishes the job.
-func TestStartFinishesAStopThatWasInterrupted(t *testing.T) {
+// retains evidence until explicit stop confirms the request.
+func TestExplicitStopFinishesAStopThatWasInterrupted(t *testing.T) {
 	f := newCrashFixture(t, "(trap '' TERM; while :; do sleep 1; done)")
 	pgid, crash := f.startCrashingDaemon(t)
 	crash()
@@ -247,8 +250,12 @@ func TestStartFinishesAStopThatWasInterrupted(t *testing.T) {
 	}
 
 	f.start(t, "crash")
+	if !processGroupAlive(pgid) || len(f.records(t)) != 1 {
+		t.Fatal("lost ambiguous group without explicit stop")
+	}
+	crashFixtureDaemon(f.dir, f.serverURL, "crash").stopLeftoverAgents(t.Context())
 	if processGroupAlive(pgid) || len(f.records(t)) != 0 {
-		t.Fatal("the next start did not finish the interrupted stop")
+		t.Fatal("explicit stop did not finish the interrupted stop")
 	}
 }
 
@@ -272,7 +279,7 @@ func TestStartLeavesAgentsOfOtherDaemonsRunning(t *testing.T) {
 	}
 }
 
-func TestStartDiscardsUnreadableAgentRecords(t *testing.T) {
+func TestStartPreservesUnreadableAgentRecords(t *testing.T) {
 	f := newCrashFixture(t, "sleep 600")
 	dir := leftoverAgentsDir(crashFixtureDaemon(f.dir, f.serverURL, "crash").cfg)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -289,8 +296,8 @@ func TestStartDiscardsUnreadableAgentRecords(t *testing.T) {
 		}
 	}
 	f.start(t, "crash")
-	if left := f.records(t); len(left) != 0 {
-		t.Fatalf("unreadable records left: %v", left)
+	if left := f.records(t); len(left) != 4 {
+		t.Fatalf("lost uncertain records: %v", left)
 	}
 }
 

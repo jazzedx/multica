@@ -2,11 +2,9 @@ package daemon
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
 
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
+	"github.com/multica-ai/multica/server/internal/custom/sessionevidence"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/runoutcome"
 )
@@ -42,50 +40,11 @@ func buildRunOutcome(result agent.Result, in runOutcomeInput) *runoutcome.Outcom
 		Model:                in.Model,
 		ParentRunID:          in.ParentRunID,
 	}
-	requested := in.PriorSessionID != ""
-	rejected := requested && result.ResumeRejected
-	o.ResumeRequested = boolPtr(requested)
-	o.ResumeRejected = boolPtr(rejected)
-	if requested {
-		o.RequestedSessionID = in.PriorSessionID
-	}
-	if result.SessionID != "" {
-		o.ActualSessionID = result.SessionID
-	}
+	result.Evidence.Apply(o)
 	if in.PriorWorkDir != "" && in.WorkDir != "" {
 		o.WorkDirMatches = boolPtr(sameExistingDir(in.WorkDir, in.PriorWorkDir))
 	}
-	if !requested {
-		o.ResumeStatus = runoutcome.ResumeNotRequested
-		o.Resumed = boolPtr(false)
-		return o
-	}
-	switch {
-	case rejected:
-		o.ResumeStatus = runoutcome.ResumeRejected
-		o.ResumeReason = "resume_rejected"
-		o.Resumed = boolPtr(false)
-	case in.FreshRetry && result.SessionID != "" && result.SessionID != in.PriorSessionID:
-		o.ResumeStatus = runoutcome.ResumeNewSession
-		o.ResumeReason = "fresh_session_fallback"
-		o.Resumed = boolPtr(false)
-	case result.SessionID == in.PriorSessionID:
-		o.ResumeStatus = runoutcome.ResumeResumed
-		o.Resumed = boolPtr(true)
-	case in.DropReason != "":
-		// The session was dropped before launch because it was not reachable
-		// from this run (directory changed, role/identity incompatible, …).
-		o.ResumeStatus = runoutcome.ResumeRejected
-		o.ResumeReason = in.DropReason
-		o.Resumed = boolPtr(false)
-	case result.SessionID != "":
-		o.ResumeStatus = runoutcome.ResumeNewSession
-		o.ResumeReason = "session_changed"
-		o.Resumed = boolPtr(false)
-	default:
-		o.ResumeStatus = runoutcome.ResumeUnknown
-		o.Resumed = nil
-	}
+	sessionevidence.Set(o, result, in.PriorSessionID, in.DropReason, in.FreshRetry)
 	return o
 }
 
@@ -107,106 +66,35 @@ func withStartupDiagnostics(err error, step, operation, path string, processStat
 	if err == nil {
 		return nil
 	}
-	return &startupDiagnosticsError{
-		err: err,
-		diag: runoutcome.Diagnostics{
-			Step:         step,
-			Operation:    operation,
-			Path:         sanitizeDiagnosticPath(path),
-			ProcessState: processState,
-			SystemError:  redactDiagnosticText(err.Error()),
-			At:           time.Now().UTC().Format(time.RFC3339),
-		},
-	}
+	return &startupDiagnosticsError{err: err, diag: *runmetrics.NewDiagnostics(err, step, operation, path, processState)}
 }
 
 // startupOutcomeFromError converts a run startup error into an Outcome
 // carrying structured diagnostics, or nil when the error is an ordinary
 // agent/provider failure.
 func startupOutcomeFromError(err error) *runoutcome.Outcome {
-	if err == nil {
-		return nil
-	}
+	return startupOutcomeForVersion(err, "")
+}
+
+func startupOutcomeForVersion(err error, version string) *runoutcome.Outcome {
 	var tagged *startupDiagnosticsError
 	if errors.As(err, &tagged) {
-		return &runoutcome.Outcome{Diagnostics: &tagged.diag}
+		return runmetrics.Versioned(tagged.diag, version)
 	}
 	var envErr *environmentSetupError
-	if errors.As(err, &envErr) {
-		return &runoutcome.Outcome{Diagnostics: &runoutcome.Diagnostics{
-			Step:        "environment",
-			Operation:   "prepare_environment",
-			SystemError: redactDiagnosticText(envErr.Error()),
-			At:          time.Now().UTC().Format(time.RFC3339),
-		}}
-	}
-	if errors.Is(err, errInvalidTaskIdentity) {
-		return &runoutcome.Outcome{Diagnostics: &runoutcome.Diagnostics{
-			Step:        "preflight",
-			Operation:   "validate_task_identity",
-			SystemError: redactDiagnosticText(err.Error()),
-			At:          time.Now().UTC().Format(time.RFC3339),
-		}}
-	}
-	return nil
+	return runmetrics.Startup(err, version, errors.As(err, &envErr), errors.Is(err, errInvalidTaskIdentity))
 }
 
 // preflightExecutable checks the resolved agent executable exists and is
 // runnable before the environment is built. It returns a tagged diagnostic
 // error naming the sanitized path and the observed OS error.
 func preflightExecutable(path string) error {
-	if strings.TrimSpace(path) == "" {
-		return withStartupDiagnostics(errors.New("agent executable path is empty"), "preflight", "resolve_executable", "", "")
-	}
-	if _, err := lookPath(path); err != nil {
-		return withStartupDiagnostics(err, "preflight", "resolve_executable", path, "")
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return withStartupDiagnostics(err, "preflight", "stat_executable", path, "")
-	}
-	if info.IsDir() {
-		return withStartupDiagnostics(errors.New("agent executable path is a directory"), "preflight", "stat_executable", path, "")
-	}
-	return nil
+	op, err := runmetrics.Resolve(path, lookPath)
+	return withStartupDiagnostics(err, "preflight", op, path, "")
 }
 
 // preflightWorkDir checks the task working directory exists and is a
 // directory before the agent process is launched.
 func preflightWorkDir(dir string) error {
-	if strings.TrimSpace(dir) == "" {
-		return withStartupDiagnostics(errors.New("task working directory is empty"), "preflight", "check_workdir", "", "")
-	}
-	info, err := os.Stat(dir)
-	if err != nil {
-		return withStartupDiagnostics(err, "preflight", "check_workdir", dir, "")
-	}
-	if !info.IsDir() {
-		return withStartupDiagnostics(errors.New("task working directory is not a directory"), "preflight", "check_workdir", dir, "")
-	}
-	return nil
-}
-
-func sanitizeDiagnosticPath(path string) string {
-	if path == "" {
-		return ""
-	}
-	clean := filepath.Clean(path)
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if clean == home {
-			return "~"
-		}
-		if strings.HasPrefix(clean, home+string(os.PathSeparator)) {
-			return "~" + clean[len(home):]
-		}
-	}
-	return clean
-}
-
-func redactDiagnosticText(text string) string {
-	text = strings.TrimSpace(text)
-	if len(text) > 500 {
-		text = text[:500] + "…"
-	}
-	return text
+	return withStartupDiagnostics(runmetrics.CheckDirectory(dir), "preflight", "check_workdir", dir, "")
 }

@@ -299,6 +299,19 @@ func TestAutopilotCreateIssueTaskAgentErrorFailureUpdatesRun(t *testing.T) {
 	}
 }
 
+func TestAutopilotTimeoutWithoutExecutionEvidenceDoesNotRetry(t *testing.T) {
+	ctx := t.Context()
+	f := dispatchCreateIssueAutopilot(t, "Unverified timeout listener")
+	runTaskWithBudget(t, f.queries, f.taskID, 2)
+	if _, err := f.taskSvc.FailTask(ctx, f.taskID, "runtime went offline", "", "", "", "timeout", false, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if active, err := f.queries.HasActiveTaskForIssue(ctx, f.run.IssueID); err != nil || active {
+		t.Fatalf("unexpected successor for unverified timeout: active=%v err=%v", active, err)
+	}
+	requireRunStatus(t, f, "failed")
+}
+
 // TestAutopilotCreateIssueTaskRetryPendingKeepsRunOpen locks in the wait guard:
 // when FailTask auto-retries a retryable failure (attempt budget remaining), an
 // active retry task still exists for the issue, so the run must stay open until
@@ -310,9 +323,10 @@ func TestAutopilotCreateIssueTaskRetryPendingKeepsRunOpen(t *testing.T) {
 	// max_attempts = 2 with attempt = 1 leaves budget for one auto-retry.
 	runTaskWithBudget(t, f.queries, f.taskID, 2)
 
-	// timeout is retryable, so FailTask enqueues a fresh attempt before it
-	// broadcasts the failure event.
-	if _, err := f.taskSvc.FailTask(ctx, f.taskID, "runtime went offline", "", "", "", "timeout", false, "", ""); err != nil {
+	// The worker confirmed no tool calls started, so retry precedes the failure event.
+	if _, _, err := f.taskSvc.FailTaskWithTransition(ctx, f.taskID, protocol.TaskFailRequest{
+		Error: "provider disconnected before execution", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+	}); err != nil {
 		t.Fatalf("FailTask: %v", err)
 	}
 
@@ -481,7 +495,9 @@ func TestAutopilotCreateIssueRetryCompletionCompletesRun(t *testing.T) {
 	f := dispatchCreateIssueAutopilot(t, "Create-issue retry completion listener")
 
 	runTaskWithBudget(t, f.queries, f.taskID, 2)
-	if _, err := f.taskSvc.FailTask(ctx, f.taskID, "runtime went offline", "", "", "", "timeout", false, "", ""); err != nil {
+	if _, _, err := f.taskSvc.FailTaskWithTransition(ctx, f.taskID, protocol.TaskFailRequest{
+		Error: "provider disconnected before execution", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+	}); err != nil {
 		t.Fatalf("FailTask: %v", err)
 	}
 	requireRunStatus(t, f, "issue_created")

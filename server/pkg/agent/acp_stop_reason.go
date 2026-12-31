@@ -1,6 +1,10 @@
 package agent
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
+)
 
 // failACPRunOnStopReason fails a run that would otherwise report "completed"
 // when the ACP session/prompt response says the turn did not finish its work.
@@ -31,11 +35,12 @@ func failACPRunOnStopReason(agentName, finalStatus, finalError, stopReason strin
 // classifies that pair as a context overflow, and a capped turn or a refusal
 // says nothing about the conversation outgrowing the context window.
 func acpStopReasonFailure(agentName, stopReason string) string {
+	if runmetrics.OutputLimit(stopReason, "acp") {
+		return agentName + " stopped: the model hit its output length limit"
+	}
 	switch reason := strings.TrimSpace(stopReason); reason {
 	case "", "end_turn", "cancelled":
 		return ""
-	case "max_tokens":
-		return agentName + " stopped: the model hit its output length limit"
 	case "max_turn_requests":
 		return agentName + " stopped: the turn reached its maximum number of model requests"
 	case "refusal":

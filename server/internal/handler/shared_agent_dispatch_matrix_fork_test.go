@@ -587,7 +587,8 @@ var (
 	}}
 	retryAfterOffline = matrixEntry{"automatic retry after the computer went away", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
 		m.assign(t, "squad", m.squad)
-		run := m.startRun(t)
+		// Only the pre-launch offline case is eligible for a retry.
+		run, _ := m.claim(t)
 		return func() dispatchReply { return m.fail(t, run, "runtime_offline") }
 	}}
 	delegatedRecovery = matrixEntry{"delegated recovery", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
@@ -660,7 +661,9 @@ func (m *sharedAgentMatrix) complete(t *testing.T, run, output string) dispatchR
 
 func (m *sharedAgentMatrix) fail(t *testing.T, run, reason string) dispatchReply {
 	t.Helper()
-	if _, err := testHandler.TaskService.FailTask(t.Context(), parseUUID(run), "failed", "", "", "", reason, false, "", ""); err != nil {
+	if _, _, err := testHandler.TaskService.FailTaskWithTransition(t.Context(), parseUUID(run), protocol.TaskFailRequest{
+		Error: "failed", FailureReason: reason, NoToolCallsStarted: reason == "agent_error.provider_network",
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return dispatchReply{}

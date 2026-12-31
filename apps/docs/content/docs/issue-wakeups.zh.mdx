@@ -200,6 +200,8 @@ multica issue wakeup create OPS-56 --until-status in_review --instruction "检�
 | `multica issue wakeup delete <任务> <唤醒 ID>` | 删除规则，撤回还没开始的运行 |
 | `multica issue wakeup checkin <任务> <唤醒 ID> --note "..."` | 记录静默检查，说明为 1–500 个字符。仅限这条规则启动且符合上述条件的运行。用 `update` 替换规则后，原运行须发评论。 |
 
+同一次智能体运行给同一步骤设置单次回调和备用定时唤醒时，两次 `create` 使用同一个 `--dispatch-intent <uuid>`，目标和指令保持一致。手动唤醒或重跑前选定新的 `--idempotency-key <uuid>`。没有收到响应时，先用 `multica issue dispatch-receipt <任务> <uuid>` 核对结果。
+
 `list`、`get` 和 `runs` 加 `--output table` 输出表格。其他命令见[使用 CLI](/cli)。
 
 ## 和自动化的区别 [#vs-autopilots]

@@ -3047,6 +3047,7 @@ func TestClaimResponseAgentIdentityMatches(t *testing.T) {
 }
 
 type claimRuntimeGuardTask struct {
+	ResumeDropReason              string          `json:"resume_drop_reason"`
 	PriorSessionID                string          `json:"prior_session_id"`
 	PriorWorkDir                  string          `json:"prior_work_dir"`
 	PriorSessionResumeUnavailable bool            `json:"prior_session_resume_unavailable"`
@@ -3289,8 +3290,8 @@ func TestClaimTask_IssuePriorSessionRuntimeGuard(t *testing.T) {
 	if task.PriorSessionID != "" {
 		t.Fatalf("runtime mismatch: expected empty PriorSessionID, got %q", task.PriorSessionID)
 	}
-	if task.PriorWorkDir != "/tmp/old-runtime-workdir" {
-		t.Fatalf("runtime mismatch: expected PriorWorkDir='/tmp/old-runtime-workdir', got %q", task.PriorWorkDir)
+	if task.PriorWorkDir != "" || task.ResumeDropReason != "configuration_changed" {
+		t.Fatal("prior directory must remain on its original runtime")
 	}
 	if task.ThreadName != "runtime-session-skip fixture" {
 		t.Fatalf("issue task thread_name = %q, want issue title", task.ThreadName)
@@ -3489,10 +3490,10 @@ func TestClaimTask_ManualRetryReusesWorkdir(t *testing.T) {
 		}
 	})
 
-	t.Run("different_runtime_reuses_workdir_drops_session", func(t *testing.T) {
+	t.Run("different_runtime_drops_workdir_and_session", func(t *testing.T) {
 		task := insertRerun(t, otherRuntimeID, "timeout", "", "cross-session", "/tmp/retry-cross-workdir")
-		if task.PriorWorkDir != "/tmp/retry-cross-workdir" {
-			t.Fatalf("PriorWorkDir = %q, want /tmp/retry-cross-workdir (workdir offered regardless of runtime, best-effort)", task.PriorWorkDir)
+		if task.PriorWorkDir != "" || task.ResumeDropReason != "configuration_changed" {
+			t.Fatal("manual retry disclosed the source runtime directory")
 		}
 		if task.PriorSessionID != "" {
 			t.Fatalf("PriorSessionID = %q, want empty (cross-runtime session cannot resolve)", task.PriorSessionID)
@@ -3669,8 +3670,7 @@ func TestClaimTask_ChatAutoRetryFreshSessionReusesParentWorkdir(t *testing.T) {
 // TestClaimTask_AutoRetryAfterRuntimeMoveStartsNewSession: the agent moved to
 // another runtime while the parent ran there, so the retry is created on the
 // agent's new runtime (#10717). Its claim there must not resume the session the
-// old runtime recorded; the workdir is still offered best-effort, as for any
-// cross-runtime prior (TestClaimTask_IssuePriorSessionRuntimeGuard).
+// old runtime recorded or pass its local directory to the new runtime.
 func TestClaimTask_AutoRetryAfterRuntimeMoveStartsNewSession(t *testing.T) {
 	if testHandler == nil {
 		t.Skip("database not available")
@@ -3698,8 +3698,8 @@ func TestClaimTask_AutoRetryAfterRuntimeMoveStartsNewSession(t *testing.T) {
 	if task.PriorSessionID != "" {
 		t.Fatalf("PriorSessionID = %q, want empty (the old runtime's session cannot resume here)", task.PriorSessionID)
 	}
-	if task.PriorWorkDir != "/tmp/old-runtime-workdir" {
-		t.Fatalf("PriorWorkDir = %q, want the parent's /tmp/old-runtime-workdir offered best-effort", task.PriorWorkDir)
+	if task.PriorWorkDir != "" || task.ResumeDropReason != "configuration_changed" {
+		t.Fatal("automatic retry disclosed the source runtime directory")
 	}
 }
 

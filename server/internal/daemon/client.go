@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/multica-ai/multica/server/internal/custom/processproof"
 	"io"
 	"net/http"
 	"net/url"
@@ -992,6 +993,7 @@ func (c *Client) FailTask(ctx context.Context, taskID, errMsg, sessionID, workDi
 
 func (c *Client) failTaskWithRetrySchedule(ctx context.Context, report terminalTaskReport, schedule []time.Duration) error {
 	body := protocol.TaskFailRequest{
+		PartialOutput:         report.output,
 		Error:                 report.errorMessage,
 		SessionID:             report.sessionID,
 		WorkDir:               report.workDir,
@@ -1028,11 +1030,9 @@ func (c *Client) PinTaskSession(ctx context.Context, taskID, sessionID, workDir 
 	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/tasks/%s/session", taskID), body, nil)
 }
 
-// RecoverOrphans tells the server to fail any dispatched/running tasks the
-// previous daemon process for this runtime left behind. The server will
-// auto-retry eligible tasks.
-func (c *Client) RecoverOrphans(ctx context.Context, runtimeID string) error {
-	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/runtimes/%s/recover-orphans", runtimeID), map[string]any{}, nil)
+// RecoverOrphans reports observations without signalling surviving workers.
+func (c *Client) RecoverOrphans(ctx context.Context, runtimeID, dir string) error {
+	return processproof.Send(ctx, dir, runtimeID, c.getJSON, c.postJSON)
 }
 
 // GetTaskStatus returns the current status of a task. Used by the daemon to

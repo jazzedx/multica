@@ -61,6 +61,8 @@ var projectScopedRouteParams = map[string]privateRouteResolver{
 	"environment-commands/{commandId}": func(f *privateRouteFixture, _ string) string { return f.environmentCommand() },
 	"pull-requests/{prId}":             func(f *privateRouteFixture, _ string) string { return f.pullRequest() },
 	"tasks/{taskId}":                   func(f *privateRouteFixture, _ string) string { return f.issueRun() },
+	"task-runs/{runId}":                func(f *privateRouteFixture, _ string) string { return f.issueRun() },
+	"dispatch-receipts/{requestId}":    func(f *privateRouteFixture, _ string) string { return "run." + f.issueRun() },
 	"autopilots/{id}":                  func(f *privateRouteFixture, _ string) string { return f.autopilot() },
 	"runs/{runId}":                     func(f *privateRouteFixture, _ string) string { return f.autopilotRun() },
 	"triggers/{triggerId}":             func(f *privateRouteFixture, _ string) string { return f.autopilotTrigger() },

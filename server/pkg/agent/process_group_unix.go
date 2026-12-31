@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/multica-ai/multica/server/internal/custom/processbinding"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -70,17 +71,26 @@ func observeProcessGroupStart(cmd *exec.Cmd, logger *slog.Logger) {
 		logger.Warn("could not identify a runtime process; a daemon crash would leave it running", "pid", cmd.Process.Pid, "error", err)
 		return
 	}
-	group := ProcessGroup{Owner: observer.owner, Boot: observer.boot, Leader: ProcessIdentity{PID: info.pid, Start: info.start}}
+	group := ProcessGroup{TaskID: envValue(cmd.Env, "MULTICA_TASK_ID"), RuntimeID: envValue(cmd.Env, "MULTICA_RECOVERY_RUNTIME"), DispatchedAt: envValue(cmd.Env, "MULTICA_RECOVERY_CLAIM"), Owner: observer.owner, Boot: observer.boot, Leader: ProcessIdentity{PID: info.pid, Start: info.start}}
 	if scope := lookupRunScope(cmd); scope != nil {
 		group.Scope = scope.token
 	}
 	observedProcessGroups.Store(cmd, observedProcessGroup{observer, group})
-	observer.started(group, logger)
+	if path := envValue(cmd.Env, TaskEnvFileEnv); path != "" {
+		processbinding.Watch(path, func(c processbinding.Claim) {
+			bound := group
+			bound.TaskID, bound.RuntimeID, bound.DispatchedAt = c.TaskID, c.RuntimeID, c.DispatchedAt
+			observer.started(bound, logger)
+		})
+	} else {
+		observer.started(group, logger)
+	}
 }
 
 func observeProcessGroupEnd(cmd *exec.Cmd) {
 	if observed, ok := observedProcessGroups.LoadAndDelete(cmd); ok {
 		o := observed.(observedProcessGroup)
+		processbinding.Forget(envValue(cmd.Env, TaskEnvFileEnv))
 		o.observer.ended(o.group)
 	}
 }
@@ -95,6 +105,7 @@ func keepProcessGroupRecord(cmd *exec.Cmd, members []ProcessIdentity) {
 		return
 	}
 	o := observed.(observedProcessGroup)
+	processbinding.Forget(envValue(cmd.Env, TaskEnvFileEnv))
 	o.group.Members = members
 	o.observer.started(o.group, slog.Default())
 }
@@ -215,4 +226,22 @@ func (g ProcessGroup) liveMembers() ([]ProcessIdentity, error) {
 		members = append(members, ProcessIdentity{PID: pid, Start: start})
 	}
 	return members, nil
+}
+
+// ProcessBootID exposes the same boot check used by explicit daemon stop.
+func ProcessBootID() string { return bootID() }
+
+// ObserveRecordedGroup is the read-only side of StopProcessGroup. It
+// consults both the group ledger and the existing detached-process scan.
+func ObserveRecordedGroup(group ProcessGroup) (bool, error) {
+	members, err := group.liveMembers()
+	if err != nil || len(members) > 0 {
+		return len(members) > 0, err
+	}
+	if group.Scope == "" || runScopeGroupOnly() {
+		return false, errors.New("run scope unavailable")
+	}
+	scope := &runScope{logger: slog.Default(), leader: group.Leader, token: group.Scope, stopCtx: context.Background()}
+	processes, err := scope.scan(false)
+	return len(processes) > 0, err
 }

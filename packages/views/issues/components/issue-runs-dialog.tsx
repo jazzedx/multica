@@ -1,5 +1,6 @@
 "use client";
 
+import { RunExtension } from "../../common/run-extension";
 import { useId, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
@@ -786,13 +787,13 @@ function ShareBand({
 // Column widths shared by the header and every row.
 const COL = {
   time: "w-10 shrink-0",
-  attribution: "w-4 shrink-0",
-  arrow: "w-3 shrink-0",
-  agent: "w-24 shrink-0",
-  model: "w-24 shrink-0",
-  status: "w-20 shrink-0",
-  tokens: "w-14 shrink-0 text-right",
-  cost: "shrink-0 break-words whitespace-normal text-right",
+  attribution: "hidden w-4 shrink-0 sm:block",
+  arrow: "hidden w-3 shrink-0 sm:block",
+  agent: "w-24 shrink-0 max-lg:hidden",
+  model: "hidden w-24 shrink-0 lg:block",
+  status: "w-14 shrink-0 sm:w-20",
+  tokens: "hidden w-14 shrink-0 text-right md:block",
+  cost: "hidden shrink-0 break-words whitespace-normal text-right md:block",
   actions: "w-14 shrink-0",
   toggle: "w-6 shrink-0",
 } as const;
@@ -818,7 +819,7 @@ function RunDayList({ timeline, issueId, showIssue }: { timeline: RunTimeline; i
   }, [locale, t]);
 
   return (
-    <div>
+    <div data-run-timeline>
       <div
         aria-hidden
         className="sticky top-0 z-10 flex h-8 items-center gap-2 border-b bg-popover text-micro font-medium text-muted-foreground"
@@ -916,7 +917,7 @@ function RunListRow({ run, issueId, showIssue, costWidth }: { run: TimelineRun; 
         <span className={cn(COL.time, "font-mono text-micro tabular-nums text-muted-foreground")}>
           {time}
         </span>
-        <span className={cn(COL.attribution, "flex justify-center")}>
+        <span className={cn(COL.attribution, "sm:flex justify-center")}>
           <AttributionBadge attribution={task.attribution} variant="avatar" />
         </span>
         {/* One line keeps the list scannable; the full text is in the native
@@ -1014,6 +1015,7 @@ function RunListRow({ run, issueId, showIssue, costWidth }: { run: TimelineRun; 
               <button
                 type="button"
                 aria-expanded={expanded}
+                data-run-anchor={task.id}
                 aria-controls={detailsId}
                 aria-label={t(($) => $.runs_timeline.details_toggle)}
                 onClick={() => setExpanded((v) => !v)}
@@ -1025,6 +1027,7 @@ function RunListRow({ run, issueId, showIssue, costWidth }: { run: TimelineRun; 
           />
         </span>
       </div>
+      <RunExtension task={task} area="row" />
       <RunDetailsDisclosure open={expanded}>
         <RunDetails id={detailsId} run={run} reason={reason} />
       </RunDetailsDisclosure>
@@ -1077,7 +1080,8 @@ function RunDetails({ id, run, reason }: { id: string; run: TimelineRun; reason:
         : undefined;
 
   return (
-    <div id={id} className="grid grid-cols-1 gap-x-8 gap-y-4 px-3 pt-2 pb-4 pl-18 text-caption md:grid-cols-[minmax(0,1fr)_16rem]">
+    <div id={id} className="grid grid-cols-1 gap-x-8 gap-y-4 px-3 pt-2 pb-4 text-caption md:grid-cols-[minmax(0,1fr)_16rem] md:pl-18">
+      <RunExtension task={run.task} area="details" />
       {usage && breakdown ? (
         <div className="min-w-0">
           <div className="mb-2 text-micro font-medium uppercase tracking-wider text-muted-foreground">
@@ -1149,33 +1153,35 @@ function RunDetails({ id, run, reason }: { id: string; run: TimelineRun; reason:
             </TruncatedTooltip>
           </>
         )}
-        {run.task.stop_reason && (
-          <>
-            <dt className="text-muted-foreground">{t(($) => $.runs_timeline.detail_stop_reason)}</dt>
-            <dd className="min-w-0 break-words font-mono text-micro">{run.task.stop_reason}</dd>
-          </>
-        )}
-        {run.task.outcome?.resume_status && (
-          <>
-            <dt className="text-muted-foreground">{t(($) => $.runs_timeline.detail_resume)}</dt>
-            <dd className="min-w-0 break-words">
-              {t(($) => $.runs_timeline[`resume_${run.task.outcome?.resume_status}` as keyof typeof $.runs_timeline] ?? run.task.outcome?.resume_status)}
-              {run.task.outcome.resume_reason ? ` · ${run.task.outcome.resume_reason}` : ""}
-            </dd>
-          </>
-        )}
-        {run.task.outcome?.diagnostics?.system_error && (
-          <>
-            <dt className="text-muted-foreground">{t(($) => $.runs_timeline.detail_diagnostics)}</dt>
-            <dd className="min-w-0 break-words text-micro">
-              {t(($) => $.runs_timeline.diagnostic_value, {
-                step: run.task.outcome?.diagnostics?.step ?? "",
-                operation: run.task.outcome?.diagnostics?.operation ?? "",
-                error: run.task.outcome?.diagnostics?.system_error ?? "",
-              })}
-            </dd>
-          </>
-        )}
+        <RunExtension task={run.task} area="legacy">
+          {run.task.stop_reason && (
+            <>
+              <dt className="text-muted-foreground">{t(($) => $.runs_timeline.detail_stop_reason)}</dt>
+              <dd className="min-w-0 break-words font-mono text-micro">{run.task.stop_reason}</dd>
+            </>
+          )}
+          {run.task.outcome?.resume_status && (
+            <>
+              <dt className="text-muted-foreground">{t(($) => $.runs_timeline.detail_resume)}</dt>
+              <dd className="min-w-0 break-words">
+                {t(($) => $.runs_timeline[`resume_${run.task.outcome?.resume_status}` as keyof typeof $.runs_timeline] ?? run.task.outcome?.resume_status)}
+                {run.task.outcome.resume_reason ? ` · ${run.task.outcome.resume_reason}` : ""}
+              </dd>
+            </>
+          )}
+          {run.task.outcome?.diagnostics?.system_error && (
+            <>
+              <dt className="text-muted-foreground">{t(($) => $.runs_timeline.detail_diagnostics)}</dt>
+              <dd className="min-w-0 break-words text-micro">
+                {t(($) => $.runs_timeline.diagnostic_value, {
+                  step: run.task.outcome?.diagnostics?.step ?? "",
+                  operation: run.task.outcome?.diagnostics?.operation ?? "",
+                  error: run.task.outcome?.diagnostics?.system_error ?? "",
+                })}
+              </dd>
+            </>
+          )}
+        </RunExtension>
       </dl>
     </div>
   );

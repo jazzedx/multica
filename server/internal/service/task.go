@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/multica-ai/multica/server/internal/custom/runrecovery"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/attribution"
 	"github.com/multica-ai/multica/server/internal/chattitle"
+	"github.com/multica-ai/multica/server/internal/custom/runevidence"
 	"github.com/multica-ai/multica/server/internal/custom/workbench"
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/events"
@@ -4433,6 +4435,12 @@ func (s *TaskService) claimTask(ctx context.Context, agentID, runtimeID pgtype.U
 		}
 
 		t0 = time.Now()
+		if blocked, e := runrecovery.QuotaBlocked(ctx, qtx, agent); e != nil {
+			return e
+		} else if blocked {
+			outcome = "quota_exhausted"
+			return nil
+		}
 		running, err := qtx.CountRunningTasks(ctx, agentID)
 		countRunningMs = time.Since(t0).Milliseconds()
 		if err != nil {
@@ -4836,6 +4844,9 @@ func (s *TaskService) FinalizeTaskClaim(
 		// Taken after authorize so the agent row is still locked before the
 		// task row, the order the comment-receipt CAS below already uses.
 		if err := lockClaimGeneration(ctx, qtx, task.ID, claimGenerationOf(task)); err != nil {
+			return err
+		}
+		if err := runrecovery.CheckGuard(ctx, qtx, task, issueSnapshot, CanMemberInvokeAgent); err != nil {
 			return err
 		}
 		if _, err := qtx.CreateTaskToken(ctx, token); err != nil {
@@ -5461,6 +5472,9 @@ func (s *TaskService) StartTaskForClaim(ctx context.Context, claim db.LockAgentT
 		return nil, fmt.Errorf("lock task start claim: %w", err)
 	}
 	var change *qoderIssueChange
+	if err := runrecovery.CheckGuard(ctx, qtx, task, task.IssueSnapshot, CanMemberInvokeAgent); err != nil {
+		return nil, err
+	}
 	replay := task.Status == "running"
 	if !replay {
 		var offered TaskStartCapabilities
@@ -6194,6 +6208,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 	// rather than only in the /fail handler because failClaimedTaskBeforeLaunch
 	// reaches FailTask without going through request decoding.
 	var failureMessage db.ChatMessage
+	report = runevidence.Failure(report)
 	errMsg := util.SanitizeTextForPostgres(report.Error)
 	failureReason := report.FailureReason
 
@@ -6236,11 +6251,11 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 	)
 	// Restoring a Trae session replays history, but the next prompt can still
 	// execute the same tool again. Older reporters cannot certify this turn.
-	if retryableReasons[failureReason] && (report.NoToolCallsStarted || !taskfailure.IsTraePromptStreamDisconnect(diagnostic)) {
+	if !runevidence.Capped(report.Outcome) && retryableReasons[failureReason] && (report.NoToolCallsStarted || !taskfailure.IsTraePromptStreamDisconnect(diagnostic)) {
 		if parent, perr := s.Queries.GetAgentTask(ctx, taskID); perr != nil {
 			slog.Warn("fail task auto-retry: load parent failed",
 				"task_id", util.UUIDToString(taskID), "error", perr)
-		} else if retryEligible(failureReason, parent) && !IsWorkbenchCarrierTask(parent) {
+		} else if retryEligible(failureReason, parent) && !IsWorkbenchCarrierTask(parent) && runrecovery.RetrySafe(parent, failureReason, report.NoToolCallsStarted) {
 			wantRetry = true
 			// Persist the reason-aware effective budget into the child so the
 			// retry chain self-describes (e.g. provider_network → max_attempts=3),
@@ -6297,6 +6312,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 			SessionRolloutMissing: report.SessionRolloutMissing,
 			RetiredSessionID:      pgtype.Text{String: report.RetiredSessionID, Valid: report.RetiredSessionID != ""},
 			Outcome:               failTaskOutcomeBytes(report, errMsg),
+			PartialResult:         runevidence.PartialResult(report),
 		})
 		if errors.Is(err, pgx.ErrNoRows) && failureReason == taskfailure.ReasonProcessCleanupUnconfirmed.String() {
 			t, err = qtx.FailCancelledTaskProcessCleanup(ctx, db.FailCancelledTaskProcessCleanupParams{ID: taskID, ErrorMessage: errMsg})
@@ -6672,7 +6688,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 	// daemon hiccup. Delegated failures keep this existing failed-issue comment
 	// in addition to the coordinator recovery signal, preserving visibility on
 	// both sides of a cross-issue handoff.
-	if errMsg != "" && task.IssueID.Valid && retried == nil {
+	if errMsg != "" && task.IssueID.Valid && retried == nil && !runevidence.Limited(task) {
 		s.createAgentComment(ctx, task.IssueID, task.AgentID, redact.Text(errMsg), "system", task.TriggerCommentID, task.ID)
 	}
 
@@ -6881,6 +6897,9 @@ func IsProjectKickoffTask(t db.AgentTaskQueue) bool {
 }
 
 func retryEligible(failureReason string, t db.AgentTaskQueue) bool {
+	if runrecovery.UnverifiedEffects(t, failureReason) {
+		return false
+	}
 	// A failed quick-create can have an issue link by the time the orphan
 	// sweeper sees it. That link records the result, never a new request.
 	if t.IssueID.Valid && len(t.Context) != 0 {
@@ -7335,6 +7354,12 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourc
 		}
 	}
 
+	if prior, e := runrecovery.LookupRerun(ctx, s.Queries, issue, sourceTaskID, agentID, actorUserID); e != nil || prior != nil {
+		return prior, e
+	}
+	if err := runrecovery.CheckReplacement(ctx, s.Queries, issue, sourceTaskID, agentID, actorUserID, fresh); err != nil {
+		return nil, err
+	}
 	// Clear only the tasks that have not begun executing. Those are the rows the
 	// fresh enqueue would collide with under
 	// idx_one_pending_task_per_issue_agent_v2, and replacing them costs no work
@@ -7350,6 +7375,9 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourc
 	// working on; interrupting an in-flight run is what CancelTask /
 	// `multica issue cancel-task` is for.
 	clearPendingSlot := func() int {
+		if runrecovery.HasRequest(ctx) {
+			return 0
+		}
 		var cancelled []db.AgentTaskQueue
 		// Atomic with the cancel: a pending coordinator task can already hold a
 		// recovery receipt, and nothing downstream could repair a settlement
@@ -7388,7 +7416,7 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourc
 	// (rerun_of_task_id) so the queued event / daemon claim never sees a NULL
 	// lineage, and it stays distinct from system-retry's retry_of_task_id (§5).
 	task, err := s.enqueueRerunTask(ctx, issue, agentID, triggerCommentID, coalescedCommentIDs, isLeader, squadID, actorUserID, sourceTaskID, rerunOrigin, fresh)
-	if pendingSlotTakenErr(err) {
+	if pendingSlotTakenErr(err) && !runrecovery.HasRequest(ctx) {
 		// The clear above and this enqueue are separate commits, so a system
 		// retry created by a concurrent FailTask can take the pending slot in
 		// between. CreateRetryTask yields the slot when it is already occupied,
@@ -7406,6 +7434,9 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourc
 		task, err = s.enqueueRerunTask(ctx, issue, agentID, triggerCommentID, coalescedCommentIDs, isLeader, squadID, actorUserID, sourceTaskID, rerunOrigin, fresh)
 	}
 	if err != nil {
+		if prior, e := runrecovery.LookupRerun(ctx, s.Queries, issue, sourceTaskID, agentID, actorUserID); e != nil || prior != nil {
+			return prior, e
+		}
 		return nil, err
 	}
 	slog.Info("issue rerun enqueued",
@@ -7551,7 +7582,7 @@ func (s *TaskService) ExpireStaleQueuedTasks(ctx context.Context, arg db.ExpireS
 // RecoverOrphanedTasksForRuntime fails work a restarted daemon reports it lost.
 func (s *TaskService) RecoverOrphanedTasksForRuntime(ctx context.Context, runtimeID pgtype.UUID) ([]db.AgentTaskQueue, error) {
 	return s.terminateTasksInTx(ctx, func(qtx *db.Queries) ([]db.AgentTaskQueue, error) {
-		return qtx.RecoverOrphanedTasksForRuntime(ctx, runtimeID)
+		return runrecovery.Recover(ctx, qtx, runtimeID)
 	})
 }
 
@@ -8050,6 +8081,9 @@ func loadDelegatedFailureRecoveryTarget(ctx context.Context, q *db.Queries, fail
 	if err != nil {
 		return nil, fmt.Errorf("resolve recovery leader: %w", err)
 	}
+	if allowed, gateErr := runevidence.CanSignal(ctx, q, failed, source, issue, leaderStop != "", canDispatchDelegatedFailureRecovery); !allowed || gateErr != nil {
+		return nil, gateErr
+	}
 	if leaderStop != "" {
 		return &delegatedFailureRecoveryTarget{failed: failed, source: source, issue: issue, agent: agent, leaderSquad: leaderSquad, leaderStop: leaderStop}, nil
 	}
@@ -8345,7 +8379,7 @@ func (s *TaskService) dispatchDelegatedFailureRecovery(ctx context.Context, targ
 		signalCreatedAt = target.comment.CreatedAt.Time
 	}
 	allowed, err := canDispatchDelegatedFailureRecoveryAt(ctx, s.Queries, issue, signalCreatedAt)
-	if err != nil || !allowed {
+	if err != nil || !allowed || (issue.Status == "in_review" && runevidence.Limited(target.failed)) {
 		return delegatedFailureRecoveryCovered, err
 	}
 	target.issue = issue

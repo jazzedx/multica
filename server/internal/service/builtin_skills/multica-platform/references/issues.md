@@ -438,8 +438,8 @@ MUL-123: fix login redirect        # correct — links the PR
 
 ## Issue wakeups
 
-Use `multica issue wakeup` to arrange a future ordinary run, then finish the
-current run. A wakeup persists on the issue; it is not a sleeping process.
+Use `multica issue wakeup` to arrange a future ordinary run, then finish the current run. For a one-shot callback and fallback timer from the same run, pass the same `--dispatch-intent <uuid>` to both create commands. Keep the target, instruction and parent comment identical. Use a different UUID for each independent step.
+Choose `--idempotency-key <uuid>` before a manual trigger or rerun. After a lost response, read `multica issue dispatch-receipt <issue> <uuid>` or `multica issue dispatch-receipt <issue> <run-id> --run`. Verify external writes at their destination. Never repeat uncertain operations or confirm a model change for a person.
 
 - `wakeup events` lists supported business facts. These work with plugins disabled.
 - `wakeup create <issue> --agent-id <target> --kind event --event task.completed,task.failed,task.cancelled --task-id <run> --instruction-file ./instruction.md` wakes once. Omit `--agent-id` only when acting as the authenticated agent. A specific run must belong to this issue; if already terminal, registration captures its matching state immediately.
@@ -467,7 +467,7 @@ multica issue wakeup create <issue> --until-issue <other-issue-id> --until-issue
 - `wakeup checkin <issue> <wakeup-id> --note "..."` ends a scheduled check (every or cron) or a user-created continuous raw-event wakeup that found nothing worth a reply. Only the running run that rule started may call it, and that run's `[WAKEUP]` block gives the exact command. Once rules, `--until-*` conditions, system rules, `--on-timeout wake` runs, and runs joined by another wakeup must still post a comment. The note (1–500 characters) is kept on the run and shows in the rule's run history and the issue timeline. The run then ends without a comment. When something needs attention, requires a reply, or the rule's work is done, post a comment instead.
 - `wakeup list <issue>` / `wakeup get <issue> <id>` show the saved configuration, next time and latest run. `wakeup runs <issue> <id>` lists the rule's latest ten runs with their triggers, check-in notes and whether each commented. Only promise that a reminder is arranged after creation succeeds.
 - `wakeup trigger <issue> <id>` queues one run now, as if the rule fired. It is refused on a closed issue, or while the rule is turned off or paused for a loop or burst. `wakeup delete <issue> <id>` removes the rule and its pending inputs and withdraws its runs that have not started.
-- `wakeup update <issue> <id>` uses the same flags as create and replaces the whole configuration, explicitly re-enabling it. Supply all intended fields. Old unclaimed work is withdrawn.
+- `wakeup update <issue> <id>` uses create flags except `--dispatch-intent` and replaces the whole configuration, explicitly re-enabling it. Supply all intended fields. Old unclaimed work is withdrawn.
 - `wakeup disable <issue> <id>` stops future triggers and withdraws unclaimed work. Users can also turn it off in the issue sidebar. Closing/cancelling/completing the issue disables its wakeups; reopening does not restore them.
 - `--parent <comment-id>` keeps result delivery in the original thread.
 - Give waits an end: `--expires-in 72h` (restarts if the rule is re-enabled) or `--expires-at <RFC3339>`. With `--on-timeout wake`, an event rule runs the target once with a `wakeup.timeout` fact when the deadline passes first; the default `end` stops quietly. Recurring checks should carry an end date.

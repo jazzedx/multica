@@ -121,7 +121,9 @@ func TestChatQuoteSurvivesRetry(t *testing.T) {
 	req := withURLParams(newOwnerDaemonRequest(http.MethodPost, "/ack", map[string]any{"delivered": true}), "taskId", taskID, "commentId", delivered.MessageID)
 	testutil.Call(t, testHandler.AckTaskSupplement, req).Want(http.StatusOK)
 	sendChatGuidance(t, sessionID, map[string]any{"steer": true, "content": "pending guidance", "quoted_message_id": history.planB})
-	if _, err := testHandler.TaskService.FailTask(t.Context(), parseUUID(taskID), "connection reset", "provider-session", "/work", "", "agent_error.provider_network", false, "", ""); err != nil {
+	if _, _, err := testHandler.TaskService.FailTaskWithTransition(t.Context(), parseUUID(taskID), protocol.TaskFailRequest{
+		Error: "connection reset", SessionID: "provider-session", WorkDir: "/work", FailureReason: "agent_error.provider_network", NoToolCallsStarted: true,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	var retryID string

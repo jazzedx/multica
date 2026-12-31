@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
+import { RunDeliveryProvider } from "@multica/custom-overview/run-delivery";
 import { CoreProvider, clearBrowserPush } from "@multica/core/platform";
 import "@/platform/deployment";
 import { installUserTimingCap } from "@multica/core/diagnostics";
@@ -106,7 +107,7 @@ export function WebProviders({
           >
             <WebNavigationProvider>
               <GeneratedPasswordNoticeProvider>
-                <WebScrollRestorationProvider>{children}</WebScrollRestorationProvider>
+                <RunDeliveryProvider><WebScrollRestorationProvider>{children}</WebScrollRestorationProvider></RunDeliveryProvider>
               </GeneratedPasswordNoticeProvider>
               {process.env.NODE_ENV === "development" && devToolbarApiUrl && (
                 <WebDevToolbar apiUrl={devToolbarApiUrl} />

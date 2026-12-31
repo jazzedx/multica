@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/custom/runmetrics"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -212,28 +213,9 @@ func buildParentIssueBlock(task Task) string {
 	return b.String()
 }
 
-// buildCodeHostTokenBlock stops a run that cannot write to its code host as the
-// member who asked for it. Pushing, opening and merging all authenticate as
-// that member, so with no bound personal token every write is refused; saying
-// so before the agent starts keeps it from committing work that can never be
-// pushed, and points the user at the setting that fixes it (VTX-91).
+// buildCodeHostTokenBlock separates read-only work from write authorization.
 func buildCodeHostTokenBlock(task Task) string {
-	missing := make([]string, 0, len(task.CodeHostTokenMissing))
-	for _, instance := range task.CodeHostTokenMissing {
-		if trimmed := strings.TrimSpace(instance); trimmed != "" {
-			missing = append(missing, trimmed)
-		}
-	}
-	if len(missing) == 0 {
-		return ""
-	}
-	hosts := strings.Join(missing, ", ")
-	var b strings.Builder
-	b.WriteString("[Code host token missing]\n")
-	fmt.Fprintf(&b, "This run writes code to %s as the member who requested it, and that member has bound no personal token there. Pushing, opening a pull request and merging are all performed as that member, so every one of those is refused for this run.\n", hosts)
-	b.WriteString("Do not commit, push, open a pull request or merge one. Do not work around it with the machine's own Git credentials, another account's token, or a URL that carries a password: the work would land under the wrong person.\n")
-	fmt.Fprintf(&b, "Tell the user to open Settings → Connected accounts, bind a personal access token for %s, and then run the task again. If you already produced changes, say where they are so they are not lost.\n\n", hosts)
-	return b.String()
+	return runmetrics.CodeHostWarning(task.CodeHostTokenMissing)
 }
 
 // taskHasProjectWorkflow reports whether this run's prompt carries a

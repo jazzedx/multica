@@ -88,6 +88,7 @@ import {
 import { useRecordAssigneePick } from "../issues/components/pickers/assignee-picker";
 import { maxSiblingStage } from "../issues/components/pickers/stage-picker";
 import { ProjectPicker } from "../projects/components/project-picker";
+import { useIssueEntry } from "../common/run-extension";
 import { CreateRunHint } from "../issues/components/create-run-hint";
 import { useStatusLabel } from "../issues/utils/status-label";
 import { useCurrentWorkspace, useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
@@ -240,6 +241,7 @@ export function CreateIssuePanel({
   const issueAutoTitleSupported = useConfigStore((s) => s.issueAutoTitleSupported);
   const issueAutoTitleLlmEnabled = useConfigStore((s) => s.issueAutoTitleLlmEnabled);
 
+  const { Guide, appendContent } = useIssueEntry();
   const anchorCommentId = typeof data?.anchor_comment_id === "string" ? data.anchor_comment_id : null;
   const sourcePreview = data?.source_context_preview as SourceContextPreview | undefined;
   const sourceContextLoading = data?.source_context_loading === true;
@@ -597,7 +599,7 @@ export function CreateIssuePanel({
       .map((a) => a.id);
     const content = `**来自新建任务草稿：${titleRef.current.trim()}**\n\n${description}`.trim();
     try {
-      await api.createComment(item.issue.id, content, undefined, undefined, attachmentIds.length > 0 ? attachmentIds : undefined);
+      await api.createComment(item.issue.id, appendContent(content), undefined, undefined, attachmentIds.length > 0 ? attachmentIds : undefined);
       if (!mountedRef.current || useDraft.getState().draft !== submitted) return;
       clearDraft();
       onClose?.();
@@ -1273,6 +1275,7 @@ export function CreateIssuePanel({
     </>
   );
 
+  const entryGuide = <Guide editor={descEditorRef} assigneeId={assigneeId} assigneeType={assigneeType} isSubIssue={!!parentIssueId} />;
   const assignees = (
     <div
       data-mc="issue-form-section"
@@ -1367,7 +1370,7 @@ export function CreateIssuePanel({
       onView={(item) => {
         window.open(p.issueDetail(issueRouteRef(item.issue)), "_blank", "noopener,noreferrer");
       }}
-      onAppend={(item) => { void appendToExisting(item); }}
+      onAppend={appendToExisting}
       onLink={linkSuggestion}
       onUnlink={(issueId) => setPendingRelations((prev) => prev.filter((p) => p.issue_id !== issueId))}
       onClear={() => setPendingRelations([])}
@@ -1892,6 +1895,7 @@ export function CreateIssuePanel({
     return (
       <>
         {header}
+        {entryGuide}
         {assignees}
         {titleField}
         {description}
@@ -1911,6 +1915,7 @@ export function CreateIssuePanel({
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-[clamp(18px,3.2vw,52px)] pt-6 pb-[10vh]"
     >
       <div className="relative mx-auto my-auto flex w-full max-w-[46rem] flex-col gap-2">
+        {entryGuide}
         <div className="flex items-center gap-2 pr-1.5 pl-4">
           {assignees}
           {copyParent}

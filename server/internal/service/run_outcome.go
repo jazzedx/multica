@@ -5,7 +5,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/internal/custom/runevidence"
+	"github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/runoutcome"
 )
@@ -25,45 +26,23 @@ func completeTaskOutcomeBytes(result []byte) []byte {
 	if err := json.Unmarshal(result, &payload); err != nil || payload.Outcome == nil {
 		return nil
 	}
-	runoutcome.Normalize(payload.Outcome, "completed", "")
-	encoded, err := json.Marshal(payload.Outcome)
-	if err != nil {
-		return nil
-	}
-	return encoded
+	return runevidence.Encode(payload.Outcome, "completed", "", "")
 }
 
 // failTaskOutcomeBytes normalizes the outcome carried on a failure report.
 func failTaskOutcomeBytes(report protocol.TaskFailRequest, errMsg string) []byte {
-	if report.Outcome == nil {
-		return nil
-	}
-	outcome := *report.Outcome
-	status := "failed"
-	if report.FailureReason == "cancelled" {
-		status = "cancelled"
-	}
-	runoutcome.Normalize(&outcome, status, errMsg)
-	encoded, err := json.Marshal(&outcome)
-	if err != nil {
-		return nil
-	}
-	return encoded
+	return runevidence.Encode(report.Outcome, "failed", errMsg, report.FailureReason)
 }
 
 // taskOutcomeEventFields projects the persisted outcome onto the terminal task
 // event payload so live clients and wakeup consumers receive the stop reason
 // without a second read. Empty when the row carries no outcome.
 func taskOutcomeEventFields(task db.AgentTaskQueue) map[string]any {
-	if len(task.Outcome) == 0 {
+	outcome := runevidence.ForRow(task, false)
+	if outcome == nil {
 		return nil
 	}
-	var outcome runoutcome.Outcome
-	if err := json.Unmarshal(task.Outcome, &outcome); err != nil {
-		return nil
-	}
-	runoutcome.Normalize(&outcome, task.Status, textValue(task.Error))
-	fields := map[string]any{}
+	fields := runevidence.EventFields(task, outcome)
 	if outcome.StopReason != "" {
 		fields["stop_reason"] = outcome.StopReason
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/runevidence"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/redact"
@@ -74,6 +75,9 @@ func delegatedRecoveryStopReason(ctx context.Context, q *db.Queries, target *del
 // recovery instruction dynamically at claim time so internal UUIDs, control
 // directives, and raw stderr diagnostics stay out of comment.content.
 func DelegatedFailureRecoveryPromptContent(failed, source db.AgentTaskQueue) string {
+	if prompt := runevidence.CoordinatorPrompt(failed); prompt != "" {
+		return prompt
+	}
 	reason := "agent_error"
 	if failed.FailureReason.Valid && failed.FailureReason.String != "" {
 		reason = truncateForSummary(redact.Text(failed.FailureReason.String), triggerSummaryMaxLen)
@@ -169,7 +173,7 @@ func delegatedFailureRecoveryContent(ctx context.Context, q *db.Queries, target 
 	if target.leaderStop != "" {
 		return formatFailureWithoutLeader(failedName, crossIssueIdent)
 	}
-	return formatDelegatedFailureRecoveryFallback(failedName, crossIssueIdent, coordName)
+	return runevidence.CoordinatorComment(target.failed, formatDelegatedFailureRecoveryFallback(failedName, crossIssueIdent, coordName))
 }
 
 func formatDelegatedFailureRecoveryFallback(failedName, issueIdent, coordName string) string {

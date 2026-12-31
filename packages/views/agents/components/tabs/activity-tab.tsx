@@ -1,5 +1,6 @@
 "use client";
 
+import { RunExtension } from "../../../common/run-extension";
 import type { ReactNode } from "react";
 import { forwardRef, memo, useCallback, useMemo, useState } from "react";
 import {
@@ -800,14 +801,16 @@ const RecentTaskRow = memo(function RecentTaskRow({
         {/* The localized reason is the whole user-facing explanation here;
             the raw `task.error` (untranslated, with absolute paths, #7411)
             lives in the transcript's Run details instead. */}
-        {failureLabel && (
-          <span
-            className="hidden min-w-0 max-w-[50%] truncate text-caption text-destructive sm:inline"
-            title={failureLabel}
-          >
-            {failureLabel}
-          </span>
-        )}
+        <RunExtension task={task} area="summary">
+          {failureLabel && (
+            <span
+              className="hidden min-w-0 max-w-[50%] truncate text-caption text-destructive sm:inline"
+              title={failureLabel}
+            >
+              {failureLabel}
+            </span>
+          )}
+        </RunExtension>
       </div>
       {/* Accountable member (MUL-4302 §9): whose behalf this run is on. */}
       {task.attribution?.initiator && (

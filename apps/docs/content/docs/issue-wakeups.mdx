@@ -200,6 +200,8 @@ To manage existing rules:
 | `multica issue wakeup delete <issue> <wakeup-id>` | Delete the rule and withdraw runs that have not started |
 | `multica issue wakeup checkin <issue> <wakeup-id> --note "..."` | Record a silent check with a note of 1–500 characters. Only an eligible run started by this rule can check in. Replacing the rule with `update` invalidates that option for the earlier run. |
 
+For a one-shot callback and fallback timer created by the same agent run, pass the same `--dispatch-intent <uuid>` to both `create` commands with identical target and instruction. Pick a new `--idempotency-key <uuid>` before a manual trigger or rerun. After a lost response, use `multica issue dispatch-receipt <issue> <uuid>` to check the result before taking further action.
+
 `list`, `get`, and `runs` print a table with `--output table`. For other commands, see [Using the CLI](/cli).
 
 ## Wakeups and autopilots [#vs-autopilots]

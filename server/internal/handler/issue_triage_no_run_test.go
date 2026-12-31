@@ -558,18 +558,18 @@ func TestFailTaskRetryStartsNoRunForATriageIssue(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			issueID := f.issueFor(t, tc.triageState, "fail task retry: "+tc.name)
 			taskID := dbfx.Task(t, f.agentID, testutil.Cols{
-				"runtime_id":   f.runtimeID,
-				"issue_id":     issueID,
-				"status":       "running",
-				"attempt":      1,
-				"max_attempts": 2,
-				"started_at":   testutil.Raw("now() - interval '1 minute'"),
+				"runtime_id":    f.runtimeID,
+				"issue_id":      issueID,
+				"status":        "dispatched",
+				"attempt":       1,
+				"max_attempts":  2,
+				"dispatched_at": testutil.Raw("now() - interval '1 minute'"),
 			})
 			if _, err := testHandler.TaskService.FailTask(ctx, parseUUID(taskID), "runtime went away", "", "", "", "timeout", false, "", ""); err != nil {
 				t.Fatalf("FailTask: %v", err)
 			}
 			// The parent must land failed either way. A guard that aborted the
-			// transaction would leave it 'running' and the task stuck forever.
+			// transaction would leave it 'dispatched' and the task stuck forever.
 			var status string
 			dbfx.QueryRow(t, `SELECT status FROM agent_task_queue WHERE id = $1`, taskID).Scan(&status)
 			if status != "failed" {

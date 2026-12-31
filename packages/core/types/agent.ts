@@ -420,6 +420,7 @@ export interface AgentTask {
   outcome?: {
     stop_reason?: string;
     stop_reason_class?: string;
+    retry_allowed?: boolean | null;
     resume_status?: string;
     resume_reason?: string;
     last_turn_output_tokens?: number | null;

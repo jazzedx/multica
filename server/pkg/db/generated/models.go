@@ -2576,6 +2576,39 @@ type RepositoryWatch struct {
 	Seen         []string           `json:"seen"`
 }
 
+type RunDeliveryRevision struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	IssueID     pgtype.UUID        `json:"issue_id"`
+	TaskID      pgtype.UUID        `json:"task_id"`
+	Revision    int64              `json:"revision"`
+	Kind        string             `json:"kind"`
+	AuthorType  string             `json:"author_type"`
+	AuthorID    pgtype.UUID        `json:"author_id"`
+	RequestID   pgtype.UUID        `json:"request_id"`
+	Payload     []byte             `json:"payload"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type RunDispatchReceipt struct {
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	RequestID      string             `json:"request_id"`
+	IssueID        pgtype.UUID        `json:"issue_id"`
+	SourceRunID    pgtype.UUID        `json:"source_run_id"`
+	TargetAgentID  pgtype.UUID        `json:"target_agent_id"`
+	Purpose        string             `json:"purpose"`
+	Generation     int64              `json:"generation"`
+	StepKey        string             `json:"step_key"`
+	IntentKey      string             `json:"intent_key"`
+	RequestDigest  string             `json:"request_digest"`
+	ActualRunID    pgtype.UUID        `json:"actual_run_id"`
+	EventID        pgtype.UUID        `json:"event_id"`
+	RequestedRunID pgtype.UUID        `json:"requested_run_id"`
+	ConfigRef      pgtype.Text        `json:"config_ref"`
+	BlockedReason  pgtype.Text        `json:"blocked_reason"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
 type RuntimeProfile struct {
 	ID             pgtype.UUID        `json:"id"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`

@@ -44,6 +44,8 @@ func TestIssueDeleteLookupIndexesMigrationAndPlans(t *testing.T) {
 		`CREATE TABLE issue_child_event (id UUID NOT NULL DEFAULT gen_random_uuid(), workspace_id UUID NOT NULL, parent_id UUID NOT NULL, child_id UUID NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), processed_at TIMESTAMPTZ)`,
 		`CREATE INDEX issue_child_event_pending_idx ON issue_child_event (parent_id, created_at) WHERE processed_at IS NULL`,
 		// The rest of DeleteIssue's graph, reduced to the columns it reads.
+		`CREATE TABLE run_delivery_revision (workspace_id UUID NOT NULL, issue_id UUID NOT NULL, task_id UUID NOT NULL DEFAULT gen_random_uuid(), revision BIGINT NOT NULL DEFAULT 1, kind TEXT NOT NULL DEFAULT 'delivery', PRIMARY KEY (workspace_id, issue_id, task_id, revision, kind))`,
+		`CREATE TABLE run_dispatch_receipt (workspace_id UUID NOT NULL, issue_id UUID NOT NULL, intent_key TEXT NOT NULL DEFAULT 'intent', UNIQUE (workspace_id, issue_id, intent_key))`,
 		`CREATE TABLE issue_wakeup (id UUID PRIMARY KEY, issue_id UUID NOT NULL)`,
 		`CREATE TABLE issue_wakeup_receipt (wakeup_id UUID NOT NULL)`,
 		`CREATE TABLE issue_blocker (workspace_id UUID NOT NULL, issue_id UUID NOT NULL, blocker_issue_id UUID NOT NULL)`,
@@ -64,6 +66,11 @@ func TestIssueDeleteLookupIndexesMigrationAndPlans(t *testing.T) {
 	// except every 20th, as legacy rows do.
 	statements = append(statements,
 		`INSERT INTO issue SELECT md5('issue-' || i)::uuid, md5('ws-' || i % 20)::uuid FROM generate_series(1, 2000) i`,
+		// Keep an unrelated workspace's records even if the issue ID matches.
+		`INSERT INTO run_delivery_revision (workspace_id, issue_id) SELECT workspace_id, id FROM issue
+		 UNION ALL SELECT md5('ws-8')::uuid, md5('issue-7')::uuid`,
+		`INSERT INTO run_dispatch_receipt (workspace_id, issue_id) SELECT workspace_id, id FROM issue
+		 UNION ALL SELECT md5('ws-8')::uuid, md5('issue-7')::uuid`,
 		`INSERT INTO comment SELECT md5('comment-' || i || '-' || c)::uuid, md5('issue-' || i)::uuid
 		 FROM generate_series(1, 2000) i, generate_series(1, 5) c`,
 		`INSERT INTO attachment (issue_id, url)
@@ -166,11 +173,11 @@ func TestIssueDeleteLookupIndexesMigrationAndPlans(t *testing.T) {
 	for _, index := range indexes {
 		assertIndexValidity(t, pool, schema, index, true)
 	}
-	if _, err := pool.Exec(ctx, `ANALYZE issue, comment, attachment, task_supplement_capability, task_supplement, issue_unread, issue_child_event`); err != nil {
+	if _, err := pool.Exec(ctx, `ANALYZE issue, comment, attachment, run_delivery_revision, run_dispatch_receipt, task_supplement_capability, task_supplement, issue_unread, issue_child_event`); err != nil {
 		t.Fatal(err)
 	}
 
-	scanned := []string{"attachment", "task_supplement_capability", "task_supplement", "issue_unread", "issue_child_event"}
+	scanned := []string{"attachment", "run_delivery_revision", "run_dispatch_receipt", "task_supplement_capability", "task_supplement", "issue_unread", "issue_child_event"}
 	assertPlan := func(name, plan string, wantIndexes []string) {
 		t.Helper()
 		for _, index := range wantIndexes {
@@ -201,6 +208,8 @@ func TestIssueDeleteLookupIndexesMigrationAndPlans(t *testing.T) {
 		t.Helper()
 		counts := map[string][2]int{}
 		for table, predicate := range map[string]string{
+			"run_delivery_revision":      "issue_id = $1 AND workspace_id = md5('ws-7')::uuid",
+			"run_dispatch_receipt":       "issue_id = $1 AND workspace_id = md5('ws-7')::uuid",
 			"task_supplement_capability": "issue_id = $1",
 			"task_supplement":            "issue_id = $1",
 			"issue_unread":               "issue_id = $1",

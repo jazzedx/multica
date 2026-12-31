@@ -44,6 +44,7 @@ func (h *Handler) redactForeignChatTaskContent(ctx context.Context, viewerID str
 		}
 		resp[i].Result = nil
 		resp[i].Error = nil
+		resp[i].Outcome, resp[i].StopReason, resp[i].StopReasonClass = nil, "", ""
 	}
 	return nil
 }
