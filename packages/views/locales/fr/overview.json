@@ -624,7 +624,7 @@
   "mission_depth_distribution": "Profondeur du découpage",
   "mission_owner_distribution": "Répartition par responsable",
   "mission_depth_layers": "{{depth}} niveaux",
-  "mission_forest_hint": "Faites défiler pour parcourir, survolez une tâche pour mettre en évidence sa chaîne ; zoomez pour voir les détails et cliquez pour ouvrir son panneau.",
+  "mission_forest_hint": "Faites glisser pour vous déplacer, molette pour zoomer ; survolez une tâche pour mettre en évidence sa chaîne et cliquez pour ouvrir son panneau.",
   "mission_aside_title": "Aperçu du découpage",
   "mission_detail": "Détail du découpage",
   "mission_path": "Chemin de découpage",

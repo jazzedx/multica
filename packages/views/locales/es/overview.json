@@ -624,7 +624,7 @@
   "mission_depth_distribution": "Profundidad del desglose",
   "mission_owner_distribution": "Distribución por responsable",
   "mission_depth_layers": "{{depth}} niveles",
-  "mission_forest_hint": "Desplázate para explorar, pasa el cursor por una tarea para resaltar su cadena; acerca para ver detalles y haz clic para abrir su panel.",
+  "mission_forest_hint": "Arrastra para desplazarte, rueda para acercar; pasa el cursor por una tarea para resaltar su cadena y haz clic para abrir su panel.",
   "mission_aside_title": "Resumen del desglose",
   "mission_detail": "Detalle del desglose",
   "mission_path": "Ruta de desglose",
