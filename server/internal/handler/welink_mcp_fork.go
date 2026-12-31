@@ -248,6 +248,13 @@ func (h *Handler) welinkMCPAgentMigrated(ctx context.Context, agentID, workspace
 		if err := h.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM welink_agent_migration WHERE agent_id = $1)`, agentID).Scan(&migrated); err == nil && migrated {
 			return true, nil
 		}
+		// History from the native path is also proof of migration, even if the
+		// app was revoked before the marker existed.
+		var used bool
+		if err := h.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM app_tool_call WHERE agent_id = $1 AND toolkit_slug = 'welink')`, agentID).Scan(&used); err == nil && used {
+			_, _ = h.DB.Exec(ctx, `INSERT INTO welink_agent_migration (agent_id, workspace_id) VALUES ($1, $2) ON CONFLICT (agent_id) DO NOTHING`, agentID, workspaceID)
+			return true, nil
+		}
 	}
 	apps, err := h.Queries.ListAgentApps(ctx, agentID)
 	if err != nil {
