@@ -734,7 +734,7 @@ func TestWelinkApp_LinkFailureDoesNotDuplicateSend(t *testing.T) {
 	f.bindWelink(t, testUserID, "wl-owner")
 	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
 	ctx := context.Background()
-	if _, err := testPool.Exec(ctx, `
+	if err := testutil.ExecDDL(ctx, testPool, `
 		CREATE OR REPLACE FUNCTION test_fail_welink_link() RETURNS trigger AS $$
 		BEGIN
 			IF NEW.workspace_id::text = '`+testWorkspaceID+`' THEN
@@ -744,12 +744,12 @@ func TestWelinkApp_LinkFailureDoesNotDuplicateSend(t *testing.T) {
 		END $$ LANGUAGE plpgsql`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testPool.Exec(ctx, `CREATE TRIGGER test_fail_welink_link BEFORE INSERT ON welink_app_call_delivery FOR EACH ROW EXECUTE FUNCTION test_fail_welink_link()`); err != nil {
+	if err := testutil.ExecDDL(ctx, testPool, `CREATE TRIGGER test_fail_welink_link BEFORE INSERT ON welink_app_call_delivery FOR EACH ROW EXECUTE FUNCTION test_fail_welink_link()`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DROP TRIGGER IF EXISTS test_fail_welink_link ON welink_app_call_delivery`)
-		testPool.Exec(context.Background(), `DROP FUNCTION IF EXISTS test_fail_welink_link()`)
+		testutil.ExecDDL(context.Background(), testPool, `DROP TRIGGER IF EXISTS test_fail_welink_link ON welink_app_call_delivery`)
+		testutil.ExecDDL(context.Background(), testPool, `DROP FUNCTION IF EXISTS test_fail_welink_link()`)
 	})
 
 	send := func() (string, bool) {
@@ -776,7 +776,7 @@ func TestWelinkApp_LinkFailureDoesNotDuplicateSend(t *testing.T) {
 		t.Fatalf("after link failure queues=%d links=%d calls=%d, want 1/0/1", queues, links, calls)
 	}
 	// Drop the failure, retry the same key: no second delivery, and the new call links.
-	if _, err := testPool.Exec(ctx, `DROP TRIGGER test_fail_welink_link ON welink_app_call_delivery`); err != nil {
+	if err := testutil.ExecDDL(ctx, testPool, `DROP TRIGGER test_fail_welink_link ON welink_app_call_delivery`); err != nil {
 		t.Fatal(err)
 	}
 	text, isErr = send()
@@ -1114,7 +1114,7 @@ func welinkMarkerFailureTrigger(t *testing.T, agentID string) (drop func()) {
 	t.Helper()
 	name := fmt.Sprintf("welink_marker_fail_%d", testSeq.Add(1))
 	fn := name + "_fn"
-	if _, err := testPool.Exec(context.Background(), fmt.Sprintf(`
+	if err := testutil.ExecDDL(context.Background(), testPool, fmt.Sprintf(`
 		CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $fn$
 		BEGIN
 			IF NEW.agent_id = '%s'::uuid THEN
@@ -1125,14 +1125,14 @@ func welinkMarkerFailureTrigger(t *testing.T, agentID string) (drop func()) {
 		$fn$`, fn, agentID)); err != nil {
 		t.Fatalf("create marker failure function: %v", err)
 	}
-	if _, err := testPool.Exec(context.Background(), fmt.Sprintf(`
+	if err := testutil.ExecDDL(context.Background(), testPool, fmt.Sprintf(`
 		CREATE TRIGGER %s BEFORE INSERT ON welink_agent_migration
 		FOR EACH ROW EXECUTE FUNCTION %s()`, name, fn)); err != nil {
 		t.Fatalf("create marker failure trigger: %v", err)
 	}
 	drop = func() {
-		testPool.Exec(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON welink_agent_migration`, name))
-		testPool.Exec(context.Background(), fmt.Sprintf(`DROP FUNCTION IF EXISTS %s()`, fn))
+		testutil.ExecDDL(context.Background(), testPool, fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON welink_agent_migration`, name))
+		testutil.ExecDDL(context.Background(), testPool, fmt.Sprintf(`DROP FUNCTION IF EXISTS %s()`, fn))
 	}
 	t.Cleanup(drop)
 	return drop
@@ -1390,7 +1390,7 @@ func TestWelinkApp_AuditLinkFailureKeepsCallAndDeliveryRecoverable(t *testing.T)
 	ctx := context.Background()
 	fn := fmt.Sprintf("welink_link_fail_%d", testSeq.Add(1))
 	trg := fn + "_trg"
-	if _, err := testPool.Exec(ctx, fmt.Sprintf(`
+	if err := testutil.ExecDDL(ctx, testPool, fmt.Sprintf(`
 		CREATE FUNCTION %s() RETURNS trigger AS $$
 		BEGIN
 			IF NEW.workspace_id::text = '%s' THEN
@@ -1400,14 +1400,14 @@ func TestWelinkApp_AuditLinkFailureKeepsCallAndDeliveryRecoverable(t *testing.T)
 		END $$ LANGUAGE plpgsql`, fn, testWorkspaceID)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testPool.Exec(ctx, fmt.Sprintf(`
+	if err := testutil.ExecDDL(ctx, testPool, fmt.Sprintf(`
 		CREATE TRIGGER %s BEFORE INSERT ON welink_app_call_delivery
 		FOR EACH ROW EXECUTE FUNCTION %s()`, trg, fn)); err != nil {
 		t.Fatal(err)
 	}
 	drop := func() {
-		testPool.Exec(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON welink_app_call_delivery`, trg))
-		testPool.Exec(context.Background(), fmt.Sprintf(`DROP FUNCTION IF EXISTS %s()`, fn))
+		testutil.ExecDDL(context.Background(), testPool, fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON welink_app_call_delivery`, trg))
+		testutil.ExecDDL(context.Background(), testPool, fmt.Sprintf(`DROP FUNCTION IF EXISTS %s()`, fn))
 	}
 	t.Cleanup(drop)
 
