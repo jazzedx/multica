@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
-import { Bot, Layers, Maximize2, Minimize2, RefreshCw, Shield } from "@multica/ui/icons";
+import { Bot, Layers, Maximize2, Minimize2, Shield } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -35,7 +35,6 @@ export function AiDeliveryBoardPage() {
   const navigation = useNavigation();
   const paths = useWorkspacePaths();
   const access = usePlatformBoardAccess();
-  const [autoRefresh, setAutoRefresh] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const [workspace, setWorkspace] = useState("all");
   const [period, setPeriod] = useState("today");
@@ -107,7 +106,7 @@ export function AiDeliveryBoardPage() {
             updatedAt={query.dataUpdatedAt}
             syncing={query.isFetching}
             onRefresh={refresh}
-            autoRefresh={autoRefresh}
+            autoRefresh
             intervalMs={AI_DELIVERY_AUTO_REFRESH_MS}
             intervalLabel={t(($) => $.refresh_hint)}
           />
@@ -186,25 +185,6 @@ export function AiDeliveryBoardPage() {
                 {data.summary}
               </span>
             ) : null}
-            <Button
-              data-testid="ai-refresh"
-              variant="outline"
-              size="sm"
-              onClick={refresh}
-              disabled={query.isFetching}
-            >
-              <RefreshCw aria-hidden="true" className="size-3.5" />
-              {t(($) => $.refresh)}
-            </Button>
-            <Button
-              data-testid="ai-auto-refresh"
-              variant={autoRefresh ? "secondary" : "outline"}
-              size="sm"
-              aria-pressed={autoRefresh}
-              onClick={() => setAutoRefresh((value) => !value)}
-            >
-              {t(($) => $.auto_refresh)}
-            </Button>
             <Button
               data-testid="ai-fullscreen"
               variant="outline"

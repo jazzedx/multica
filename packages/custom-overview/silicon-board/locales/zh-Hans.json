@@ -3,7 +3,7 @@
   "live": "实时",
   "scope_line": "全部工作区 · {{n}} 个",
   "permission_hint": "仅平台管理员可见",
-  "refresh_hint": "每 30 秒刷新",
+  "refresh_hint": "每 3 分钟刷新",
   "refresh": "刷新",
   "auto_refresh": "自动刷新",
   "loading": "正在加载硅基人看板",

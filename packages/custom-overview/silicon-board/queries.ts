@@ -5,7 +5,7 @@ import { parseWithFallback } from "@multica/core/api/schema";
 import { CompanyModelUsageSchema } from "@multica/core/company-usage";
 import type { SiliconAgent, SiliconBoardSnapshot } from "./silicon-board-model";
 
-export const SILICON_BOARD_AUTO_REFRESH_MS = 30_000;
+export const SILICON_BOARD_AUTO_REFRESH_MS = 180_000;
 
 const text = z.string().catch("");
 const nullableText = z.string().nullable().catch(null);

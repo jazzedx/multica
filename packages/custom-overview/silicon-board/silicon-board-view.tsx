@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Brain, CalendarDays, CheckCircle2, Layers, MessageSquare, Wrench, X } from "@multica/ui/icons";
+import { Brain, CheckCircle2, Layers, MessageSquare, Wrench, X } from "@multica/ui/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@multica/ui/components/ui/avatar";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -78,22 +78,16 @@ function taskStatusVariant(status: string): "success" | "info" | "warning" | "de
   }
 }
 
-const PERIOD_OPTIONS = [1, 7, 30, 90] as const;
-
 export function SiliconBoardView({
   view,
   workspace,
-  days,
   workspaces,
   onWorkspaceChange,
-  onDaysChange,
 }: {
   view: SiliconBoardViewModel;
   workspace: string;
-  days: number;
   workspaces: SiliconWorkspaceOption[];
   onWorkspaceChange: (value: string) => void;
-  onDaysChange: (value: number) => void;
 }) {
   const { t } = useSiliconBoardT();
   const navigation = useNavigation();
@@ -108,7 +102,7 @@ export function SiliconBoardView({
   const [selectedStage, setSelectedStage] = useState<SiliconStageKey | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const detailQuery = useQuery({
-    ...siliconAgentDetailOptions(wsId, selectedAgent?.id ?? "", tz, days),
+    ...siliconAgentDetailOptions(wsId, selectedAgent?.id ?? "", tz, 1),
     enabled: !!selectedAgent && !!wsId,
   });
   const selectedDetail = detailQuery.data ?? selectedAgent;
@@ -370,54 +364,6 @@ export function SiliconBoardView({
               {workspaces.map((item) => (
                 <SelectItem key={item.id} value={item.id}>
                   {item.name || item.id}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={String(days)}
-            onValueChange={(next) => {
-              if (next) onDaysChange(Number(next));
-            }}
-            items={PERIOD_OPTIONS.map((value) => ({
-              value: String(value),
-              label:
-                value === 1
-                  ? t(($) => $.period.today)
-                  : value === 7
-                    ? t(($) => $.period.d7)
-                    : value === 30
-                      ? t(($) => $.period.d30)
-                      : t(($) => $.period.d90),
-            }))}
-          >
-            <SelectTrigger size="sm" className="h-8 min-w-0 gap-1.5" aria-label={t(($) => $.period_label)}>
-              <CalendarDays aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="shrink-0 text-muted-foreground">{t(($) => $.period_label)}</span>
-              <SelectValue>
-                {(selected) => (
-                  <span className="font-medium text-foreground">
-                    {selected === "1"
-                      ? t(($) => $.period.today)
-                      : selected === "7"
-                        ? t(($) => $.period.d7)
-                        : selected === "30"
-                          ? t(($) => $.period.d30)
-                          : t(($) => $.period.d90)}
-                  </span>
-                )}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent align="start" alignItemWithTrigger={false} side="bottom" width="content">
-              {PERIOD_OPTIONS.map((value) => (
-                <SelectItem key={value} value={String(value)}>
-                  {value === 1
-                    ? t(($) => $.period.today)
-                    : value === 7
-                      ? t(($) => $.period.d7)
-                      : value === 30
-                        ? t(($) => $.period.d30)
-                        : t(($) => $.period.d90)}
                 </SelectItem>
               ))}
             </SelectContent>

@@ -44,6 +44,6 @@ describe("AI delivery board mock snapshot", () => {
     expect(AI_DELIVERY_MOCK.pipeline.requirement.agents.every((agent) => agent.status === "online")).toBe(true);
     expect(isOnlineStatus("online")).toBe(true);
     expect(isOnlineStatus("idle")).toBe(false);
-    expect(AI_DELIVERY_AUTO_REFRESH_MS).toBe(5_000);
+    expect(AI_DELIVERY_AUTO_REFRESH_MS).toBe(180_000);
   });
 });
