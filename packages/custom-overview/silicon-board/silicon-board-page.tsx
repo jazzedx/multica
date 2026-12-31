@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
-import { Bot, RefreshCw, Shield } from "@multica/ui/icons";
+import { Bot, Shield } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { BoardLiveSync } from "@multica/views/boards/board-live-sync";
@@ -29,7 +29,6 @@ export function SiliconBoardPage() {
   const access = usePlatformBoardAccess();
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [workspace, setWorkspace] = useState("all");
-  const [days, setDays] = useState(1);
 
   useEffect(() => {
     if (access.ready && !access.allowed) {
@@ -38,7 +37,7 @@ export function SiliconBoardPage() {
   }, [access.ready, access.allowed, navigation, paths]);
 
   const query = useQuery({
-    ...siliconBoardOptions(wsId, timezone, workspace, days),
+    ...siliconBoardOptions(wsId, timezone, workspace, 1),
     enabled: access.allowed && !!wsId,
   });
   const refresh = useCallback(() => {
@@ -79,10 +78,6 @@ export function SiliconBoardPage() {
           />
         ) : null}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <Button variant="outline" size="sm" onClick={refresh} disabled={query.isFetching}>
-            <RefreshCw aria-hidden="true" className="size-3.5" />
-            {t(($) => $.refresh)}
-          </Button>
           <Button
             variant={autoRefresh ? "brand" : "outline"}
             size="sm"
@@ -136,10 +131,8 @@ export function SiliconBoardPage() {
       <SiliconBoardView
         view={view}
         workspace={workspace}
-        days={days}
         workspaces={view.workspaces}
         onWorkspaceChange={setWorkspace}
-        onDaysChange={setDays}
       />
     );
   }
