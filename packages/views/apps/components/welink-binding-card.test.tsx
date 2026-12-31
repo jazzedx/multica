@@ -169,3 +169,18 @@ it("closes the dialog and toasts when the scan binds while it is open", async ()
   await waitFor(() => expect(screen.queryByTestId("welink-bind-qr-dialog")).toBeNull(), { timeout: 9000 });
   expect(toast.success).toHaveBeenCalled();
 }, 15000);
+
+it("warns that rebinding replaces the existing binding for every workspace", async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path === "/api/welink/bind/begin") {
+      return { authorize_url: "https://open.welink.huaweicloud.com/oauth2/v1/authorize?client_id=app-1&state=s" };
+    }
+    return { status: "bound", welink_user_id: "wl-user-42", source: "oauth", bound_at: "2026-12-25T06:00:00Z", available: true };
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-rebind")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-rebind"));
+  await waitFor(() => expect(screen.getByTestId("welink-rebind-warning")).toBeTruthy());
+  expect(screen.getByTestId("welink-rebind-warning").textContent).toContain("every workspace");
+  expect(screen.getByTestId("welink-rebind-warning").textContent).toContain("current binding");
+});

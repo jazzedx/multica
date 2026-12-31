@@ -106,7 +106,9 @@ export function AppAccountsSection({
   return (
     <ObjectSection title={t(($) => $.connected_apps.app_page.accounts_title)}>
       <p className="-mt-1 text-caption text-muted-foreground">
-        {t(($) => $.connected_apps.app_page.accounts_description, { app: name, workspace })}
+        {isWelink
+          ? tw(($) => $.bind_card.accounts_description)
+          : t(($) => $.connected_apps.app_page.accounts_description, { app: name, workspace })}
       </p>
       <ObjectSectionCard>
         {isNativePersonal ? (
@@ -156,7 +158,15 @@ export function AppAccountsSection({
               {isWelink ? tw(($) => $.bind_card.account_hint) : t(($) => $.connected_apps.app_page.your_account_hint)}
             </p>
           }
-          connectedAction={isSiteApp ? (
+          connectedAction={isWelink ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => setConnecting({ scope: "personal" })}
+            >
+              {tw(($) => $.bind_card.rebind)}
+            </Button>
+          ) : isSiteApp ? (
             <Button
               size="xs"
               variant="outline"

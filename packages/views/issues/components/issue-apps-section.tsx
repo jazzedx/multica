@@ -66,16 +66,22 @@ export function IssueAppsSection({ issueId }: { issueId: string }) {
               .map(([tool, count]) => (count > 1 ? `${toolLabel(group.toolkit, tool)} ×${count}` : toolLabel(group.toolkit, tool)))
               .join(", ");
             const isWelink = group.toolkit === "welink";
-            const deliveryStatuses = isWelink
-              ? [...group.calls.reduce((map, call) => {
-                  if (!call.delivery_status) return map;
-                  map.set(call.delivery_status, (map.get(call.delivery_status) ?? 0) + 1);
-                  return map;
-                }, new Map<string, number>()).entries()]
-              : [];
-            const deliveryIds = isWelink
-              ? group.calls.map((call) => call.delivery_id).filter((id): id is string => !!id)
-              : [];
+            // Calls are counted one by one; deliveries are deduplicated by
+            // delivery_id so same-key retries show 3 calls but 1 delivery.
+            const deliveries = new Map<string, string>();
+            if (isWelink) {
+              for (const call of group.calls) {
+                if (call.delivery_id && call.delivery_status) {
+                  deliveries.set(call.delivery_id, call.delivery_status);
+                }
+              }
+            }
+            const deliveryStatuses = [...deliveries.values().reduce((map, status) => {
+              map.set(status, (map.get(status) ?? 0) + 1);
+              return map;
+            }, new Map<string, number>()).entries()];
+            const deliveryIds = [...deliveries.keys()];
+            const hasAccepted = [...deliveries.values()].includes("accepted");
             const okCount = isWelink ? group.calls.filter((call) => call.outcome === "ok").length : 0;
             const deliveryLabel = (status: string) => {
               switch (status) {
@@ -113,6 +119,9 @@ export function IssueAppsSection({ issueId }: { issueId: string }) {
                         <span key={status}>{count} {deliveryLabel(status)}</span>
                       ))}
                     </p>
+                  )}
+                  {isWelink && hasAccepted && (
+                    <p className="mt-0.5 text-muted-foreground">{tw(($) => $.delivery_status.accepted_hint)}</p>
                   )}
                   {notable.length > 0 && (
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">

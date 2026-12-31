@@ -82,4 +82,12 @@ describe("ComposioToolkitLogo", () => {
       unmount();
     }
   });
+
+  it("reuses the high-resolution WeLink asset everywhere without a remote placeholder", () => {
+    const { container } = render(<ComposioToolkitLogo slug="welink" name="WeLink" />);
+    const images = Array.from(container.querySelectorAll("img"));
+    expect(images).toHaveLength(1);
+    expect(images[0]?.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+    expect(images[0]?.getAttribute("src")).not.toContain("logos.composio.dev");
+  });
 });

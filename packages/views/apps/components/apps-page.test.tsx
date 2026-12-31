@@ -512,3 +512,13 @@ describe("AppsPage › Accounts", () => {
     expect(await screen.findByRole("region", { name: "Team accounts" })).toBeInTheDocument();
   });
 });
+
+describe("AppsPage when Connected Apps is off", () => {
+  it("keeps the WeLink personal binding card reachable", async () => {
+    composio.available = false;
+    vi.mocked(api.request).mockResolvedValue({ status: "unbound", welink_user_id: "", source: "", bound_at: null, available: true });
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("welink-bind-card")).toBeTruthy());
+    expect(screen.getByTestId("welink-bind-connect")).toBeTruthy();
+  });
+});

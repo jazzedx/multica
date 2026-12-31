@@ -132,12 +132,20 @@ export function DisconnectAccountDialog({
         )}
         {(isWelink ? welinkOverview.isLoading : impact.isLoading) ? (
           <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
-        ) : (!isWelink && impact.isError) ? (
-          <p className="text-caption text-muted-foreground">{t(($) => $.connected_apps.disconnect_dialog.impact_failed)}</p>
+        ) : (isWelink ? welinkOverview.isError : impact.isError) ? (
+          <p className="text-caption text-muted-foreground">
+            {isWelink ? tw(($) => $.bind_card.impact_failed) : t(($) => $.connected_apps.disconnect_dialog.impact_failed)}
+          </p>
         ) : agents.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{t(($) => $.connected_apps.disconnect_dialog.no_agents)}</p>
+          <p className="text-caption text-muted-foreground">
+            {isWelink ? tw(($) => $.bind_card.no_visible_agents) : t(($) => $.connected_apps.disconnect_dialog.no_agents)}
+          </p>
         ) : (
-          <ul className="divide-y rounded-lg border" aria-label={t(($) => $.connected_apps.disconnect_dialog.agents)}>
+          <>
+            {isWelink && (
+              <p className="text-caption text-muted-foreground">{tw(($) => $.bind_card.impact_scope_note)}</p>
+            )}
+            <ul className="divide-y rounded-lg border" aria-label={t(($) => $.connected_apps.disconnect_dialog.agents)}>
             {agents.map((agent) => (
               <li key={agent.id} className="flex items-center gap-2 px-3 py-2 text-body">
                 <span className="min-w-0 flex-1 truncate font-medium">{agent.name}</span>
@@ -149,6 +157,7 @@ export function DisconnectAccountDialog({
               </li>
             ))}
           </ul>
+          </>
         )}
         {activeRuns > 0 && (
           <p className="text-caption text-warning">

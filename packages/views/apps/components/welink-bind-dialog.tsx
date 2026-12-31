@@ -23,6 +23,7 @@ import {
   bindWelinkEmployeeNo,
   welinkBindingOptions,
 } from "@multica/core/welink-notify";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigation } from "../../navigation";
 import { useWelinkNotifyT } from "../../welink-notify/i18n";
 
@@ -68,6 +69,8 @@ export function WelinkBindDialog({
   const { t } = useWelinkNotifyT();
   const workspaceId = useWorkspaceId() ?? "";
   const queryClient = useQueryClient();
+  const currentBinding = useQuery({ ...welinkBindingOptions(), enabled: open });
+  const replacing = currentBinding.data?.status === "bound";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
@@ -164,6 +167,11 @@ export function WelinkBindDialog({
           <DialogTitle>{t(($) => $.bind_card.qr_title)}</DialogTitle>
           <DialogDescription>{t(($) => $.bind_card.qr_description)}</DialogDescription>
         </DialogHeader>
+        {replacing ? (
+          <p className="text-caption text-warning" data-testid="welink-rebind-warning">
+            {t(($) => $.bind_card.rebind_warning)}
+          </p>
+        ) : null}
         <Tabs defaultValue="scan">
           <TabsList className="w-full">
             <TabsTrigger value="scan" data-testid="welink-tab-scan">

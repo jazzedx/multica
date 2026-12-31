@@ -464,6 +464,11 @@ export function WelinkLogTab({
                                 .filter(Boolean)
                                 .join(" · ")}
                       </p>
+                      {displayStatusKey(delivery) === "accepted" && (
+                        <p className="text-caption text-muted-foreground">
+                          {t(($) => $.delivery_status.accepted_hint)}
+                        </p>
+                      )}
                     </div>
                   </td>
                 </tr>

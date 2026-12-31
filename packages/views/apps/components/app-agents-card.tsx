@@ -22,12 +22,13 @@ import type { Agent, AgentRuntime, AppAccessLevel, AppAccountScope, AppCatalogEn
 import { ActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
 import { useWelinkNotifyT } from "../../welink-notify/i18n";
+
 import { agentAppsWith, defaultAppLevel } from "../lib/agent-apps";
 import { scopeForNewApp } from "../../agents/components/agent-app-status";
 import { useTeamAppAccess } from "../../common/use-team-app-access";
 import { usePaidFeatureErrorMessage } from "../../billing";
 import { appAccountStatus } from "../../common/app-status";
-import { isCLIApp } from "../../common/native-app";
+import { isCLIApp, isPersonalOnlyNativeApp } from "../../common/native-app";
 import { AppStatusLabel } from "./app-status-label";
 import { LarkAgentRuntimeStatus } from "./lark-cli-readiness";
 import { ObjectSection, ObjectSectionCard, ObjectSectionEmpty } from "../../layout/object-page";
@@ -45,6 +46,7 @@ export function AppAgentsCard({
   overview: AppsOverview;
 }) {
   const { t } = useT("settings");
+  const { t: tw } = useWelinkNotifyT();
   const wsId = useWorkspaceId();
   const agents = useQuery(agentListOptions(wsId));
   const isLarkCLI = isCLIApp(slug, entry, overview);
@@ -59,7 +61,9 @@ export function AppAgentsCard({
 
   return (
     <ObjectSection title={t(($) => $.connected_apps.app_page.agents_title)} count={agents.data ? live.length : undefined}>
-      <p className="-mt-1 text-caption text-muted-foreground">{t(($) => $.connected_apps.app_page.agents_description)}</p>
+      <p className="-mt-1 text-caption text-muted-foreground">
+        {slug === "welink" ? tw(($) => $.bind_card.agents_description) : t(($) => $.connected_apps.app_page.agents_description)}
+      </p>
       {agents.isLoading ? (
         <ObjectSectionEmpty description={t(($) => $.connected_apps.loading)} />
       ) : live.length === 0 ? (
@@ -118,7 +122,8 @@ function AgentAppRow({
   const update = useUpdateAgentApps(agent.id);
   const teamAccess = useTeamAppAccess(overview);
   const paidFeatureError = usePaidFeatureErrorMessage();
-  const isCLI = isCLIApp(slug, entry, overview);
+  const isLarkCLI = isCLIApp(slug, entry, overview);
+  const personalOnly = isPersonalOnlyNativeApp(slug, overview);
   const isWelink = slug === "welink";
   const levelItems = {
     read: tw(($) => $.app_access_level.read),
@@ -160,12 +165,12 @@ function AgentAppRow({
   return (
     <div className="flex items-center gap-3 px-3 py-2">
       <ActorAvatar actorType="agent" actorId={agent.id} size="sm" />
-      <div className={isCLI ? "flex min-w-0 flex-1 flex-col gap-0.5 @lg:flex-row @lg:items-center @lg:gap-3" : "contents"}>
-        <span className={cn("min-w-0 truncate text-body font-medium", isCLI ? "@lg:w-28" : "w-36 shrink-0")}>
+      <div className={personalOnly ? "flex min-w-0 flex-1 flex-col gap-0.5 @lg:flex-row @lg:items-center @lg:gap-3" : "contents"}>
+        <span className={cn("min-w-0 truncate text-body font-medium", personalOnly ? "@lg:w-28" : "w-36 shrink-0")}>
           {agent.name}
         </span>
         <div className="min-w-0 flex-1">
-          {current && isCLI ? (
+          {current && personalOnly ? (
             <span className="text-caption text-muted-foreground">{sourceItems[current.account_scope]}</span>
           ) : current ? (
             <Select
@@ -224,11 +229,11 @@ function AgentAppRow({
       )}
       {status && readiness && (
         (() => {
-          const tool = isCLI && runtime?.runtime_mode === "local"
+          const tool = isLarkCLI && runtime?.runtime_mode === "local"
             ? resolveRuntimeCLIToolStatus(runtime.metadata, CLI_TOOL_LARK_CLI)
             : null;
           const showLarkRuntimeState =
-            isCLI &&
+            isLarkCLI &&
             status === "connected" &&
             !!runtime &&
             runtime.runtime_mode === "local" &&
@@ -251,7 +256,7 @@ function AgentAppRow({
             <AppStatusLabel
               status={status}
               label={readiness}
-              className={cn("hidden max-w-48 shrink-0 text-caption", isCLI ? "@lg:inline-flex" : "md:inline-flex")}
+              className={cn("hidden max-w-48 shrink-0 text-caption", personalOnly ? "@lg:inline-flex" : "md:inline-flex")}
             />
           );
         })()
@@ -259,7 +264,7 @@ function AgentAppRow({
       <Switch
         checked={!!current}
         disabled={disabled}
-        onCheckedChange={(on) => save(on ? scopeForNewApp(overview, slug, entry?.recommended_scope, teamAccess.canAdd && !isCLI) : null, on ? defaultAppLevel(slug) : undefined)}
+        onCheckedChange={(on) => save(on ? scopeForNewApp(overview, slug, entry?.recommended_scope, teamAccess.canAdd && !personalOnly) : null, on ? defaultAppLevel(slug) : undefined)}
         aria-label={t(($) => $.connected_apps.app_page.enable, { agent: agent.name, app: appName })}
       />
     </div>

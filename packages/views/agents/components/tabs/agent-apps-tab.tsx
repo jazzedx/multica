@@ -38,7 +38,7 @@ import { defaultAppLevel } from "../../../apps/lib/agent-apps";
 import { useWelinkNotifyT } from "../../../welink-notify/i18n";
 import { ComposioToolkitLogo } from "../../../common/composio-toolkit-logo";
 import { ConnectAppDialog } from "../../../common/connect-app-dialog";
-import { isCLIApp } from "../../../common/native-app";
+import { isPersonalOnlyNativeApp } from "../../../common/native-app";
 import { SavedAppRestriction } from "../../../common/saved-app-restriction";
 import { AppLink } from "../../../navigation";
 import { PaidFeatureNotice, usePaidFeatureErrorMessage } from "../../../billing";
@@ -161,18 +161,18 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
             const app = apps.find((item) => item.toolkit_slug === slug);
             const entry = appBySlug.get(slug);
             const name = entry?.name || slug;
-            const isCLI = isCLIApp(slug, entry, overview.data);
+            const personalOnly = isPersonalOnlyNativeApp(slug, overview.data);
             const isWelink = slug === "welink";
             const levelItems = {
               read: tw(($) => $.app_access_level.read),
               write: tw(($) => $.app_access_level.write),
               confirm_writes: tw(($) => $.app_access_level.needs_reauthorization),
             };
-            const hasTeam = !isCLI && connected.has(`team:${slug}`);
+            const hasTeam = !personalOnly && connected.has(`team:${slug}`);
             const hasPersonal = connected.has(`personal:${slug}`);
-            const availableScopes = SCOPES.filter((scope) => (scope !== "team" || !isCLI) && connected.has(`${scope}:${slug}`));
-            const canUseTeam = !isCLI && (canAddTeam || app?.account_scope === "team");
-            const defaultScope = scopeForNewApp(overview.data, slug, entry?.recommended_scope, canAddTeam && !isCLI);
+            const availableScopes = SCOPES.filter((scope) => (scope !== "team" || !personalOnly) && connected.has(`${scope}:${slug}`));
+            const canUseTeam = !personalOnly && (canAddTeam || app?.account_scope === "team");
+            const defaultScope = scopeForNewApp(overview.data, slug, entry?.recommended_scope, canAddTeam && !personalOnly);
             const scope = app?.account_scope ?? defaultScope;
             const accountStatus = appAccountStatus(overview.data, scope, slug);
             const isConnected = accountStatus === "connected";

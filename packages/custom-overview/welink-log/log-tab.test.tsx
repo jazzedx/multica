@@ -56,7 +56,7 @@ it("renders the four statuses, full payload and groups and resets cursors on fil
   expect(screen.getByTestId("welink-log-kpi-failed").textContent).toContain("1");
   expect(screen.getByTestId("welink-log-kpi-queued").textContent).toContain("1");
   expect(screen.getByTestId("welink-log-kpi-expired").textContent).toContain("1");
-  expect(screen.getByTestId("welink-log-status-d-1").textContent).toBe("Accepted (not read)");
+  expect(screen.getByTestId("welink-log-status-d-1").textContent).toBe("Accepted");
   expect(screen.getByTestId("welink-log-status-d-2").textContent).toBe("Queued");
   expect(screen.getByTestId("welink-log-status-d-3").textContent).toBe("Failed");
   expect(screen.getByTestId("welink-log-status-d-4").textContent).toBe("Expired");
@@ -96,8 +96,9 @@ it("distinguishes agent-authored deliveries and marks simulated sends", async ()
             agent_notification: { label: "Agent notifications" },
             ops_alert: { label: "Operations alerts" },
           },
+          delivery_status: { accepted_hint: "WeLink has received the notification; whether the user has read it cannot be determined." },
           log: {
-            status: { queued: "Queued", sent: "Sent", simulated: "Simulated", failed: "Failed", expired: "Expired" },
+            status: { queued: "Queued", sent: "Sent", simulated: "Simulated", accepted: "Accepted", sent_unknown: "Sent (mode unknown)", failed: "Failed", expired: "Expired" },
             agent_source: "Agent",
           },
         },

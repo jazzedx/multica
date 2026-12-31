@@ -16,6 +16,29 @@ export function AppCapabilitiesCard({ slug, overview }: { slug?: string; overvie
   const { t: tf } = useForkAppsT();
   const { t: tw } = useWelinkNotifyT();
   const nativeKind = nativeAppKind(slug, overview);
+  if (nativeKind === "welink") {
+    return (
+      <ObjectPanelSection title={t(($) => $.connected_apps.app_page.capabilities_title)}>
+        <ul className="space-y-1.5">
+          <li className="flex items-start gap-2 text-caption">
+            <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-success" />
+            <span>
+              <span className="font-medium">{tw(($) => $.capabilities.query_title)}</span>
+              <span className="text-muted-foreground"> · {tw(($) => $.capabilities.query_detail)}</span>
+            </span>
+          </li>
+          <li className="flex items-start gap-2 text-caption">
+            <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-success" />
+            <span>
+              <span className="font-medium">{tw(($) => $.capabilities.send_title)}</span>
+              <span className="text-muted-foreground"> · {tw(($) => $.capabilities.send_detail)}</span>
+            </span>
+          </li>
+        </ul>
+        <p className="pt-2 text-caption text-muted-foreground">{tw(($) => $.capabilities.note)}</p>
+      </ObjectPanelSection>
+    );
+  }
   return (
     <ObjectPanelSection title={t(($) => $.connected_apps.app_page.capabilities_title)}>
       <ul className="space-y-1.5">

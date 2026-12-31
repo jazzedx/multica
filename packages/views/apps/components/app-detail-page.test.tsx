@@ -11,7 +11,7 @@ import { AppDetailPage } from "./app-detail-page";
 vi.mock("@multica/core/api", () => ({ ApiError: class ApiError extends Error {}, api: {
   getAppsOverview: vi.fn(), listAppCatalog: vi.fn(), listAgents: vi.fn(), updateAgentApps: vi.fn(),
   listAppActivity: vi.fn(), getIssue: vi.fn(), requestTeamApp: vi.fn(), dismissTeamAppRequests: vi.fn(),
-  connectApp: vi.fn(), getLarkAppDomains: vi.fn(), beginLarkAppAuth: vi.fn(),
+  connectApp: vi.fn(), getLarkAppDomains: vi.fn(), beginLarkAppAuth: vi.fn(), listRuntimes: vi.fn(),
 } }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/paths", async (importOriginal) => ({
@@ -69,6 +69,7 @@ beforeEach(() => {
           created_at: "2026-11-17T11:00:00Z" }],
   }) as never);
   vi.mocked(api.getIssue).mockResolvedValue({ id: "i1", identifier: "MUL-7" } as never);
+  vi.mocked(api.listRuntimes).mockResolvedValue([] as never);
   vi.mocked(api.updateAgentApps).mockImplementation(async (agentId, body) => {
     overview = {
       ...overview,
@@ -251,5 +252,51 @@ describe("AppDetailPage", () => {
     expect(within(team).getByRole("button", { name: "Connect" })).toBeInTheDocument();
     await user.click(within(team).getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(api.dismissTeamAppRequests).toHaveBeenCalledWith("notion"));
+  });
+});
+
+
+describe("AppDetailPage WeLink", () => {
+  it("shows only query/send capabilities and does not check the Lark CLI", async () => {
+    overview.personal = [{ id: "p1", toolkit_slug: "welink", status: "active", connected_at: "", last_used_at: null }];
+    overview.agent_apps = [{ agent_id: "mine", toolkit_slug: "welink", account_scope: "personal", level: "read" }];
+    vi.mocked(api.listAppCatalog).mockResolvedValue({ catalog_mode: "all", apps: [
+      { slug: "welink", name: "WeLink", curated: true, provider: "multica_native" },
+    ] });
+    vi.mocked(api.listAgents).mockResolvedValue([
+      { id: "mine", name: "Mine", owner_id: "me", archived_at: null, runtime_id: "rt-local" },
+    ] as never);
+    vi.mocked(api.listRuntimes).mockResolvedValue([
+      { id: "rt-local", status: "offline", runtime_mode: "local", metadata: {} },
+    ] as never);
+    renderPage("welink");
+    expect(await screen.findByText("Query delivery status")).toBeVisible();
+    expect(screen.getByText("Send notification")).toBeVisible();
+    expect(screen.getByText(/Read-only by default; sending needs an explicit authorization/)).toBeVisible();
+    expect(screen.queryByText(/Delete and archive/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Change permissions or share/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Binding confirms who you are/)).toBeVisible();
+    expect(screen.getByText(/does not authorize every agent/)).toBeVisible();
+    expect(screen.getByText(/Removing this authorization does not unbind/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Rebind" })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Let Mine use WeLink" })).toBeTruthy());
+    expect(screen.queryByText(/Lark CLI/)).not.toBeInTheDocument();
+    expect(api.listRuntimes).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Lark CLI runtime readiness for Feishu", async () => {
+    overview.personal = [{ id: "p1", toolkit_slug: "feishu", status: "active", connected_at: "", last_used_at: null }];
+    overview.agent_apps = [{ agent_id: "mine", toolkit_slug: "feishu", account_scope: "personal", level: "write" }];
+    vi.mocked(api.listAppCatalog).mockResolvedValue({ catalog_mode: "all", apps: [
+      { slug: "feishu", name: "Feishu / Lark", curated: true, provider: "multica_cli" },
+    ] });
+    vi.mocked(api.listAgents).mockResolvedValue([
+      { id: "mine", name: "Mine", owner_id: "me", archived_at: null, runtime_id: "rt-local" },
+    ] as never);
+    vi.mocked(api.listRuntimes).mockResolvedValue([
+      { id: "rt-local", status: "offline", runtime_mode: "local", metadata: { cli_tools: {} } },
+    ] as never);
+    renderPage("feishu");
+    await waitFor(() => expect(api.listRuntimes).toHaveBeenCalled());
   });
 });

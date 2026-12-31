@@ -106,16 +106,27 @@ export function WelinkBindingCard() {
         }
         action={
           !data.available ? undefined : data.status === "bound" ? (
-            <Button
-              variant="outline"
-              size="xs"
-              className="text-destructive hover:text-destructive"
-              onClick={() => setConfirmUnbind(true)}
-              disabled={busy}
-              data-testid="welink-bind-unbind"
-            >
-              {t(($) => $.bind_card.unbind)}
-            </Button>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => setDialogOpen(true)}
+                disabled={busy}
+                data-testid="welink-bind-rebind"
+              >
+                {t(($) => $.bind_card.rebind)}
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                className="text-destructive hover:text-destructive"
+                onClick={() => setConfirmUnbind(true)}
+                disabled={busy}
+                data-testid="welink-bind-unbind"
+              >
+                {t(($) => $.bind_card.unbind)}
+              </Button>
+            </div>
           ) : data.status === "needs_follow" ? (
             <Button variant="outline" size="xs" onClick={() => setDialogOpen(true)} disabled={busy} data-testid="welink-bind-reconnect">
               <RefreshCw aria-hidden="true" className="size-3.5" />
@@ -138,6 +149,7 @@ export function WelinkBindingCard() {
             <AlertDialogTitle>{t(($) => $.bind_card.unbind_title)}</AlertDialogTitle>
             <AlertDialogDescription>{t(($) => $.bind_card.unbind_description)}</AlertDialogDescription>
           </AlertDialogHeader>
+          <p className="text-caption font-medium text-warning">{t(($) => $.bind_card.unbind_scope_warning)}</p>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>{t(($) => $.bind_card.unbind_cancel)}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" disabled={busy} onClick={() => void unbind()} data-testid="welink-bind-unbind-confirm">

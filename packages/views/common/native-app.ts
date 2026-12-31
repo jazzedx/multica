@@ -22,9 +22,15 @@ export function nativeAppKind(slug: string | undefined, overview: AppsOverview |
   return KINDS.get(normalized) ?? null;
 }
 
-/** Whether agents use the app through a CLI on their runtime, with personal accounts only. */
+/** Native apps whose account is the member's own identity and support no team account. */
+export function isPersonalOnlyNativeApp(slug: string, overview: AppsOverview | undefined): boolean {
+  const kind = nativeAppKind(slug, overview);
+  return kind === "lark" || kind === "dingtalk" || kind === "welink";
+}
+
+/** Whether agents use the app through a local CLI on their runtime (only Feishu / Lark). */
 export function isCLIApp(slug: string, entry: AppCatalogEntry | undefined, overview: AppsOverview | undefined): boolean {
   const kind = nativeAppKind(slug, overview);
-  if (kind) return kind !== "site";
-  return entry?.provider === "multica_cli" || entry?.provider === "multica_native";
+  if (kind) return kind === "lark";
+  return entry?.provider === "multica_cli";
 }
