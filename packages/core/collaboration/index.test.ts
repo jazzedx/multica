@@ -44,6 +44,7 @@ describe("fetchCollaboration", () => {
     // With no root named, an issue is the top of its own tree.
     expect(parsed.issues[0]).toMatchObject({
       status: "on_hold",
+      description: "",
       root_issue_id: "issue-1",
       parent_issue_id: null,
       assignee_id: null,

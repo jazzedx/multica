@@ -79,7 +79,13 @@ export function RelayRoutingSection({ wsId, relays }: RelayProps) {
     if (saving || !available(byId.get(id)) || !primaryId || id === primaryId) return;
     setSaving(true);
     try {
-      const next = [primaryId, ...backups.filter((other) => other !== id)].slice(0, maxBackups);
+      // Offline or paused pool members stay as backups after the switch; only
+      // revoked and pending stations cannot be kept in the pool.
+      const keep = (other: string) => {
+        const station = byId.get(other);
+        return station !== undefined && station.status !== "revoked" && station.status !== "pending";
+      };
+      const next = [primaryId, ...backups.filter((other) => other !== id)].filter(keep).slice(0, maxBackups);
       await update(id, next);
       toast.success(t(($) => $.relays.routing_saved, { name: stationName(id) }));
     } catch (err) {

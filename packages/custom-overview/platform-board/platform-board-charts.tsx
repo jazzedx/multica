@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { curveMonotoneX, line as d3Line } from "d3-shape";
 import type { TrendKey, TrendPoint } from "./platform-board-model";
-import { dateTickIndexes, niceAxis, shortDate, trendValues } from "./platform-board-model";
+import { dateTickIndexesForWidth, niceAxis, shortDate, trendValues } from "./platform-board-model";
 import { formatTokenCount } from "@multica/views/common/format-token-count";
 import { usePlatformBoardT } from "./i18n";
 
@@ -11,10 +11,42 @@ import { usePlatformBoardT } from "./i18n";
 // code pipeline board: light grid, nice ticks, no tooltip chrome beyond a
 // small label row.
 
-const TREND_WIDTH = 1160;
+const DESIGN_WIDTH = 1160;
+const MAX_HEIGHT_SCALE = 1.75;
 const TREND_HEIGHT = 186;
 const TREND_TOP = 16;
-const TREND_BASE = TREND_HEIGHT - 18;
+const TREND_BOTTOM = 18;
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+/**
+ * Draw a chart at its container's real pixel width instead of stretching a
+ * fixed design-width viewBox. Labels, strokes and markers keep their size on
+ * wide screens, the plot grows taller up to a cap so it does not flatten, and
+ * the date axis adds ticks as the canvas widens. Falls back to the design
+ * width before measurement (SSR, tests, hidden panels).
+ */
+function useChartLayout(baseHeight: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(DESIGN_WIDTH);
+  useIsomorphicLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const next = Math.round(el.clientWidth);
+      if (next > 0) setWidth((old) => (old === next ? old : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const height = Math.round(
+    Math.min(baseHeight * MAX_HEIGHT_SCALE, Math.max(baseHeight, (width * baseHeight) / DESIGN_WIDTH)),
+  );
+  return { ref, width, height };
+}
 
 // The prototype's categorical palette: four distinct hues so the four
 // dimensions read apart in the multi-line state (the sequential chart ramp
@@ -78,6 +110,7 @@ export interface TrendChartProps {
 
 export function TrendChart({ current, previous, solo, hoveredIndex = null }: TrendChartProps) {
   const { t } = usePlatformBoardT();
+  const { ref, width, height } = useChartLayout(TREND_HEIGHT);
   const [hover, setHover] = useState<number | null>(null);
   const activeIndex = hoveredIndex ?? hover;
   const days = current.length;
@@ -99,41 +132,40 @@ export function TrendChart({ current, previous, solo, hoveredIndex = null }: Tre
   const keys: TrendKey[] = solo ? [solo] : ["members", "created", "completed", "commits"];
   const padLeft = solo ? 46 : 8;
   const padRight = solo ? 54 : 8;
-  const x = (index: number) =>
-    days === 1 ? padLeft : padLeft + (index * (TREND_WIDTH - padLeft - padRight)) / (days - 1);
-  const ticks = dateTickIndexes(days);
+  const base = height - TREND_BOTTOM;
+  const plotWidth = Math.max(width - padLeft - padRight, 1);
+  const x = (index: number) => (days === 1 ? padLeft : padLeft + (index * plotWidth) / (days - 1));
+  const ticks = dateTickIndexesForWidth(days, plotWidth, DESIGN_WIDTH - padLeft - padRight);
   const soloValues = solo ? trendValues(current, solo) : [];
   const soloPrevious = solo ? trendValues(previous, solo) : [];
   const rawMax = solo
     ? Math.max(0, ...soloValues.filter((v): v is number => v !== null), ...soloPrevious.filter((v): v is number => v !== null))
     : 0;
   const axis = niceAxis(rawMax);
-  const ySolo = (value: number) => TREND_BASE - (value / axis.max) * (TREND_BASE - TREND_TOP - 6);
+  const ySolo = (value: number) => base - (value / axis.max) * (base - TREND_TOP - 6);
   const yMulti = (value: number, peak: number) =>
-    TREND_BASE - (peak > 0 ? value / peak : 0) * 0.92 * (TREND_BASE - TREND_TOP - 6);
+    base - (peak > 0 ? value / peak : 0) * 0.92 * (base - TREND_TOP - 6);
 
   const hovered = activeIndex !== null && activeIndex >= 0 && activeIndex < days ? activeIndex : null;
   const hoverPoint = hovered !== null ? current[hovered] : null;
-  const hoverLeft = hovered !== null ? (x(hovered) / TREND_WIDTH) * 100 : 0;
+  const hoverLeft = hovered !== null ? (x(hovered) / width) * 100 : 0;
 
   return (
-    <div className="relative w-full" data-testid="trend-chart" data-state={solo ? "solo" : "multi"}>
+    <div ref={ref} className="relative w-full" data-testid="trend-chart" data-state={solo ? "solo" : "multi"}>
       <svg
         role="img"
         aria-label={t(($) => $.trend.chart_label)}
         width="100%"
-        height={TREND_HEIGHT}
-        viewBox={`0 0 ${TREND_WIDTH} ${TREND_HEIGHT}`}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="none"
         onMouseMove={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
           if (box.width <= 0) return;
           const fraction = (event.clientX - box.left) / box.width;
-          const svgX = fraction * TREND_WIDTH;
+          const svgX = fraction * width;
           const index =
-            days === 1
-              ? 0
-              : Math.round(((svgX - padLeft) / (TREND_WIDTH - padLeft - padRight)) * (days - 1));
+            days === 1 ? 0 : Math.round(((svgX - padLeft) / plotWidth) * (days - 1));
           setHover(Math.min(days - 1, Math.max(0, index)));
         }}
         onMouseLeave={() => setHover(null)}
@@ -142,7 +174,7 @@ export function TrendChart({ current, previous, solo, hoveredIndex = null }: Tre
           <text
             key={`x-${index}`}
             x={x(index)}
-            y={TREND_HEIGHT - 4}
+            y={height - 4}
             textAnchor={index === 0 ? "start" : index === days - 1 ? "end" : "middle"}
             fill="var(--muted-foreground)"
             fontSize={10}
@@ -157,7 +189,7 @@ export function TrendChart({ current, previous, solo, hoveredIndex = null }: Tre
               <g key={`y-${value}`}>
                 <line
                   x1={padLeft}
-                  x2={TREND_WIDTH - padRight}
+                  x2={width - padRight}
                   y1={ySolo(value)}
                   y2={ySolo(value)}
                   stroke="var(--border)"
@@ -188,7 +220,7 @@ export function TrendChart({ current, previous, solo, hoveredIndex = null }: Tre
               />
             ) : null}
             <path
-              d={areaPath(soloValues, x, ySolo, TREND_BASE)}
+              d={areaPath(soloValues, x, ySolo, base)}
               fill={TREND_COLORS[solo]}
               fillOpacity={0.08}
             />
@@ -214,7 +246,7 @@ export function TrendChart({ current, previous, solo, hoveredIndex = null }: Tre
                   />
                   <text
                     data-testid="trend-end-current"
-                    x={TREND_WIDTH - 4}
+                    x={width - 4}
                     y={ySolo(last.value) - 10}
                     textAnchor="end"
                     fill="var(--foreground)"
@@ -232,7 +264,7 @@ export function TrendChart({ current, previous, solo, hoveredIndex = null }: Tre
               return (
                 <text
                   data-testid="trend-end-previous"
-                  x={TREND_WIDTH - 4}
+                  x={width - 4}
                   y={ySolo(lastPrev.value) - 10}
                   textAnchor="end"
                   fill="var(--muted-foreground)"
@@ -247,9 +279,9 @@ export function TrendChart({ current, previous, solo, hoveredIndex = null }: Tre
           <g data-testid="trend-multi">
             <line
               x1={padLeft}
-              x2={TREND_WIDTH - padRight}
-              y1={TREND_TOP + (TREND_BASE - TREND_TOP) * 0.5}
-              y2={TREND_TOP + (TREND_BASE - TREND_TOP) * 0.5}
+              x2={width - padRight}
+              y1={TREND_TOP + (base - TREND_TOP) * 0.5}
+              y2={TREND_TOP + (base - TREND_TOP) * 0.5}
               stroke="var(--border)"
               strokeDasharray="2 4"
             />
@@ -272,9 +304,9 @@ export function TrendChart({ current, previous, solo, hoveredIndex = null }: Tre
 
         <line
           x1={padLeft}
-          x2={TREND_WIDTH - padRight}
-          y1={TREND_BASE + 0.5}
-          y2={TREND_BASE + 0.5}
+          x2={width - padRight}
+          y1={base + 0.5}
+          y2={base + 0.5}
           stroke="var(--border)"
         />
         {hovered !== null ? (
@@ -283,7 +315,7 @@ export function TrendChart({ current, previous, solo, hoveredIndex = null }: Tre
               x1={x(hovered)}
               x2={x(hovered)}
               y1={TREND_TOP}
-              y2={TREND_BASE}
+              y2={base}
               stroke="var(--muted-foreground)"
               strokeOpacity={0.4}
               strokeDasharray="2 3"
@@ -319,7 +351,6 @@ export function TrendChart({ current, previous, solo, hoveredIndex = null }: Tre
   );
 }
 
-const TASK_WIDTH = 1160;
 const TASK_HEIGHT = 210;
 const TASK_TOP = 26;
 const TASK_LEFT = 34;
@@ -333,15 +364,17 @@ export interface TaskCompletionChartProps {
 /** Daily bars (created beside completed) with a smooth line and dots per series. */
 export function TaskCompletionChart({ points }: TaskCompletionChartProps) {
   const { t } = usePlatformBoardT();
+  const { ref, width, height } = useChartLayout(TASK_HEIGHT);
   const days = points.length;
   if (days === 0) return null;
   const created = points.map((point) => point.created);
   const completed = points.map((point) => point.completed);
   const rawMax = Math.max(0, ...created.filter((v): v is number => v !== null), ...completed.filter((v): v is number => v !== null));
   const axis = niceAxis(rawMax);
-  const base = TASK_HEIGHT - TASK_BOTTOM;
+  const base = height - TASK_BOTTOM;
   const plotHeight = base - TASK_TOP;
-  const step = (TASK_WIDTH - TASK_LEFT - TASK_RIGHT) / days;
+  const plotWidth = Math.max(width - TASK_LEFT - TASK_RIGHT, 1);
+  const step = plotWidth / days;
   const barWidth = Math.max(step * 0.26, 2);
   const cx = (index: number) => TASK_LEFT + index * step + step / 2;
   const y = (value: number) => base - (value / axis.max) * plotHeight;
@@ -376,21 +409,21 @@ export function TaskCompletionChart({ points }: TaskCompletionChartProps) {
     values.map((value, index) => {
       if (value === null || value <= 0) return null;
       const barX = side === "left" ? cx(index) - barWidth - 1 : cx(index) + 1;
-      const height = (value / axis.max) * plotHeight;
+      const barHeight = (value / axis.max) * plotHeight;
       return (
         <g key={`bar-${side}-${index}`}>
           <rect
             x={barX}
-            y={base - height}
+            y={base - barHeight}
             width={barWidth}
-            height={height}
+            height={barHeight}
             rx={1.5}
             fill={color}
             fillOpacity={0.75}
           />
           <text
             x={barX + barWidth / 2}
-            y={base - height - 3}
+            y={base - barHeight - 3}
             textAnchor="middle"
             fill={color}
             fontSize={8}
@@ -402,57 +435,61 @@ export function TaskCompletionChart({ points }: TaskCompletionChartProps) {
       );
     });
 
-  const dateTicks = days <= 7 ? points.map((_, index) => index) : dateTickIndexes(days);
+  const dateTicks =
+    days <= 7
+      ? points.map((_, index) => index)
+      : dateTickIndexesForWidth(days, plotWidth, DESIGN_WIDTH - TASK_LEFT - TASK_RIGHT);
 
   return (
-    <svg
-      role="img"
-      aria-label={t(($) => $.tasks.chart_label)}
-      data-testid="task-chart"
-      width="100%"
-      height={TASK_HEIGHT}
-      viewBox={`0 0 ${TASK_WIDTH} ${TASK_HEIGHT}`}
-      preserveAspectRatio="none"
-    >
-      {axis.ticks.map((value) => (
-        <g key={`ty-${value}`}>
-          <line
-            x1={TASK_LEFT}
-            x2={TASK_WIDTH - TASK_RIGHT}
-            y1={y(value)}
-            y2={y(value)}
-            stroke="var(--border)"
-            strokeDasharray={value === 0 ? undefined : "2 4"}
-          />
-          <text x={TASK_LEFT - 6} y={y(value) + 3} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
-            {value.toLocaleString()}
-          </text>
-        </g>
-      ))}
-      <text x={TASK_LEFT - 6} y={14} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
-        {t(($) => $.trend.units.created)}
-      </text>
-      {bars(created, "var(--info)", "left")}
-      {bars(completed, "var(--success)", "right")}
-      {smooth(created, "var(--info)")}
-      {smooth(completed, "var(--success)")}
-      {dateTicks.map((index) => (
-        <text
-          key={`tx-${index}`}
-          x={cx(index)}
-          y={TASK_HEIGHT - 5}
-          textAnchor={index === 0 ? "start" : index === days - 1 ? "end" : "middle"}
-          fill="var(--muted-foreground)"
-          fontSize={10}
-        >
-          {shortDate(points[index]!.date)}
+    <div ref={ref} className="w-full">
+      <svg
+        role="img"
+        aria-label={t(($) => $.tasks.chart_label)}
+        data-testid="task-chart"
+        width="100%"
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+      >
+        {axis.ticks.map((value) => (
+          <g key={`ty-${value}`}>
+            <line
+              x1={TASK_LEFT}
+              x2={width - TASK_RIGHT}
+              y1={y(value)}
+              y2={y(value)}
+              stroke="var(--border)"
+              strokeDasharray={value === 0 ? undefined : "2 4"}
+            />
+            <text x={TASK_LEFT - 6} y={y(value) + 3} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
+              {value.toLocaleString()}
+            </text>
+          </g>
+        ))}
+        <text x={TASK_LEFT - 6} y={14} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
+          {t(($) => $.trend.units.created)}
         </text>
-      ))}
-    </svg>
+        {bars(created, "var(--info)", "left")}
+        {bars(completed, "var(--success)", "right")}
+        {smooth(created, "var(--info)")}
+        {smooth(completed, "var(--success)")}
+        {dateTicks.map((index) => (
+          <text
+            key={`tx-${index}`}
+            x={cx(index)}
+            y={height - 5}
+            textAnchor={index === 0 ? "start" : index === days - 1 ? "end" : "middle"}
+            fill="var(--muted-foreground)"
+            fontSize={10}
+          >
+            {shortDate(points[index]!.date)}
+          </text>
+        ))}
+      </svg>
+    </div>
   );
 }
 
-const AGENT_WIDTH = 1160;
 const AGENT_HEIGHT = 200;
 const AGENT_TOP = 24;
 const AGENT_LEFT = 34;
@@ -472,19 +509,21 @@ export interface AgentRunsChartProps {
 /** Daily agent runs as stacked bars: succeeded, failed and cancelled. */
 export function AgentRunsChart({ daily }: AgentRunsChartProps) {
   const { t } = usePlatformBoardT();
+  const { ref, width, height } = useChartLayout(AGENT_HEIGHT);
   const days = daily.length;
   if (days === 0) return null;
   const totalOf = (row: AgentRunsChartProps["daily"][number]) =>
     (row.runs_succeeded ?? 0) + (row.runs_failed ?? 0) + (row.runs_cancelled ?? 0);
   const rawMax = Math.max(0, ...daily.map(totalOf));
   const axis = niceAxis(rawMax);
-  const base = AGENT_HEIGHT - AGENT_BOTTOM;
+  const base = height - AGENT_BOTTOM;
   const plotHeight = base - AGENT_TOP;
-  const step = (AGENT_WIDTH - AGENT_LEFT - AGENT_RIGHT) / days;
+  const plotWidth = Math.max(width - AGENT_LEFT - AGENT_RIGHT, 1);
+  const step = plotWidth / days;
   const barWidth = Math.max(step * 0.52, 2);
   const cx = (index: number) => AGENT_LEFT + index * step + step / 2;
   const y = (value: number) => base - (value / axis.max) * plotHeight;
-  const dateTicks = dateTickIndexes(days);
+  const dateTicks = dateTickIndexesForWidth(days, plotWidth, DESIGN_WIDTH - AGENT_LEFT - AGENT_RIGHT);
   const parts = [
     { key: "succeeded", value: (row: AgentRunsChartProps["daily"][number]) => row.runs_succeeded ?? 0, color: "var(--success)" },
     { key: "failed", value: (row: AgentRunsChartProps["daily"][number]) => row.runs_failed ?? 0, color: "var(--warning)" },
@@ -492,72 +531,73 @@ export function AgentRunsChart({ daily }: AgentRunsChartProps) {
   ];
 
   return (
-    <svg
-      role="img"
-      aria-label={t(($) => $.agents.daily_chart_label)}
-      data-testid="agent-runs-chart"
-      width="100%"
-      height={AGENT_HEIGHT}
-      viewBox={`0 0 ${AGENT_WIDTH} ${AGENT_HEIGHT}`}
-      preserveAspectRatio="none"
-    >
-      {axis.ticks.map((value) => (
-        <g key={`ay-${value}`}>
-          <line
-            x1={AGENT_LEFT}
-            x2={AGENT_WIDTH - AGENT_RIGHT}
-            y1={y(value)}
-            y2={y(value)}
-            stroke="var(--border)"
-            strokeDasharray={value === 0 ? undefined : "2 4"}
-          />
-          <text x={AGENT_LEFT - 6} y={y(value) + 3} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
-            {value.toLocaleString()}
-          </text>
-        </g>
-      ))}
-      {daily.map((row, index) => {
-        let offset = 0;
-        return (
-          <g key={`ab-${row.date}`}>
-            {parts.map((part) => {
-              const value = part.value(row);
-              if (value <= 0) return null;
-              const height = (value / axis.max) * plotHeight;
-              const top = base - ((offset + value) / axis.max) * plotHeight;
-              offset += value;
-              return (
-                <rect
-                  key={`ab-${row.date}-${part.key}`}
-                  x={cx(index) - barWidth / 2}
-                  y={top}
-                  width={barWidth}
-                  height={height}
-                  fill={part.color}
-                  fillOpacity={0.85}
-                />
-              );
-            })}
+    <div ref={ref} className="w-full">
+      <svg
+        role="img"
+        aria-label={t(($) => $.agents.daily_chart_label)}
+        data-testid="agent-runs-chart"
+        width="100%"
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+      >
+        {axis.ticks.map((value) => (
+          <g key={`ay-${value}`}>
+            <line
+              x1={AGENT_LEFT}
+              x2={width - AGENT_RIGHT}
+              y1={y(value)}
+              y2={y(value)}
+              stroke="var(--border)"
+              strokeDasharray={value === 0 ? undefined : "2 4"}
+            />
+            <text x={AGENT_LEFT - 6} y={y(value) + 3} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
+              {value.toLocaleString()}
+            </text>
           </g>
-        );
-      })}
-      {dateTicks.map((index) => (
-        <text
-          key={`ax-${index}`}
-          x={cx(index)}
-          y={AGENT_HEIGHT - 5}
-          textAnchor={index === 0 ? "start" : index === days - 1 ? "end" : "middle"}
-          fill="var(--muted-foreground)"
-          fontSize={10}
-        >
-          {shortDate(daily[index]!.date)}
-        </text>
-      ))}
-    </svg>
+        ))}
+        {daily.map((row, index) => {
+          let offset = 0;
+          return (
+            <g key={`ab-${row.date}`}>
+              {parts.map((part) => {
+                const value = part.value(row);
+                if (value <= 0) return null;
+                const segmentHeight = (value / axis.max) * plotHeight;
+                const top = base - ((offset + value) / axis.max) * plotHeight;
+                offset += value;
+                return (
+                  <rect
+                    key={`ab-${row.date}-${part.key}`}
+                    x={cx(index) - barWidth / 2}
+                    y={top}
+                    width={barWidth}
+                    height={segmentHeight}
+                    fill={part.color}
+                    fillOpacity={0.85}
+                  />
+                );
+              })}
+            </g>
+          );
+        })}
+        {dateTicks.map((index) => (
+          <text
+            key={`ax-${index}`}
+            x={cx(index)}
+            y={height - 5}
+            textAnchor={index === 0 ? "start" : index === days - 1 ? "end" : "middle"}
+            fill="var(--muted-foreground)"
+            fontSize={10}
+          >
+            {shortDate(daily[index]!.date)}
+          </text>
+        ))}
+      </svg>
+    </div>
   );
 }
 
-const USAGE_WIDTH = 1160;
 const USAGE_HEIGHT = 160;
 const USAGE_TOP = 20;
 const USAGE_LEFT = 52;
@@ -571,69 +611,73 @@ export interface UsageTrendChartProps {
 /** A workspace's daily token consumption as bars. */
 export function UsageTrendChart({ points }: UsageTrendChartProps) {
   const { t } = usePlatformBoardT();
+  const { ref, width, height } = useChartLayout(USAGE_HEIGHT);
   const days = points.length;
   if (days === 0) return null;
   const rawMax = Math.max(0, ...points.map((point) => point.tokens));
   const axis = niceAxis(rawMax);
-  const base = USAGE_HEIGHT - USAGE_BOTTOM;
+  const base = height - USAGE_BOTTOM;
   const plotHeight = base - USAGE_TOP;
-  const step = (USAGE_WIDTH - USAGE_LEFT - USAGE_RIGHT) / days;
+  const plotWidth = Math.max(width - USAGE_LEFT - USAGE_RIGHT, 1);
+  const step = plotWidth / days;
   const barWidth = Math.max(step * 0.52, 2);
   const cx = (index: number) => USAGE_LEFT + index * step + step / 2;
   const y = (value: number) => base - (value / axis.max) * plotHeight;
-  const dateTicks = dateTickIndexes(days);
+  const dateTicks = dateTickIndexesForWidth(days, plotWidth, DESIGN_WIDTH - USAGE_LEFT - USAGE_RIGHT);
 
   return (
-    <svg
-      role="img"
-      aria-label={t(($) => $.models.usage_trend)}
-      data-testid="usage-trend-chart"
-      width="100%"
-      height={USAGE_HEIGHT}
-      viewBox={`0 0 ${USAGE_WIDTH} ${USAGE_HEIGHT}`}
-      preserveAspectRatio="none"
-    >
-      {axis.ticks.map((value) => (
-        <g key={`uy-${value}`}>
-          <line
-            x1={USAGE_LEFT}
-            x2={USAGE_WIDTH - USAGE_RIGHT}
-            y1={y(value)}
-            y2={y(value)}
-            stroke="var(--border)"
-            strokeDasharray={value === 0 ? undefined : "2 4"}
-          />
-          <text x={USAGE_LEFT - 6} y={y(value) + 3} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
-            {formatTokenCount(value)}
+    <div ref={ref} className="w-full">
+      <svg
+        role="img"
+        aria-label={t(($) => $.models.usage_trend)}
+        data-testid="usage-trend-chart"
+        width="100%"
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+      >
+        {axis.ticks.map((value) => (
+          <g key={`uy-${value}`}>
+            <line
+              x1={USAGE_LEFT}
+              x2={width - USAGE_RIGHT}
+              y1={y(value)}
+              y2={y(value)}
+              stroke="var(--border)"
+              strokeDasharray={value === 0 ? undefined : "2 4"}
+            />
+            <text x={USAGE_LEFT - 6} y={y(value) + 3} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
+              {formatTokenCount(value)}
+            </text>
+          </g>
+        ))}
+        {points.map((point, index) =>
+          point.tokens > 0 ? (
+            <rect
+              key={`ub-${point.date}`}
+              x={cx(index) - barWidth / 2}
+              y={y(point.tokens)}
+              width={barWidth}
+              height={base - y(point.tokens)}
+              rx={1.5}
+              fill="var(--info)"
+              fillOpacity={0.75}
+            />
+          ) : null,
+        )}
+        {dateTicks.map((index) => (
+          <text
+            key={`ux-${index}`}
+            x={cx(index)}
+            y={height - 5}
+            textAnchor={index === 0 ? "start" : index === days - 1 ? "end" : "middle"}
+            fill="var(--muted-foreground)"
+            fontSize={10}
+          >
+            {shortDate(points[index]!.date)}
           </text>
-        </g>
-      ))}
-      {points.map((point, index) =>
-        point.tokens > 0 ? (
-          <rect
-            key={`ub-${point.date}`}
-            x={cx(index) - barWidth / 2}
-            y={y(point.tokens)}
-            width={barWidth}
-            height={base - y(point.tokens)}
-            rx={1.5}
-            fill="var(--info)"
-            fillOpacity={0.75}
-          />
-        ) : null,
-      )}
-      {dateTicks.map((index) => (
-        <text
-          key={`ux-${index}`}
-          x={cx(index)}
-          y={USAGE_HEIGHT - 5}
-          textAnchor={index === 0 ? "start" : index === days - 1 ? "end" : "middle"}
-          fill="var(--muted-foreground)"
-          fontSize={10}
-        >
-          {shortDate(points[index]!.date)}
-        </text>
-      ))}
-    </svg>
+        ))}
+      </svg>
+    </div>
   );
 }

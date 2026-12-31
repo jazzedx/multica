@@ -152,4 +152,12 @@ describe("TaskDeliveryStageTable", () => {
     expect(container.querySelector('[data-task="a"][data-stage="review"]')?.parentElement).not.toHaveClass("opacity-20");
     expect(container.querySelector('[data-task="a"][data-stage="dev"]')?.parentElement).toHaveClass("opacity-20");
   });
+
+  it("explains the total bar relative to the longest task", async () => {
+    setup();
+    await userEvent.hover(screen.getByText("1d"));
+    expect(
+      await screen.findByText("1d total; bar length is 100% of the longest task's total"),
+    ).toBeInTheDocument();
+  });
 });
