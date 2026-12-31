@@ -467,13 +467,7 @@ type aiDeliveryAgentRoleCounts struct {
 // their most frequent recent task stage, then to development.
 func (h *Handler) readAiDeliveryAgentRoleCounts(ctx context.Context, issueIDs []pgtype.UUID) (aiDeliveryAgentRoleCounts, error) {
 	var counts aiDeliveryAgentRoleCounts
-	rows, err := platformusage.Reader(h.DB).Query(ctx, `
-SELECT a.id, a.name
-FROM agent a
-WHERE a.kind = 'user' AND a.archived_at IS NULL
-  AND ($1::uuid[] IS NULL OR EXISTS (
-    SELECT 1 FROM agent_task_queue t WHERE t.agent_id = a.id AND t.issue_id = ANY($1)
-  ))`, issueIDs)
+	rows, err := platformusage.DeliveryAgentNames(ctx, h.DB, issueIDs)
 	if err != nil {
 		return counts, err
 	}
@@ -601,14 +595,7 @@ LIMIT 240`, since, today, until, issueIDs)
 }
 
 func (h *Handler) readAiDeliveryAgentStatusCounts(ctx context.Context, issueIDs []pgtype.UUID) (total, working, idle, offline int64, err error) {
-	rows, err := platformusage.Reader(h.DB).Query(ctx, `
-SELECT a.status, count(*)::bigint
-FROM agent a
-WHERE a.kind = 'user' AND a.archived_at IS NULL
-  AND ($1::uuid[] IS NULL OR EXISTS (
-    SELECT 1 FROM agent_task_queue t WHERE t.agent_id = a.id AND t.issue_id = ANY($1)
-  ))
-GROUP BY 1`, issueIDs)
+	rows, err := platformusage.DeliveryAgentStatusCounts(ctx, h.DB, issueIDs)
 	if err != nil {
 		return 0, 0, 0, 0, err
 	}

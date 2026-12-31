@@ -112,7 +112,7 @@ WITH board_viewer AS NOT MATERIALIZED (
         SELECT t.agent_id, t.target_id FROM agent_invocation_target t WHERE t.target_type = 'workspace'
       )
     ))
-), board_agents AS MATERIALIZED (
+), board_agents AS NOT MATERIALIZED (
   SELECT id, workspace_id FROM agent
 ), board_documents AS NOT MATERIALIZED (
   SELECT id, workspace_id, visibility, owner_id FROM doc
@@ -228,7 +228,15 @@ type readTx struct {
 	totals bool
 }
 
-func Transaction(tx pgx.Tx) pgx.Tx { return readTx{Tx: tx} }
+// ReadMeasure applies the same view to each short, read-only statistics
+// transaction. Correlated attribution queries can spend more time compiling
+// visibility predicates than reading rows. Never change the pooled session.
+func ReadMeasure[T any](ctx context.Context, tx pgx.Tx, query func(context.Context, pgx.Tx) ([]T, error)) ([]T, error) {
+	if _, err := tx.Exec(ctx, "SET LOCAL jit = off"); err != nil {
+		return nil, fmt.Errorf("prepare board measure: %w", err)
+	}
+	return query(ctx, readTx{Tx: tx})
+}
 
 // Totals grants platform administrators aggregate counts, never identifiers,
 // agent names, or task details. All other viewers keep the same visibility.
@@ -237,7 +245,7 @@ func Totals(tx pgx.Tx) pgx.Tx {
 		t.totals = true
 		return t
 	}
-	return Transaction(tx)
+	return readTx{Tx: tx}
 }
 func (t readTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
 	return reader{t.Tx, t.totals}.Query(ctx, sql, args...)
@@ -265,4 +273,22 @@ WHERE pr.state = 'merged'
   )
 ORDER BY pr.pr_updated_at DESC
 LIMIT $1`, limit, workspaceIDs, since, now)
+}
+
+// Keep the issue filter independent of the outer agent row. Both role and
+// status counts need each visible agent once, even for multiple matching runs.
+// A nil filter includes agents without runs. An empty filter includes none.
+const deliveryAgents = `
+FROM agent a
+WHERE a.kind = 'user' AND a.archived_at IS NULL
+  AND ($1::uuid[] IS NULL OR a.id IN (
+    SELECT t.agent_id FROM agent_task_queue t WHERE t.issue_id = ANY($1)
+  ))`
+
+func DeliveryAgentNames(ctx context.Context, q db.DBTX, issueIDs []pgtype.UUID) (pgx.Rows, error) {
+	return Reader(q).Query(ctx, "SELECT a.id, a.name"+deliveryAgents, issueIDs)
+}
+
+func DeliveryAgentStatusCounts(ctx context.Context, q db.DBTX, issueIDs []pgtype.UUID) (pgx.Rows, error) {
+	return Reader(q).Query(ctx, "SELECT a.status, count(*)::bigint"+deliveryAgents+" GROUP BY 1", issueIDs)
 }

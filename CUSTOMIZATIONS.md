@@ -1852,11 +1852,11 @@ Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/custom/platformusage/visibility.go`、`visibility_test.go` | 复用智能体列表的权限判断，为看板只读查询统一提供可见的数据。聚合查询仅在指定统计项保留平台汇总范围。 | Medium |
+| `server/internal/custom/platformusage/visibility.go`、`visibility_test.go` | 复用智能体列表的权限判断，为看板只读查询统一提供可见的数据。聚合查询仅在指定统计项保留平台汇总范围。交付看板按任务筛选智能体时只统计一次。 | Medium |
 | `server/internal/handler/company_admin_workspace.go` | `boardAccess(r)` 校验访问身份和工作区成员资格，解析当前请求的可见范围 | High，权限入口 |
-| `server/internal/handler/company_usage_fork.go`、`company_usage_platform_fork.go` | 成员数据、上期对比与项目列表使用相同的范围，仅在允许时返回管理工作区信息 | High，查询接入 |
+| `server/internal/handler/company_usage_fork.go`、`company_usage_platform_fork.go` | 成员数据、上期对比与项目列表使用相同的范围，仅在允许时返回管理工作区信息。仅在统计事务内关闭即时编译 | High，查询接入 |
 | `server/internal/handler/ai_delivery_board_fork.go`、`silicon_board_fork.go` | 工作区筛选、近期合并标题、智能体和会话详情沿用同一个请求范围，按模型汇总保留历史用量 | High，查询接入 |
-| `server/internal/handler/company_usage_fork_test.go`、`silicon_board_fork_test.go` | 校验身份限制、工作区边界、项目及个人信息的授权范围 | Low，测试 |
+| `server/internal/handler/company_usage_fork_test.go`、`silicon_board_fork_test.go` | 校验身份限制、工作区边界、项目及个人信息的授权范围，验证统计去重和连接设置恢复 | Low，测试 |
 | `packages/custom-overview/platform-board/use-platform-board-access.ts` | 仪表盘入口检查通过后，读取 `is_platform_admin` 决定是否展示全工作区筛选 | Low |
 | `packages/custom-overview/{platform-board,ai-delivery-board,silicon-board}` | 非平台管理员隐藏公司和工作区筛选，固定请求当前工作区 | Low |
 | `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/layout/guest-sections.ts` | 入口和页面遵循统一的访客限制 | Low |

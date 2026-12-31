@@ -836,7 +836,7 @@ func (h *Handler) readCompanyActivity(
 	if _, err := tx.Exec(ctx, "SET LOCAL transaction_read_only = on"); err != nil {
 		return nil, fmt.Errorf("set company activity transaction_read_only: %w", err)
 	}
-	return query(ctx, platformusage.Transaction(tx))
+	return platformusage.ReadMeasure(ctx, tx, query)
 }
 
 // loadCompanyStatsMeasures reads the agent, task, model and code figures side
@@ -1192,7 +1192,7 @@ func readCompanyStat[T any](
 	if _, err := tx.Exec(ctx, "SET LOCAL transaction_read_only = on"); err != nil {
 		return nil, fmt.Errorf("set company stats transaction_read_only: %w", err)
 	}
-	return query(ctx, platformusage.Transaction(tx))
+	return platformusage.ReadMeasure(ctx, tx, query)
 }
 
 // buildCompanyMemberActivity folds the measures into the response: per

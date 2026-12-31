@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/middleware"
@@ -1271,5 +1275,76 @@ func TestBoardVisibilityForRecentMerges(t *testing.T) {
 				t.Errorf("unexpected visibility for %q", title)
 			}
 		}
+	}
+}
+
+func TestBoardVisibilityForDeliveryCounts(t *testing.T) {
+	f := newPrivateProjectFixture(t)
+	agent := newBoardTeamAgent(t, f.marker+" developer")
+	for range 2 {
+		dbfx.Task(t, agent, testutil.Cols{"runtime_id": testRuntimeID, "issue_id": f.secretIssue, "status": "completed", "completed_at": time.Now()})
+	}
+	for _, tc := range []struct {
+		user string
+		ids  []pgtype.UUID
+		want int64
+	}{
+		{f.insider, []pgtype.UUID{parseUUID(f.secretIssue)}, 1},
+		{f.outsider, []pgtype.UUID{parseUUID(f.secretIssue)}, 0},
+		{f.insider, []pgtype.UUID{}, 0},
+	} {
+		req := newRequestAs(tc.user, http.MethodGet, "/api/company/ai-delivery-board", nil)
+		req.Header.Set("X-Workspace-ID", testWorkspaceID)
+		access, err := testHandler.boardAccess(req)
+		if err != nil || !access.allowed() {
+			t.Fatalf("board access: %v", err)
+		}
+		ctx := access.view.Context(t.Context())
+		total, _, _, _, err := testHandler.readAiDeliveryAgentStatusCounts(ctx, tc.ids)
+		if err != nil || total != tc.want {
+			t.Fatalf("status total = %d, want %d, err = %v", total, tc.want, err)
+		}
+		roles, err := testHandler.readAiDeliveryAgentRoleCounts(ctx, tc.ids)
+		if err != nil || roles != (aiDeliveryAgentRoleCounts{Dev: tc.want}) {
+			t.Fatalf("roles = %+v, want %d developers, err = %v", roles, tc.want, err)
+		}
+	}
+}
+
+func TestBoardVisibilityMeasureSettingsAreLocal(t *testing.T) {
+	f := newCompanyUsageFixture(t, "local-settings")
+	req := newRequestAs(f.member, http.MethodGet, "/api/company/member-activity", nil)
+	req.Header.Set("X-Workspace-ID", f.adminID)
+	access, err := testHandler.boardAccess(req)
+	if err != nil || !access.allowed() {
+		t.Fatalf("board access: %v", err)
+	}
+	ctx := access.view.Context(t.Context())
+	conn, err := testPool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	const settings = "SELECT current_setting('jit'), current_setting('transaction_read_only')"
+	var before, after [2]string
+	if err := conn.QueryRow(ctx, settings).Scan(&before[0], &before[1]); err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{TxStarter: conn}
+	_, err = readCompanyStat(ctx, h, memberActivityStatementTimeout, func(ctx context.Context, tx pgx.Tx) ([]string, error) {
+		var jit, readOnly string
+		if err := tx.QueryRow(ctx, settings).Scan(&jit, &readOnly); err != nil {
+			return nil, err
+		}
+		if jit != "off" || readOnly != "on" {
+			t.Errorf("unexpected board settings: jit=%s read_only=%s", jit, readOnly)
+		}
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(ctx, settings).Scan(&after[0], &after[1]); err != nil || before != after {
+		t.Fatalf("session settings changed from %v to %v, err = %v", before, after, err)
 	}
 }
