@@ -167,6 +167,26 @@ func (h *Handler) RelayPool(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	current, err := h.relayPoolConfig(ctx, ws)
+	if err != nil {
+		writeError(w, 503, "relay configuration unavailable")
+		return
+	}
+	// Stations already in the pool stay eligible as backups when the primary
+	// changes, even while offline or paused: promoting a backup keeps the
+	// displaced primary and the other backups. Only newly added backups must
+	// be online and unpaused.
+	kept := make(map[string]bool, len(current.Backups)+1)
+	if current.Configured {
+		if current.Primary.Valid {
+			kept[current.Primary.String()] = true
+		}
+		for _, id := range current.Backups {
+			if id.Valid {
+				kept[id.String()] = true
+			}
+		}
+	}
 	relays, err := h.Queries.ListWorkspaceRelays(ctx, db.ListWorkspaceRelaysParams{WorkspaceID: ws})
 	if err != nil {
 		writeError(w, 503, "relay configuration unavailable")
@@ -196,7 +216,11 @@ func (h *Handler) RelayPool(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		row, exists := byID[id.String()]
-		if !exists || row.Status != "online" || row.Paused {
+		if !exists || row.Status == "revoked" || row.Status == "pending" {
+			writeError(w, 400, "backup relay unavailable")
+			return
+		}
+		if !kept[id.String()] && (row.Status != "online" || row.Paused) {
 			writeError(w, 400, "backup relay unavailable")
 			return
 		}
