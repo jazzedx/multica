@@ -125,10 +125,18 @@ func (h *Handler) addWelinkMCPForClaim(ctx context.Context, task db.AgentTaskQue
 	// shared MCP entry is not injected too: one agent never exposes two send
 	// paths. The marker persists across catalog changes, downgrades and
 	// revocations, so a migrated agent never falls back to the old path.
-	if agent, err := h.Queries.GetAgent(ctx, task.AgentID); err == nil {
-		if migrated, err := h.welinkMCPAgentMigrated(ctx, task.AgentID, agent.WorkspaceID); err == nil && migrated {
-			return removeMCPServers(base, names)
-		}
+	agent, err := h.Queries.GetAgent(ctx, task.AgentID)
+	if err != nil {
+		slog.Warn("daemon claim: load agent for weLink migration check failed; omitting legacy MCP entry", "task_id", uuidToString(task.ID), "error", err)
+		return removeMCPServers(base, names)
+	}
+	migrated, err := h.welinkMCPAgentMigrated(ctx, task.AgentID, agent.WorkspaceID)
+	if err != nil {
+		slog.Warn("daemon claim: weLink migration state unconfirmed; omitting legacy MCP entry", "task_id", uuidToString(task.ID), "error", err)
+		return removeMCPServers(base, names)
+	}
+	if migrated {
+		return removeMCPServers(base, names)
 	}
 	token := ""
 	if run, ok := h.relayMCPTask(ctx, uuidToString(task.ID)); ok && relayClaimBoundToTask(task, run) {
@@ -245,14 +253,22 @@ func (h *Handler) WelinkMCP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) welinkMCPAgentMigrated(ctx context.Context, agentID, workspaceID pgtype.UUID) (bool, error) {
 	if h.DB != nil {
 		var migrated bool
-		if err := h.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM welink_agent_migration WHERE agent_id = $1)`, agentID).Scan(&migrated); err == nil && migrated {
+		if err := h.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM welink_agent_migration WHERE agent_id = $1)`, agentID).Scan(&migrated); err != nil {
+			return false, err
+		}
+		if migrated {
 			return true, nil
 		}
 		// History from the native path is also proof of migration, even if the
 		// app was revoked before the marker existed.
 		var used bool
-		if err := h.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM app_tool_call WHERE agent_id = $1 AND toolkit_slug = 'welink')`, agentID).Scan(&used); err == nil && used {
-			_, _ = h.DB.Exec(ctx, `INSERT INTO welink_agent_migration (agent_id, workspace_id) VALUES ($1, $2) ON CONFLICT (agent_id) DO NOTHING`, agentID, workspaceID)
+		if err := h.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM app_tool_call WHERE agent_id = $1 AND toolkit_slug = 'welink')`, agentID).Scan(&used); err != nil {
+			return false, err
+		}
+		if used {
+			if _, err := h.DB.Exec(ctx, `INSERT INTO welink_agent_migration (agent_id, workspace_id) VALUES ($1, $2) ON CONFLICT (agent_id) DO NOTHING`, agentID, workspaceID); err != nil {
+				return false, err
+			}
 			return true, nil
 		}
 	}
@@ -263,7 +279,9 @@ func (h *Handler) welinkMCPAgentMigrated(ctx context.Context, agentID, workspace
 	for _, app := range apps {
 		if connectedapps.NormalizeSlug(app.ToolkitSlug) == welinkapp.Slug {
 			if h.DB != nil {
-				_, _ = h.DB.Exec(ctx, `INSERT INTO welink_agent_migration (agent_id, workspace_id) VALUES ($1, $2) ON CONFLICT (agent_id) DO NOTHING`, agentID, workspaceID)
+				if _, err := h.DB.Exec(ctx, `INSERT INTO welink_agent_migration (agent_id, workspace_id) VALUES ($1, $2) ON CONFLICT (agent_id) DO NOTHING`, agentID, workspaceID); err != nil {
+					return false, err
+				}
 			}
 			return true, nil
 		}
@@ -309,7 +327,14 @@ func (h *Handler) welinkMCPGate(ctx context.Context, run poissonRun, class strin
 	if !migrated {
 		return nil
 	}
-	if h.ConnectedApps == nil || !h.ConnectedApps.Catalog(ctx, parseUUID(run.Workspace)).Allows(welinkapp.Slug) {
+	if h.ConnectedApps == nil {
+		return &welinkmcp.ToolError{Code: "welink_app_disabled", Message: "WeLink is disabled in this workspace's app catalog; nothing was queued."}
+	}
+	catalog, err := h.ConnectedApps.CatalogStrict(ctx, parseUUID(run.Workspace))
+	if err != nil {
+		return err
+	}
+	if !catalog.Allows(welinkapp.Slug) {
 		return &welinkmcp.ToolError{Code: "welink_app_disabled", Message: "WeLink is disabled in this workspace's app catalog; nothing was queued."}
 	}
 	apps, err := h.Queries.ListAgentApps(ctx, parseUUID(run.Agent))

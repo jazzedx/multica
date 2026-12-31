@@ -558,7 +558,9 @@ func (s *Service) addPersonalApp(ctx context.Context, req db.AppActionRequest, a
 			return err
 		}
 		if slug == welinkapp.Slug {
-			_ = s.weLink.MarkAgent(ctx, util.UUIDToString(agent.WorkspaceID), util.UUIDToString(agent.ID))
+			if err := s.weLink.MarkAgentTx(ctx, tx, util.UUIDToString(agent.WorkspaceID), util.UUIDToString(agent.ID)); err != nil {
+				return err
+			}
 		}
 		slugs = append(slugs, slug)
 	}

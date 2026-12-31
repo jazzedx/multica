@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	"github.com/multica-ai/multica/server/internal/custom/welinkmcp"
@@ -33,11 +34,20 @@ func (s *Service) WeLinkBindingState(ctx context.Context, userID string) string 
 }
 
 // MarkWeLinkAgent records that an agent has used the native WeLink app.
-func (s *Service) MarkWeLinkAgent(ctx context.Context, workspaceID, agentID pgtype.UUID) {
+func (s *Service) MarkWeLinkAgent(ctx context.Context, workspaceID, agentID pgtype.UUID) error {
 	if s == nil || s.weLink == nil {
-		return
+		return nil
 	}
-	_ = s.weLink.MarkAgent(ctx, util.UUIDToString(workspaceID), util.UUIDToString(agentID))
+	return s.weLink.MarkAgent(ctx, util.UUIDToString(workspaceID), util.UUIDToString(agentID))
+}
+
+// MarkWeLinkAgentTx records the migration marker inside the transaction that
+// changes the agent's app grant, so a failed marker write rolls the grant back.
+func (s *Service) MarkWeLinkAgentTx(ctx context.Context, tx pgx.Tx, workspaceID, agentID pgtype.UUID) error {
+	if s == nil || s.weLink == nil {
+		return nil
+	}
+	return welinkapp.MarkAgentTx(ctx, tx, util.UUIDToString(workspaceID), util.UUIDToString(agentID))
 }
 
 // IsWeLinkAgentMigrated reports whether an agent has used the native WeLink app.
@@ -135,6 +145,9 @@ func (s *Service) runWeLinkTool(ctx context.Context, rn *run, app db.AgentApp, t
 	}
 	call.outcome = "ok"
 	call.resultRef = deliveryID
-	s.recordWeLinkCall(ctx, call, deliveryID)
+	callID := s.recordWeLinkCall(ctx, call, deliveryID)
+	if callID.Valid && result != nil {
+		result["call_id"] = util.UUIDToString(callID)
+	}
 	return jsonResult(result)
 }

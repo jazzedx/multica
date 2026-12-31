@@ -316,6 +316,7 @@ type AppToolCall struct {
 	Error              pgtype.Text        `json:"error"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	MeteredPeriodStart pgtype.Timestamptz `json:"metered_period_start"`
+	ResultRef          pgtype.Text        `json:"result_ref"`
 }
 
 type AppToolCallQuotaPeriod struct {

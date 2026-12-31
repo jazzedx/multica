@@ -1445,19 +1445,26 @@ func (h *Handler) UpdateAgentApps(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to save agent apps")
 		return
 	}
-	if err := tx.Commit(ctx); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to save agent apps")
-		return
-	}
-	if seen[welinkapp.Slug] {
-		h.ConnectedApps.MarkWeLinkAgent(ctx, agent.WorkspaceID, agent.ID)
-	} else {
+	// A migration marker is part of the grant change: if it cannot be written,
+	// the grant is rolled back instead of leaving the legacy path ambiguous.
+	touchedWeLink := seen[welinkapp.Slug]
+	if !touchedWeLink {
 		for _, row := range existing {
 			if connectedapps.NormalizeSlug(row.ToolkitSlug) == welinkapp.Slug {
-				h.ConnectedApps.MarkWeLinkAgent(ctx, agent.WorkspaceID, agent.ID)
+				touchedWeLink = true
 				break
 			}
 		}
+	}
+	if touchedWeLink {
+		if err := h.ConnectedApps.MarkWeLinkAgentTx(ctx, tx, agent.WorkspaceID, agent.ID); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save agent apps")
+			return
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save agent apps")
+		return
 	}
 	admission.admitted(ctx)
 	if seen[connectedapps.LarkAppSlug] && agent.RuntimeID.Valid {

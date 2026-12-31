@@ -244,17 +244,30 @@ func (c Catalog) Allows(slug string) bool {
 
 // Catalog returns the workspace's catalog, every app by default.
 func (s *Service) Catalog(ctx context.Context, workspaceID pgtype.UUID) Catalog {
-	row, err := s.q.GetWorkspaceAppSetting(ctx, workspaceID)
+	cat, err := s.CatalogStrict(ctx, workspaceID)
 	if err != nil {
 		return Catalog{Mode: CatalogAll}
 	}
+	return cat
+}
+
+// CatalogStrict is Catalog but reports a failed settings read instead of
+// assuming the permissive default, so authorization checks can fail closed.
+func (s *Service) CatalogStrict(ctx context.Context, workspaceID pgtype.UUID) (Catalog, error) {
+	row, err := s.q.GetWorkspaceAppSetting(ctx, workspaceID)
+	if err != nil {
+		if isNoRows(err) {
+			return Catalog{Mode: CatalogAll}, nil
+		}
+		return Catalog{}, err
+	}
 	switch row.CatalogMode {
 	case CatalogCurated:
-		return Catalog{Mode: CatalogCurated}
+		return Catalog{Mode: CatalogCurated}, nil
 	case CatalogCustom:
-		return Catalog{Mode: CatalogCustom, Allowed: row.AllowedToolkits}
+		return Catalog{Mode: CatalogCustom, Allowed: row.AllowedToolkits}, nil
 	}
-	return Catalog{Mode: CatalogAll}
+	return Catalog{Mode: CatalogAll}, nil
 }
 
 // ClassOverrides returns the workspace's class corrections for one app, keyed
@@ -805,6 +818,7 @@ func (s *Service) insertCall(ctx context.Context, c toolCall) pgtype.UUID {
 		RequestID:          c.requestID,
 		Error:              pgtype.Text{String: c.err, Valid: c.err != ""},
 		MeteredPeriodStart: pgtype.Timestamptz{Time: c.meteredPeriod, Valid: !c.meteredPeriod.IsZero()},
+		ResultRef:          pgtype.Text{String: c.resultRef, Valid: c.resultRef != ""},
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "connectedapps: record tool call failed", "workspace_id", util.UUIDToString(c.workspaceID), "toolkit", c.toolkit, "tool", c.tool, "error", err)

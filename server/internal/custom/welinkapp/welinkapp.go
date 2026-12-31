@@ -361,10 +361,27 @@ func (s *Service) verifyTriggerOwner(ctx context.Context, workspaceID, userID st
 // The marker survives catalog changes, downgrades and revocations so a migrated
 // agent never falls back to the legacy shared-MCP path.
 func (s *Service) MarkAgent(ctx context.Context, workspaceID, agentID string) error {
-	if s == nil || s.cfg.DB == nil || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(agentID) == "" {
+	if s == nil || s.cfg.DB == nil {
 		return nil
 	}
-	_, err := s.cfg.DB.Exec(ctx, `
+	return MarkAgentTx(ctx, s.cfg.DB, workspaceID, agentID)
+}
+
+// MarkAgentTx writes the migration marker through tx.
+func (s *Service) MarkAgentTx(ctx context.Context, tx welink.DBTX, workspaceID, agentID string) error {
+	if s == nil {
+		return nil
+	}
+	return MarkAgentTx(ctx, tx, workspaceID, agentID)
+}
+
+// MarkAgentTx writes the migration marker through db (a pool or an open
+// transaction) so it can commit atomically with the app grant it records.
+func MarkAgentTx(ctx context.Context, db welink.DBTX, workspaceID, agentID string) error {
+	if db == nil || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(agentID) == "" {
+		return nil
+	}
+	_, err := db.Exec(ctx, `
 		INSERT INTO welink_agent_migration (agent_id, workspace_id)
 		VALUES ($1::uuid, $2::uuid)
 		ON CONFLICT (agent_id) DO NOTHING`, agentID, workspaceID)
@@ -686,12 +703,29 @@ func LookupCallDeliveries(ctx context.Context, db welink.DBTX, workspaceID strin
 	if db == nil || len(callIDs) == 0 {
 		return out, nil
 	}
+	// Best-effort self-heal: a successful send stores the delivery id in
+	// app_tool_call.result_ref, so an earlier failed link write can be restored
+	// once the relation table is writable again. The fallback query below still
+	// resolves the delivery while the heal write is failing.
+	_, _ = db.Exec(ctx, `
+		INSERT INTO welink_app_call_delivery (app_tool_call_id, workspace_id, delivery_id)
+		SELECT c.id, c.workspace_id, c.result_ref::uuid
+		FROM app_tool_call c
+		WHERE c.workspace_id = $1 AND c.id::text = ANY($2::text[])
+		  AND c.result_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+		  AND NOT EXISTS (SELECT 1 FROM welink_app_call_delivery l WHERE l.app_tool_call_id = c.id)
+		  AND EXISTS (SELECT 1 FROM welink_push_queue q WHERE q.id = c.result_ref::uuid AND q.workspace_id = c.workspace_id)
+		ON CONFLICT (app_tool_call_id) DO NOTHING`, workspaceID, callIDs)
 	rows, err := db.Query(ctx, `
-		SELECT l.app_tool_call_id::text, l.delivery_id::text, q.status, q.attempts, COALESCE(q.last_error, ''),
+		SELECT c.id::text, q.id::text, q.status, q.attempts, COALESCE(q.last_error, ''),
 		       COALESCE(lg.code, ''), COALESCE(lg.upstream_mode, q.upstream_mode, ''),
 		       lg.delivered_at, q.next_attempt_at
-		FROM welink_app_call_delivery l
-		JOIN welink_push_queue q ON q.id = l.delivery_id AND q.workspace_id = l.workspace_id
+		FROM app_tool_call c
+		JOIN welink_push_queue q ON q.workspace_id = c.workspace_id
+		 AND q.id = COALESCE(
+			(SELECT l.delivery_id FROM welink_app_call_delivery l WHERE l.app_tool_call_id = c.id),
+			CASE WHEN c.result_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN c.result_ref::uuid END
+		 )
 		LEFT JOIN LATERAL (
 			SELECT code, delivered_at, upstream_mode
 			FROM welink_delivery_log dl
@@ -699,7 +733,7 @@ func LookupCallDeliveries(ctx context.Context, db welink.DBTX, workspaceID strin
 			ORDER BY dl.created_at DESC, dl.id DESC
 			LIMIT 1
 		) lg ON true
-		WHERE l.workspace_id = $1 AND l.app_tool_call_id::text = ANY($2::text[])`,
+		WHERE c.workspace_id = $1 AND c.id::text = ANY($2::text[])`,
 		workspaceID, callIDs)
 	if err != nil {
 		return nil, err

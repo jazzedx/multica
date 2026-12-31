@@ -981,9 +981,9 @@ const insertAppToolCall = `-- name: InsertAppToolCall :one
 INSERT INTO app_tool_call (
     workspace_id, task_id, agent_id, issue_id, chat_session_id, triggered_by,
     account_scope, account_owner_user_id, toolkit_slug, tool_slug, action_class,
-    outcome, request_id, error, metered_period_start
+    outcome, request_id, error, metered_period_start, result_ref
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
 )
 RETURNING id
 `
@@ -1004,6 +1004,7 @@ type InsertAppToolCallParams struct {
 	RequestID          pgtype.UUID        `json:"request_id"`
 	Error              pgtype.Text        `json:"error"`
 	MeteredPeriodStart pgtype.Timestamptz `json:"metered_period_start"`
+	ResultRef          pgtype.Text        `json:"result_ref"`
 }
 
 func (q *Queries) InsertAppToolCall(ctx context.Context, arg InsertAppToolCallParams) (pgtype.UUID, error) {
@@ -1023,6 +1024,7 @@ func (q *Queries) InsertAppToolCall(ctx context.Context, arg InsertAppToolCallPa
 		arg.RequestID,
 		arg.Error,
 		arg.MeteredPeriodStart,
+		arg.ResultRef,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
@@ -1463,7 +1465,7 @@ func (q *Queries) ListDecidedAppActionRequestsForIssue(ctx context.Context, arg 
 }
 
 const listIssueAppToolCalls = `-- name: ListIssueAppToolCalls :many
-SELECT id, workspace_id, task_id, agent_id, issue_id, chat_session_id, triggered_by, account_scope, account_owner_user_id, toolkit_slug, tool_slug, action_class, outcome, request_id, error, created_at, metered_period_start FROM app_tool_call
+SELECT id, workspace_id, task_id, agent_id, issue_id, chat_session_id, triggered_by, account_scope, account_owner_user_id, toolkit_slug, tool_slug, action_class, outcome, request_id, error, created_at, metered_period_start, result_ref FROM app_tool_call
 WHERE workspace_id = $1 AND issue_id = $2
 ORDER BY created_at DESC
 LIMIT 500
@@ -1503,6 +1505,7 @@ func (q *Queries) ListIssueAppToolCalls(ctx context.Context, arg ListIssueAppToo
 			&i.Error,
 			&i.CreatedAt,
 			&i.MeteredPeriodStart,
+			&i.ResultRef,
 		); err != nil {
 			return nil, err
 		}
@@ -1870,7 +1873,7 @@ func (q *Queries) ListPersonalAppAgentsForUser(ctx context.Context, arg ListPers
 }
 
 const listPersonalAppToolCalls = `-- name: ListPersonalAppToolCalls :many
-SELECT id, workspace_id, task_id, agent_id, issue_id, chat_session_id, triggered_by, account_scope, account_owner_user_id, toolkit_slug, tool_slug, action_class, outcome, request_id, error, created_at, metered_period_start FROM app_tool_call
+SELECT id, workspace_id, task_id, agent_id, issue_id, chat_session_id, triggered_by, account_scope, account_owner_user_id, toolkit_slug, tool_slug, action_class, outcome, request_id, error, created_at, metered_period_start, result_ref FROM app_tool_call
 WHERE workspace_id = $1 AND toolkit_slug = $2 AND account_scope = 'personal'
   AND account_owner_user_id = $3
 ORDER BY created_at DESC
@@ -1917,6 +1920,7 @@ func (q *Queries) ListPersonalAppToolCalls(ctx context.Context, arg ListPersonal
 			&i.Error,
 			&i.CreatedAt,
 			&i.MeteredPeriodStart,
+			&i.ResultRef,
 		); err != nil {
 			return nil, err
 		}
@@ -1979,7 +1983,7 @@ func (q *Queries) ListTeamAccountRequestSummaries(ctx context.Context, workspace
 }
 
 const listTeamAppToolCalls = `-- name: ListTeamAppToolCalls :many
-SELECT id, workspace_id, task_id, agent_id, issue_id, chat_session_id, triggered_by, account_scope, account_owner_user_id, toolkit_slug, tool_slug, action_class, outcome, request_id, error, created_at, metered_period_start FROM app_tool_call
+SELECT id, workspace_id, task_id, agent_id, issue_id, chat_session_id, triggered_by, account_scope, account_owner_user_id, toolkit_slug, tool_slug, action_class, outcome, request_id, error, created_at, metered_period_start, result_ref FROM app_tool_call
 WHERE workspace_id = $1 AND toolkit_slug = $2 AND account_scope = 'team'
 ORDER BY created_at DESC
 LIMIT $3
@@ -2018,6 +2022,7 @@ func (q *Queries) ListTeamAppToolCalls(ctx context.Context, arg ListTeamAppToolC
 			&i.Error,
 			&i.CreatedAt,
 			&i.MeteredPeriodStart,
+			&i.ResultRef,
 		); err != nil {
 			return nil, err
 		}

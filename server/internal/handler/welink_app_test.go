@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/multica-ai/multica/server/internal/connectedapps"
 	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	"github.com/multica-ai/multica/server/internal/integrations/welink"
@@ -1080,5 +1083,443 @@ func TestWelinkEntry_ChatTaskAutomationUseGateway(t *testing.T) {
 	})
 	if !isErr || !strings.Contains(text, "welink_not_bound") {
 		t.Fatalf("other trigger send = %v %s", isErr, text)
+	}
+}
+
+type welinkMarkerFaultDB struct {
+	dbExecutor
+	failRead  bool
+	failWrite bool
+}
+
+type welinkErrRow struct{ err error }
+
+func (r welinkErrRow) Scan(...any) error { return r.err }
+
+func (d *welinkMarkerFaultDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if d.failRead && strings.Contains(sql, "welink_agent_migration") {
+		return welinkErrRow{err: fmt.Errorf("marker read failed")}
+	}
+	return d.dbExecutor.QueryRow(ctx, sql, args...)
+}
+
+func (d *welinkMarkerFaultDB) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if d.failWrite && strings.Contains(sql, "INSERT INTO welink_agent_migration") {
+		return pgconn.CommandTag{}, fmt.Errorf("marker write failed")
+	}
+	return d.dbExecutor.Exec(ctx, sql, args...)
+}
+
+func welinkMarkerFailureTrigger(t *testing.T, agentID string) (drop func()) {
+	t.Helper()
+	name := fmt.Sprintf("welink_marker_fail_%d", testSeq.Add(1))
+	fn := name + "_fn"
+	if _, err := testPool.Exec(context.Background(), fmt.Sprintf(`
+		CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $fn$
+		BEGIN
+			IF NEW.agent_id = '%s'::uuid THEN
+				RAISE EXCEPTION 'marker write failed';
+			END IF;
+			RETURN NEW;
+		END
+		$fn$`, fn, agentID)); err != nil {
+		t.Fatalf("create marker failure function: %v", err)
+	}
+	if _, err := testPool.Exec(context.Background(), fmt.Sprintf(`
+		CREATE TRIGGER %s BEFORE INSERT ON welink_agent_migration
+		FOR EACH ROW EXECUTE FUNCTION %s()`, name, fn)); err != nil {
+		t.Fatalf("create marker failure trigger: %v", err)
+	}
+	drop = func() {
+		testPool.Exec(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON welink_agent_migration`, name))
+		testPool.Exec(context.Background(), fmt.Sprintf(`DROP FUNCTION IF EXISTS %s()`, fn))
+	}
+	t.Cleanup(drop)
+	return drop
+}
+
+func TestWelinkApp_MarkerWriteFailureRollsBackGrant(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM welink_agent_migration WHERE agent_id = $1`, f.agentID)
+	})
+	drop := welinkMarkerFailureTrigger(t, f.agentID)
+
+	w := f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("marker write failure status = %d %s", w.Code, w.Body.String())
+	}
+	var apps, markers int
+	if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM agent_app WHERE agent_id = $1 AND toolkit_slug = 'welink'`, f.agentID).Scan(&apps); err != nil {
+		t.Fatal(err)
+	}
+	if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM welink_agent_migration WHERE agent_id = $1`, f.agentID).Scan(&markers); err != nil {
+		t.Fatal(err)
+	}
+	if apps != 0 || markers != 0 {
+		t.Fatalf("after failed marker write apps=%d markers=%d, want 0/0 (grant must roll back)", apps, markers)
+	}
+
+	// Once the marker can be written, the same grant commits with its marker.
+	drop()
+	if w := f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}}); w.Code != http.StatusOK {
+		t.Fatalf("grant after marker recovery = %d %s", w.Code, w.Body.String())
+	}
+	if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM welink_agent_migration WHERE agent_id = $1`, f.agentID).Scan(&markers); err != nil {
+		t.Fatal(err)
+	}
+	if markers != 1 {
+		t.Fatalf("markers after recovery = %d, want 1", markers)
+	}
+}
+
+func TestWelinkApp_RequestApprovalMarkerFailureRollsBackGrant(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM welink_agent_migration WHERE agent_id = $1`, f.agentID)
+	})
+	drop := welinkMarkerFailureTrigger(t, f.agentID)
+	var requestID string
+	if err := testPool.QueryRow(context.Background(), `
+		INSERT INTO app_action_request (workspace_id, kind, status, task_id, agent_id, issue_id, approver_user_id, account_scope, toolkit_slug, expires_at)
+		VALUES ($1, 'connect', 'pending', $2, $3, $4, $5, 'personal', 'welink', now() + interval '1 hour')
+		RETURNING id::text`, testWorkspaceID, f.taskID, f.agentID, f.issueID, testUserID).Scan(&requestID); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	f.h.ApproveAppRequest(w, withURLParam(appsReqAs(t, testUserID, http.MethodPost, "/api/app-requests/"+requestID+"/approve", nil), "id", requestID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("approve marker failure status = %d %s", w.Code, w.Body.String())
+	}
+	var apps, markers int
+	if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM agent_app WHERE agent_id = $1 AND toolkit_slug = 'welink'`, f.agentID).Scan(&apps); err != nil {
+		t.Fatal(err)
+	}
+	if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM welink_agent_migration WHERE agent_id = $1`, f.agentID).Scan(&markers); err != nil {
+		t.Fatal(err)
+	}
+	if apps != 0 || markers != 0 {
+		t.Fatalf("approval with failed marker write apps=%d markers=%d, want 0/0", apps, markers)
+	}
+	var status string
+	if err := testPool.QueryRow(context.Background(), `SELECT status FROM app_action_request WHERE id = $1`, requestID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" {
+		t.Fatalf("request status after marker failure = %q, want failed", status)
+	}
+
+	drop()
+	requestID = ""
+	if err := testPool.QueryRow(context.Background(), `
+		INSERT INTO app_action_request (workspace_id, kind, status, task_id, agent_id, issue_id, approver_user_id, account_scope, toolkit_slug, expires_at)
+		VALUES ($1, 'connect', 'pending', $2, $3, $4, $5, 'personal', 'welink', now() + interval '1 hour')
+		RETURNING id::text`, testWorkspaceID, f.taskID, f.agentID, f.issueID, testUserID).Scan(&requestID); err != nil {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	f.h.ApproveAppRequest(w, withURLParam(appsReqAs(t, testUserID, http.MethodPost, "/api/app-requests/"+requestID+"/approve", nil), "id", requestID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("approve after marker recovery status = %d %s", w.Code, w.Body.String())
+	}
+	if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM agent_app WHERE agent_id = $1 AND toolkit_slug = 'welink'`, f.agentID).Scan(&apps); err != nil {
+		t.Fatal(err)
+	}
+	if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM welink_agent_migration WHERE agent_id = $1`, f.agentID).Scan(&markers); err != nil {
+		t.Fatal(err)
+	}
+	if apps != 1 || markers != 1 {
+		t.Fatalf("approval after marker recovery apps=%d markers=%d, want 1/1", apps, markers)
+	}
+}
+
+func setupWelinkLegacyMCP(t *testing.T, f *appsFixture) {
+	t.Helper()
+	serverID := dbfx.Insert(t, "workspace_mcp_server", testutil.Cols{
+		"workspace_id": testWorkspaceID, "name": "welink-notify", "config": `{"type":"welink"}`,
+	})
+	dbfx.Exec(t, `INSERT INTO agent_mcp_server (agent_id, server_id) VALUES ($1, $2)`, f.agentID, serverID)
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM agent_mcp_server WHERE agent_id = $1`, f.agentID)
+		testPool.Exec(context.Background(), `DELETE FROM workspace_mcp_server WHERE id = $1`, serverID)
+	})
+	previous := f.h.cfg.PublicURL
+	f.h.cfg.PublicURL = "https://multica.test"
+	t.Cleanup(func() { f.h.cfg.PublicURL = previous })
+	if _, err := testPool.Exec(context.Background(), `
+		UPDATE issue SET assignee_type = 'agent', assignee_id = $2 WHERE id = $1`, f.issueID, f.agentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(context.Background(), `
+		UPDATE agent_task_queue
+		SET dispatched_at = now(), initiator_user_id = $2,
+		    trigger_evidence_kind = 'issue_assignment', trigger_evidence_ref_id = $3
+		WHERE id = $1`, f.taskID, testUserID, f.issueID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func claimLegacyRemoved(t *testing.T, f *appsFixture) {
+	t.Helper()
+	task, err := f.h.Queries.GetAgentTask(context.Background(), parseUUID(f.taskID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := json.RawMessage(`{"mcpServers":{"welink-notify":{"type":"welink"}}}`)
+	merged := f.h.addWelinkMCPForClaim(context.Background(), task, base)
+	var doc struct {
+		McpServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(merged, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.McpServers["welink-notify"]; ok {
+		t.Fatalf("legacy entry still injected: %s", merged)
+	}
+}
+
+func TestWelinkApp_MigrationReadFailureFailsClosed(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM welink_agent_migration WHERE agent_id = $1`, f.agentID)
+	})
+	setupWelinkLegacyMCP(t, f)
+	token := welinkMCPTokenForTask(t, f.taskID)
+
+	healthy := f.h.DB
+	f.h.DB = &welinkMarkerFaultDB{dbExecutor: healthy, failRead: true}
+	t.Cleanup(func() { f.h.DB = healthy })
+
+	// Claim: migration state is unconfirmed, so the legacy entry is omitted
+	// rather than injected alongside the Connected App.
+	claimLegacyRemoved(t, f)
+
+	// The old endpoint also fails closed instead of allowing a send/query.
+	isErr, got := welinkAppLegacyCall(t, f, token, "welink_send_notification", map[string]any{"title": "unconfirmed", "content": "x"})
+	if !isErr || got["code"] != "internal_error" {
+		t.Fatalf("legacy send with unreadable migration state = %v %v, want internal_error", isErr, got)
+	}
+	if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM welink_push_queue WHERE workspace_id = $1`, testWorkspaceID).Scan(new(int)); err != nil {
+		t.Fatal(err)
+	}
+	var queued int
+	if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM welink_push_queue WHERE workspace_id = $1`, testWorkspaceID).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 0 {
+		t.Fatalf("queued notifications with unreadable migration state = %d, want 0", queued)
+	}
+}
+
+func TestWelinkApp_RevokeWithoutCallHistoryKeepsLegacyRetired(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM welink_agent_migration WHERE agent_id = $1`, f.agentID)
+	})
+	setupWelinkLegacyMCP(t, f)
+	var calls int
+	if err := testPool.QueryRow(context.Background(), `SELECT count(*) FROM app_tool_call WHERE agent_id = $1`, f.agentID).Scan(&calls); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 {
+		t.Fatalf("fixture already has %d tool calls", calls)
+	}
+	// Revoke before the agent ever used the native app: the marker written
+	// with the grant must still keep the old path off.
+	f.putAgentApps(t, testUserID, []map[string]string{})
+	claimLegacyRemoved(t, f)
+	token := welinkMCPTokenForTask(t, f.taskID)
+	if isErr, got := welinkAppLegacyCall(t, f, token, "welink_send_notification", map[string]any{"title": "revoked-no-history", "content": "x"}); !isErr || got["code"] != "welink_app_revoked" {
+		t.Fatalf("legacy send after revoke without history = %v %v", isErr, got)
+	}
+	if isErr, got := welinkAppLegacyCall(t, f, token, "welink_get_delivery", map[string]any{"delivery_id": "11111111-2222-4333-8444-555555555551"}); !isErr || got["code"] != "welink_app_revoked" {
+		t.Fatalf("legacy query after revoke without history = %v %v", isErr, got)
+	}
+}
+
+func TestWelinkApp_OldLegacyCredentialRecheckedAfterMigration(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM welink_agent_migration WHERE agent_id = $1`, f.agentID)
+	})
+	setupWelinkLegacyMCP(t, f)
+	// A credential minted before the agent moved to the Connected App still
+	// works on the confirmed-unmigrated legacy path.
+	token := welinkMCPTokenForTask(t, f.taskID)
+	if isErr, got := welinkAppLegacyCall(t, f, token, "welink_get_delivery", map[string]any{"delivery_id": "11111111-2222-4333-8444-555555555551"}); !isErr || got["code"] != "delivery_not_found" {
+		t.Fatalf("unmigrated legacy query = %v %v, want delivery_not_found", isErr, got)
+	}
+
+	// After migration the same old credential is checked against the new
+	// grant: read-only refuses send.
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "read"}})
+	if isErr, got := welinkAppLegacyCall(t, f, token, "welink_send_notification", map[string]any{"title": "old-token-read", "content": "x"}); !isErr || got["code"] != "welink_read_only" {
+		t.Fatalf("old legacy credential after read-only migration = %v %v", isErr, got)
+	}
+
+	// Catalog disabled refuses both send and query for the old credential.
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+	if _, err := testPool.Exec(context.Background(), `
+		INSERT INTO workspace_app_setting (workspace_id, catalog_mode, allowed_toolkits)
+		VALUES ($1, 'custom', '{}')
+		ON CONFLICT (workspace_id) DO UPDATE SET catalog_mode = 'custom', allowed_toolkits = '{}'`, testWorkspaceID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM workspace_app_setting WHERE workspace_id = $1`, testWorkspaceID)
+	})
+	if isErr, got := welinkAppLegacyCall(t, f, token, "welink_send_notification", map[string]any{"title": "old-token-off", "content": "x"}); !isErr || got["code"] != "welink_app_disabled" {
+		t.Fatalf("old legacy credential with catalog disabled send = %v %v", isErr, got)
+	}
+	if isErr, got := welinkAppLegacyCall(t, f, token, "welink_get_delivery", map[string]any{"delivery_id": "11111111-2222-4333-8444-555555555551"}); !isErr || got["code"] != "welink_app_disabled" {
+		t.Fatalf("old legacy credential with catalog disabled query = %v %v", isErr, got)
+	}
+}
+
+func TestWelinkApp_AuditLinkFailureKeepsCallAndDeliveryRecoverable(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+	ctx := context.Background()
+	fn := fmt.Sprintf("welink_link_fail_%d", testSeq.Add(1))
+	trg := fn + "_trg"
+	if _, err := testPool.Exec(ctx, fmt.Sprintf(`
+		CREATE FUNCTION %s() RETURNS trigger AS $$
+		BEGIN
+			IF NEW.workspace_id::text = '%s' THEN
+				RAISE EXCEPTION 'injected sustained link failure';
+			END IF;
+			RETURN NEW;
+		END $$ LANGUAGE plpgsql`, fn, testWorkspaceID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(ctx, fmt.Sprintf(`
+		CREATE TRIGGER %s BEFORE INSERT ON welink_app_call_delivery
+		FOR EACH ROW EXECUTE FUNCTION %s()`, trg, fn)); err != nil {
+		t.Fatal(err)
+	}
+	drop := func() {
+		testPool.Exec(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON welink_app_call_delivery`, trg))
+		testPool.Exec(context.Background(), fmt.Sprintf(`DROP FUNCTION IF EXISTS %s()`, fn))
+	}
+	t.Cleanup(drop)
+
+	send := func(title string) map[string]any {
+		t.Helper()
+		_, text, isErr := f.gateway(t, f.token(t), "apps_run_tool", map[string]any{
+			"tool": welinkapp.ToolSend,
+			"arguments": map[string]any{
+				"title": title, "content": "private body content", "idempotency_key": "link-recovery-key",
+			},
+		})
+		if isErr {
+			t.Fatalf("send with link failure: %s", text)
+		}
+		if strings.Contains(text, "private body content") || strings.Contains(text, title) {
+			t.Fatalf("tool result leaked message body: %s", text)
+		}
+		var out map[string]any
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	first := send("first title")
+	deliveryID, _ := first["delivery_id"].(string)
+	callID, _ := first["call_id"].(string)
+	if deliveryID == "" || callID == "" {
+		t.Fatalf("tool result must expose traceable call_id and delivery_id: %v", first)
+	}
+	var resultRef, errText *string
+	if err := testPool.QueryRow(ctx, `SELECT result_ref, error FROM app_tool_call WHERE id = $1`, callID).Scan(&resultRef, &errText); err != nil {
+		t.Fatal(err)
+	}
+	if resultRef == nil || *resultRef != deliveryID || errText != nil {
+		t.Fatalf("call row result_ref=%v error=%v, want delivery id %s and no error", resultRef, errText, deliveryID)
+	}
+
+	issueCalls := func() []IssueAppCallResponse {
+		t.Helper()
+		w := appsReqAs(t, testUserID, "GET", "/api/app-calls?issue_id="+f.issueID, nil)
+		rec := testutil.Call(t, f.h.ListIssueAppCalls, w)
+		var resp struct {
+			Calls []IssueAppCallResponse `json:"calls"`
+		}
+		rec.Want(200).JSON(&resp)
+		return resp.Calls
+	}
+	findCall := func(calls []IssueAppCallResponse, id string) IssueAppCallResponse {
+		for _, c := range calls {
+			if c.ID == id {
+				return c
+			}
+		}
+		t.Fatalf("call %s not found", id)
+		return IssueAppCallResponse{}
+	}
+	// While the link table still rejects writes, the task view resolves the
+	// delivery through result_ref and shows its queued status.
+	got := findCall(issueCalls(), callID)
+	if got.DeliveryID == nil || *got.DeliveryID != deliveryID || got.DeliveryStatus != "queued" {
+		t.Fatalf("call while link failing = %+v, want delivery %s queued", got, deliveryID)
+	}
+	var links int
+	testPool.QueryRow(ctx, `SELECT count(*) FROM welink_app_call_delivery WHERE workspace_id = $1`, testWorkspaceID).Scan(&links)
+	if links != 0 {
+		t.Fatalf("links while write fails = %d, want 0", links)
+	}
+
+	// The worker updates the delivery; the fallback reflects the new status.
+	upstream := &welink.MockUpstream{}
+	worker := &welink.Worker{DB: testPool, Sender: welink.NewSender(welink.DefaultConfig(), upstream)}
+	if _, err := worker.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got = findCall(issueCalls(), callID)
+	if got.DeliveryStatus != "simulated" || got.UpstreamMode != "mock" {
+		t.Fatalf("call after worker = %+v, want simulated/mock", got)
+	}
+
+	// A duplicate retry with the same key creates no second delivery and no
+	// second queue row; both calls point at the one delivery.
+	second := send("second title")
+	if second["delivery_id"] != deliveryID || second["duplicate"] != true {
+		t.Fatalf("duplicate retry = %v, want duplicate of %s", second, deliveryID)
+	}
+	secondCallID, _ := second["call_id"].(string)
+	if secondCallID == "" || secondCallID == callID {
+		t.Fatalf("duplicate retry call id = %q (first %s)", secondCallID, callID)
+	}
+	var queues int
+	testPool.QueryRow(ctx, `SELECT count(*) FROM welink_push_queue WHERE workspace_id = $1`, testWorkspaceID).Scan(&queues)
+	if queues != 1 {
+		t.Fatalf("queue rows after duplicate = %d, want 1", queues)
+	}
+	calls := issueCalls()
+	firstCall, secondCall := findCall(calls, callID), findCall(calls, secondCallID)
+	if firstCall.DeliveryID == nil || secondCall.DeliveryID == nil || *firstCall.DeliveryID != deliveryID || *secondCall.DeliveryID != deliveryID {
+		t.Fatalf("duplicate calls delivery ids = %v / %v, want %s", firstCall.DeliveryID, secondCall.DeliveryID, deliveryID)
+	}
+	if firstCall.DeliveryStatus != "simulated" || secondCall.DeliveryStatus != "simulated" {
+		t.Fatalf("duplicate call statuses = %s / %s, want simulated", firstCall.DeliveryStatus, secondCall.DeliveryStatus)
+	}
+
+	// Once link writes recover, the next refresh self-heals the relation for
+	// every call and the status stays current.
+	drop()
+	got = findCall(issueCalls(), callID)
+	if got.DeliveryStatus != "simulated" || got.DeliveryID == nil || *got.DeliveryID != deliveryID {
+		t.Fatalf("call after recovery = %+v, want simulated delivery %s", got, deliveryID)
+	}
+	testPool.QueryRow(ctx, `SELECT count(*) FROM welink_app_call_delivery WHERE workspace_id = $1 AND delivery_id = $2`, testWorkspaceID, deliveryID).Scan(&links)
+	if links != 2 {
+		t.Fatalf("links after recovery = %d, want 2 (one per call, one delivery)", links)
 	}
 }
