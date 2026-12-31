@@ -651,6 +651,7 @@
   .viz-frame[data-fill][data-viz="missions"] .viz-aside { overflow-y: auto; overscroll-behavior: contain; }
   .viz-forest-search { width: 200px; flex: 0 1 200px; }
   .viz-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+  .viz-forest-surface { position: absolute; inset: 0; overflow: hidden; }
   .viz-forest-sticky-axis {
     position: absolute;
     top: 0;
@@ -720,8 +721,8 @@
     position: absolute;
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    padding: 8px 11px;
+    gap: 2px;
+    padding: 6px 9px;
     text-align: left;
     border: 1px solid color-mix(in srgb, currentColor 34%, transparent);
     border-radius: var(--radius-lg);
@@ -729,7 +730,7 @@
     box-shadow: 0 2px 10px color-mix(in srgb, var(--viz-bg) 62%, transparent);
     transition: opacity 150ms var(--viz-curve), border-color 150ms var(--viz-curve), box-shadow 150ms var(--viz-curve);
   }
-  .viz-forest-node[data-standalone] { gap: 2px; padding: 6px 10px; }
+  .viz-forest-node[data-standalone] { gap: 2px; padding: 5px 8px; }
   .viz-forest-node:before {
     content: "";
     position: absolute;
@@ -768,7 +769,7 @@
     color: var(--viz-ink);
     font-size: var(--text-label);
     font-weight: 500;
-    line-height: 1.3;
+    line-height: 1.25;
   }
   .viz-forest-node[data-root] > b { font-size: var(--text-body); }
   .viz-forest-status {
@@ -778,6 +779,7 @@
     min-width: 0;
     color: var(--viz-muted);
     font-size: var(--text-caption);
+    line-height: 1.25;
   }
   .viz-forest-status .viz-swatch { border-radius: 50%; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent); }
   .viz-forest-owner-inline {
@@ -795,6 +797,7 @@
     min-width: 0;
     color: var(--viz-muted);
     font-size: var(--text-caption);
+    line-height: 1.25;
   }
   .viz-forest-owner svg { width: 13px; height: 13px; flex: none; }
   .viz-forest-owner > span:not(.viz-swatch) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
