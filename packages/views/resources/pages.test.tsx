@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { api } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
+import boardsEn from "../boards/locales/en.json";
 import settingsEn from "../locales/en/settings.json";
 import { NavigationProvider } from "../navigation";
 import { RepositoryActivityPage, RepositoryDetailPage } from "./repositories";
@@ -97,7 +98,7 @@ describe("workspace resource details", () => {
     ).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "b.txt" }));
     await screen.findByText("+b.txt changed");
-    expect(screen.getByRole("link", { name: "Code pipeline" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: boardsEn.nav.pipeline })).toHaveAttribute(
       "href",
       "/acme/boards?days=3&type=commit&view=pipeline",
     );

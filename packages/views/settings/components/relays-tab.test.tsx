@@ -458,7 +458,7 @@ describe("relay pool settings", () => {
     vi.mocked(api.getWorkspaceRelayPool).mockResolvedValue({
       primary_relay_id: site.id, backup_relay_ids: [backup.id], configured: true, resources: [],
       stations: [
-        { id: site.id, name: site.name, role: "primary", status: "offline", paused: false, lastSeenAt: "2026-01-01T05:00:00Z", latencyMs: 0 },
+        { id: site.id, name: site.name, role: "primary", status: "offline", paused: false, lastSeenAt: "2026-01-01T05:00:00Z", latencyMs: 0, checkedAt: undefined },
         { id: backup.id, name: backup.name, role: "backup", status: "online", paused: false, lastSeenAt: "2026-01-01T05:00:00Z", latencyMs: 42, checkedAt: "2026-01-01T05:00:00Z" },
       ],
     });
@@ -475,7 +475,7 @@ describe("relay pool settings", () => {
     vi.mocked(api.getWorkspaceRelayPool).mockResolvedValue({
       primary_relay_id: site.id, backup_relay_ids: [backup.id], configured: true, resources: [],
       stations: [
-        { id: site.id, name: site.name, role: "primary", status: "revoked", paused: false, latencyMs: 0 },
+        { id: site.id, name: site.name, role: "primary", status: "revoked", paused: false, lastSeenAt: undefined, latencyMs: 0, checkedAt: undefined },
         { id: backup.id, name: backup.name, role: "backup", status: "online", paused: false, lastSeenAt: "2026-01-01T05:00:00Z", latencyMs: 42, checkedAt: "2026-01-01T05:00:00Z" },
       ],
     });

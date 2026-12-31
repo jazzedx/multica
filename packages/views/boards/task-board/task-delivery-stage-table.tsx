@@ -171,8 +171,8 @@ export function TaskDeliveryStageTable({
                         <span
                           key={stage.statusKey}
                           className={cn(
-                            "flex min-w-0 items-center justify-center border-r border-border/50 text-caption text-muted-foreground/40",
-                            !columnActive(stage.statusKey) && "opacity-20",
+                            "flex min-w-0 items-center justify-center border-r border-border/50 text-caption",
+                            columnActive(stage.statusKey) ? "text-muted-foreground" : "text-faint-foreground",
                           )}
                         >
                           ·
