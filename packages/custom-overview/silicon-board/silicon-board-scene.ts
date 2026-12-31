@@ -5,7 +5,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { prefersReducedMotion } from "@multica/core/appearance";
 import { robotGeo, crowdRobotGeo, bigRobotDefs, slabGeo } from "./silicon-board-models";
 
-const PITCH = 0.74;
+const PITCH = 0.85;
 const SP = Math.sin(PITCH);
 const CP = Math.cos(PITCH);
 const still = prefersReducedMotion();
@@ -26,7 +26,7 @@ const STAGE_ORDER = [
 ];
 const ROBOT_VARIANTS = ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"];
 const EDGE_COLORS = { handoff: "#4a67ee", issue: "#0d9488", squad: "#94a3b8" };
-const BOUNDS = { x0: -19.4, x1: 19.4, z0: -0.9, z1: 19.4, h: 2.6 };
+const BOUNDS = { x0: -19.2, x1: 19.2, z0: -3.4, z1: 23.6, h: 1.2 };
 
 function hash(s) {
   let h = 2166136261;
@@ -183,8 +183,8 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
   const nonEmpty = STAGE_ORDER.filter((key) => (stageMembers.get(key)?.length ?? 0) > 0);
   const x0 = -18.4;
   const x1 = 18.4;
-  const z0 = 0.6;
-  const z1 = 18.2;
+  const z0 = -3.0;
+  const z1 = 23.2;
   const gap = 0.35;
   const territoryRows = [];
   for (let i = 0; i < nonEmpty.length; i += 4) territoryRows.push(nonEmpty.slice(i, i + 4));
@@ -528,8 +528,8 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
   }
 
   function layout(snap) {
-    const rect = { l: 16, t: 6, r: W - 16, b: H - 6 };
-    if (panelOpen) rect.r -= 430;
+    const rect = { l: 16, t: 6, r: W - 16, b: H - 44 };
+    if (panelOpen) rect.r -= Math.min(430, W * 0.24);
     fit(boundsForFocus(), rect, snap);
   }
 

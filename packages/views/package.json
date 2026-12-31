@@ -135,7 +135,8 @@
     "./chat/components/archived-agent-banner": "./chat/components/archived-agent-banner.tsx",
     "./chat/components/agent-access-revoked-banner": "./chat/components/agent-access-revoked-banner.tsx",
     "./chat/components/runtime-required-banner": "./chat/components/runtime-required-banner.tsx",
-    "./common/use-viewing-timezone": "./common/use-viewing-timezone.ts"
+    "./common/use-viewing-timezone": "./common/use-viewing-timezone.ts",
+    "./boards/board-drawer": "./boards/board-drawer.ts"
   },
   "dependencies": {
     "@base-ui/react": "catalog:",
