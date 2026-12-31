@@ -58,7 +58,7 @@ describe("GanttChart", () => {
     expect(first.style.left).toBe("11px");
     expect(first.style.width).toBe("28px");
     const second = container.querySelector('[data-gantt-segment="a-2"]') as HTMLElement;
-    expect(second).toHaveClass("ring-1");
+    expect(second).not.toHaveClass("ring-1");
     expect(container.querySelector('[data-gantt-segment="b-1"]')).toHaveClass("opacity-15", "grayscale");
     expect(container.querySelector('[data-gantt-today]')).not.toBeNull();
     expect(screen.getByText("Task A")).toBeInTheDocument();

@@ -324,7 +324,7 @@
       "trend_empty": "所选时段内没有完成或新建的任务"
     },
     "delivery": {
-      "title": "任务耗时甘特图",
+      "title": "任务耗时分布",
       "cap": "每条横条是一个任务的实际时间线，色块为各阶段停留时段；横条越长，总耗时越久。点击任务查看详情，点击阶段可聚焦并按其耗时排序。",
       "meta": "共 {{count}} 个任务 · 总耗时 {{total}} · 中位 {{median}}",
       "headline": "主要卡点：{{stage}} — 在 {{longest}} / {{tasks}} 个任务中耗时最长，占总耗时 {{share}}%（平均 {{avg}}/任务）",
@@ -344,6 +344,10 @@
       "matrix_longest": "最长任务",
       "bottleneck_mode": "卡点分析",
       "bottleneck_mode_hint": "高亮每个任务耗时最长的阶段，其余阶段变淡",
+      "view_label": "视图",
+      "view_timeline": "时间线",
+      "view_matrix": "阶段矩阵",
+      "stage_table_aria": "任务阶段耗时矩阵",
       "col_task": "任务",
       "col_bottleneck": "卡点",
       "col_total": "总时长",

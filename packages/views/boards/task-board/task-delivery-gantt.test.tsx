@@ -141,7 +141,7 @@ function rowButtons() {
 describe("TaskDeliveryGantt", () => {
   it("draws the dot-matrix share, total column and every task on the timeline", () => {
     const { container } = setup();
-    expect(screen.getByText("Task duration Gantt")).toBeInTheDocument();
+    expect(screen.getByText("Task duration distribution")).toBeInTheDocument();
     expect(screen.queryByText(/Main bottleneck/)).toBeNull();
     expect(container.querySelectorAll("[data-stage]")).toHaveLength(240);
     expect(screen.getByText("Stage")).toBeInTheDocument();
@@ -159,7 +159,7 @@ describe("TaskDeliveryGantt", () => {
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toHaveClass("opacity-15");
-    expect(container.querySelector('[data-gantt-segment="a:review:0"]')).toHaveClass("ring-2");
+    expect(container.querySelector('[data-gantt-segment="a:review:0"]')).toHaveClass("ring-1");
     expect(container.querySelector('[data-gantt-segment="a:dev:0"]')).toHaveClass("opacity-15", "grayscale");
     expect(container.querySelector('[data-gantt-segment="b:dev:0"]')).not.toHaveClass("opacity-15");
     expect(container.querySelector('[data-gantt-segment="b:review:0"]')).toHaveClass("opacity-15");
@@ -182,6 +182,16 @@ describe("TaskDeliveryGantt", () => {
     expect(rowButtons().map((button) => button.getAttribute("aria-label")?.split(" ")[0])).toEqual(["A", "B", "C"]);
     expect(container.querySelector('[data-gantt-segment="b:dev:0"]')).toHaveClass("opacity-15", "grayscale");
     expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toHaveClass("opacity-15");
+  });
+
+  it("switches between the timeline and the stage matrix", async () => {
+    setup();
+    expect(screen.getByText("0%")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Stage matrix" }));
+    expect(screen.getByRole("list", { name: "Task stage duration matrix" })).toBeInTheDocument();
+    expect(screen.queryByText("0%")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    expect(screen.getByText("0%")).toBeInTheDocument();
   });
 
   it("normalizes every task to the 0–100% timeline", () => {

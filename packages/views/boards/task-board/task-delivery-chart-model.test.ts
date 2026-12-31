@@ -240,12 +240,12 @@ describe("buildStageTones", () => {
         { statusKey: "j", durationMs: 0 },
       ],
     );
-    expect(tones.get("b")).toBe("bg-chart-cat-1/75");
-    expect(tones.get("c")).toBe("bg-chart-cat-3/75");
-    expect(tones.get("h")).toBe("bg-chart-cat-2/70");
-    expect(tones.get("a")).toBe("bg-chart-cat-8/70");
-    expect(tones.get("i")).toBe("bg-muted-foreground/45");
-    expect(tones.get("j")).toBe("bg-muted-foreground/30");
+    expect(tones.get("b")).toBe("bg-chart-cat-1/55");
+    expect(tones.get("c")).toBe("bg-chart-cat-3/55");
+    expect(tones.get("h")).toBe("bg-chart-cat-2/50");
+    expect(tones.get("a")).toBe("bg-chart-cat-8/50");
+    expect(tones.get("i")).toBe("bg-muted-foreground/35");
+    expect(tones.get("j")).toBe("bg-muted-foreground/25");
     expect(new Set(tones.values()).size).toBe(10);
   });
 

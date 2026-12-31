@@ -34,6 +34,7 @@ export function TaskDeliveryStageMatrix({
   bottleneckMode,
   bottleneckKey,
   onToggleStage,
+  onHoverStage,
 }: {
   stages: readonly DeliveryStageSummary[];
   stageTones: ReadonlyMap<string, string>;
@@ -43,6 +44,7 @@ export function TaskDeliveryStageMatrix({
   bottleneckMode: boolean;
   bottleneckKey: string | null;
   onToggleStage: (statusKey: string) => void;
+  onHoverStage?: (statusKey: string | null) => void;
 }) {
   const { t } = useBoardsT();
   const matrixRef = useRef<HTMLDivElement>(null);
@@ -125,6 +127,8 @@ export function TaskDeliveryStageMatrix({
                 aria-pressed={focused}
                 aria-label={`${label} ${stage.sharePct}%`}
                 onClick={() => onToggleStage(stage.statusKey)}
+                onMouseEnter={() => onHoverStage?.(stage.statusKey)}
+                onMouseLeave={() => onHoverStage?.(null)}
                 className={cn(
                   "grid w-full items-center gap-x-3 rounded-sm px-1.5 py-0.5 text-left transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
                   ROW_COLUMNS,
