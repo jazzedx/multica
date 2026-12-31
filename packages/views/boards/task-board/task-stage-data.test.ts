@@ -351,13 +351,13 @@ describe("trendLinePoints", () => {
 
 describe("stageTone", () => {
   it("assigns soft categorical slots in fixed order and four neutral steps past 8", () => {
-    expect(stageTone(0)).toBe("bg-chart-cat-1/75");
-    expect(stageTone(7)).toBe("bg-chart-cat-8/70");
+    expect(stageTone(0)).toBe("bg-chart-cat-1/55");
+    expect(stageTone(7)).toBe("bg-chart-cat-8/50");
     const overflow = [stageTone(8), stageTone(9), stageTone(10), stageTone(11)];
     expect(overflow).toEqual([
-      "bg-muted-foreground/45",
-      "bg-muted-foreground/30",
-      "bg-muted-foreground/20",
+      "bg-muted-foreground/35",
+      "bg-muted-foreground/25",
+      "bg-muted-foreground/18",
       "bg-muted-foreground/12",
     ]);
     expect(overflow.some((tone) => tone.startsWith("bg-chart-"))).toBe(false);
