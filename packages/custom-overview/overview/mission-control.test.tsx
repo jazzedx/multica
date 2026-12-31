@@ -111,8 +111,7 @@ describe("MissionControl", () => {
     expect(frame.querySelectorAll(".viz-forest-dot").length).toBeGreaterThan(0);
     expect(frame.querySelectorAll(".viz-forest-node").length).toBe(0);
     expect(within(frame).getByText("L1")).toBeTruthy();
-    fireEvent.click(within(frame).getByRole("button", { name: "Zoom in" }));
-    fireEvent.click(within(frame).getByRole("button", { name: "Zoom in" }));
+    for (let i = 0; i < 3; i++) fireEvent.click(within(frame).getByRole("button", { name: "Zoom in" }));
     expect(frame.querySelectorAll(".viz-forest-node").length).toBeGreaterThan(0);
     const child = within(frame).getByRole("button", { name: /ACME-2 · Child two/ });
     fireEvent.click(child);
