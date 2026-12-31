@@ -121,18 +121,13 @@ func (h *Handler) addWelinkMCPForClaim(ctx context.Context, task db.AgentTaskQue
 	if len(names) == 0 {
 		return base
 	}
-	// Once the agent uses the native WeLink Connected App, the legacy shared
-	// MCP entry is not injected too: one agent never exposes two send paths.
-	if h.ConnectedApps != nil && h.ConnectedApps.IsWeLinkApp(welinkapp.Slug) {
-		if agent, err := h.Queries.GetAgent(ctx, task.AgentID); err == nil &&
-			h.ConnectedApps.Catalog(ctx, agent.WorkspaceID).Allows(welinkapp.Slug) {
-			if apps, err := h.Queries.ListAgentApps(ctx, task.AgentID); err == nil {
-				for _, app := range apps {
-					if connectedapps.NormalizeSlug(app.ToolkitSlug) == welinkapp.Slug {
-						return removeMCPServers(base, names)
-					}
-				}
-			}
+	// Once the agent has used the native WeLink Connected App, the legacy
+	// shared MCP entry is not injected too: one agent never exposes two send
+	// paths. The marker persists across catalog changes, downgrades and
+	// revocations, so a migrated agent never falls back to the old path.
+	if agent, err := h.Queries.GetAgent(ctx, task.AgentID); err == nil {
+		if migrated, err := h.welinkMCPAgentMigrated(ctx, task.AgentID, agent.WorkspaceID); err == nil && migrated {
+			return removeMCPServers(base, names)
 		}
 	}
 	token := ""
@@ -245,6 +240,112 @@ func (h *Handler) WelinkMCP(w http.ResponseWriter, r *http.Request) {
 	welinkmcp.New(backend).ServeHTTP(w, r)
 }
 
+// welinkMCPAgentMigrated reports whether an agent has been attached to the
+// native WeLink app, and records the marker lazily for rows that predate it.
+func (h *Handler) welinkMCPAgentMigrated(ctx context.Context, agentID, workspaceID pgtype.UUID) (bool, error) {
+	if h.DB != nil {
+		var migrated bool
+		if err := h.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM welink_agent_migration WHERE agent_id = $1)`, agentID).Scan(&migrated); err == nil && migrated {
+			return true, nil
+		}
+	}
+	apps, err := h.Queries.ListAgentApps(ctx, agentID)
+	if err != nil {
+		return false, err
+	}
+	for _, app := range apps {
+		if connectedapps.NormalizeSlug(app.ToolkitSlug) == welinkapp.Slug {
+			if h.DB != nil {
+				_, _ = h.DB.Exec(ctx, `INSERT INTO welink_agent_migration (agent_id, workspace_id) VALUES ($1, $2) ON CONFLICT (agent_id) DO NOTHING`, agentID, workspaceID)
+			}
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (h *Handler) welinkMCPVerifyInitiator(ctx context.Context, run poissonRun) (bool, string, error) {
+	if h.ConnectedApps != nil {
+		return h.ConnectedApps.VerifyWeLinkInitiator(ctx, run.Workspace, run.User, run.Task)
+	}
+	return welinkapp.New(welinkapp.Config{DB: h.DB}).VerifyInitiator(ctx, run.Workspace, run.User, run.Task)
+}
+
+func (h *Handler) welinkMCPBindingState(ctx context.Context, userID string) string {
+	if h.ConnectedApps != nil {
+		return h.ConnectedApps.WeLinkBindingState(ctx, userID)
+	}
+	if h.DB == nil {
+		return "not_connected"
+	}
+	binding, err := welink.LoadBinding(ctx, h.DB, userID)
+	if err != nil {
+		return "not_connected"
+	}
+	switch welinkapp.BindingStateOf(binding) {
+	case welinkapp.BindingBound:
+		return "connected"
+	case welinkapp.BindingNeedsFollow:
+		return "needs_follow"
+	default:
+		return "not_connected"
+	}
+}
+
+// welinkMCPGate enforces the native app's current catalog, grant and level for
+// a migrated agent whose legacy credential is still in flight.
+func (h *Handler) welinkMCPGate(ctx context.Context, run poissonRun, class string) error {
+	migrated, err := h.welinkMCPAgentMigrated(ctx, parseUUID(run.Agent), parseUUID(run.Workspace))
+	if err != nil {
+		return err
+	}
+	if !migrated {
+		return nil
+	}
+	if h.ConnectedApps == nil || !h.ConnectedApps.Catalog(ctx, parseUUID(run.Workspace)).Allows(welinkapp.Slug) {
+		return &welinkmcp.ToolError{Code: "welink_app_disabled", Message: "WeLink is disabled in this workspace's app catalog; nothing was queued."}
+	}
+	apps, err := h.Queries.ListAgentApps(ctx, parseUUID(run.Agent))
+	if err != nil {
+		return err
+	}
+	var app *db.AgentApp
+	for i := range apps {
+		if connectedapps.NormalizeSlug(apps[i].ToolkitSlug) == welinkapp.Slug {
+			app = &apps[i]
+			break
+		}
+	}
+	if app == nil {
+		return &welinkmcp.ToolError{Code: "welink_app_revoked", Message: "WeLink is no longer authorized for this agent; ask the person to re-add it."}
+	}
+	rule := ""
+	rules, err := h.Queries.ListAppActionRules(ctx, db.ListAppActionRulesParams{
+		WorkspaceID: parseUUID(run.Workspace), ToolkitSlug: welinkapp.Slug, OwnerUserID: parseUUID(run.User),
+	})
+	if err != nil {
+		return err
+	}
+	for _, r := range rules {
+		if r.ActionClass == class {
+			rule = r.Policy
+			break
+		}
+	}
+	policy, reason := welinkapp.Decide(app.Level, class, rule)
+	if policy != welinkapp.PolicyBlock {
+		return nil
+	}
+	switch reason {
+	case "read_only":
+		return &welinkmcp.ToolError{Code: "welink_read_only", Message: "This agent has read-only access to WeLink; sending is not allowed."}
+	case "reauthorize":
+		return &welinkmcp.ToolError{Code: "welink_reauthorize_required", Message: "WeLink sending is not explicitly authorized for this agent (a legacy confirmation setting no longer grants send); re-authorize it with allow-send."}
+	default:
+		return &welinkmcp.ToolError{Code: "welink_app_blocked", Message: "WeLink is blocked for this call by the account or agent policy."}
+	}
+}
+
 type welinkMCPBackend struct {
 	h   *Handler
 	run poissonRun
@@ -264,14 +365,26 @@ func (b *welinkMCPBackend) SendNotification(ctx context.Context, args welinkmcp.
 			return nil, &welinkmcp.ToolError{Code: "welink_not_configured", Message: "WeLink app credentials are not configured; nothing was queued."}
 		}
 	}
-	binding, err := welink.LoadBinding(ctx, h.DB, b.run.User)
+	trusted, _, err := h.welinkMCPVerifyInitiator(ctx, b.run)
 	if err != nil {
 		return nil, err
 	}
-	if binding == nil || binding.Status == welink.BindingStatusUnbound || binding.WelinkUserID == "" {
+	if !trusted {
+		return nil, &welinkmcp.ToolError{Code: "initiator_unverified", Message: "This run has no trusted initiating member; nothing was queued. The card is never sent to the agent owner on the run's behalf."}
+	}
+	if err := h.welinkMCPGate(ctx, b.run, welinkapp.ClassSend); err != nil {
+		return nil, err
+	}
+	switch h.welinkMCPBindingState(ctx, b.run.User) {
+	case "not_connected":
 		return nil, &welinkmcp.ToolError{
 			Code:    "welink_not_bound",
 			Message: "The initiating member has not bound a WeLink account. Ask them to bind it in Multica (Connected Apps); nothing was queued.",
+		}
+	case "needs_follow":
+		return nil, &welinkmcp.ToolError{
+			Code:    "welink_needs_follow",
+			Message: "The initiating member's WeLink account is marked as not following the WeLink app after a previous delivery failed. Follow the app in WeLink or reconnect in Multica (Apps → WeLink), then try again; nothing was queued.",
 		}
 	}
 	urlPath := ""
@@ -323,6 +436,20 @@ func (b *welinkMCPBackend) SendNotification(ctx context.Context, args welinkmcp.
 }
 
 func (b *welinkMCPBackend) GetDelivery(ctx context.Context, deliveryID string) (map[string]any, error) {
+	trusted, _, err := b.h.welinkMCPVerifyInitiator(ctx, b.run)
+	if err != nil {
+		return nil, err
+	}
+	if !trusted {
+		return nil, &welinkmcp.ToolError{Code: "initiator_unverified", Message: "This run has no trusted initiating member; the delivery cannot be queried for them."}
+	}
+	if err := b.h.welinkMCPGate(ctx, b.run, welinkapp.ClassRead); err != nil {
+		return nil, err
+	}
+	state := b.h.welinkMCPBindingState(ctx, b.run.User)
+	if state == "not_connected" {
+		return nil, &welinkmcp.ToolError{Code: "welink_not_bound", Message: "The initiating member has not bound a WeLink account. Ask them to bind it in Multica (Connected Apps)."}
+	}
 	if _, err := util.ParseUUID(deliveryID); err != nil {
 		return nil, &welinkmcp.ToolError{Code: "invalid_arguments", Message: "delivery_id must be a UUID returned by welink_send_notification."}
 	}
@@ -333,7 +460,12 @@ func (b *welinkMCPBackend) GetDelivery(ctx context.Context, deliveryID string) (
 	if row == nil {
 		return nil, &welinkmcp.ToolError{Code: "delivery_not_found", Message: "No delivery with this id belongs to the initiating member in this workspace."}
 	}
-	return welinkapp.DeliveryView(row), nil
+	view := welinkapp.DeliveryView(row)
+	if state == "needs_follow" {
+		view["binding_status"] = "needs_follow"
+		view["binding_note"] = "This WeLink account is marked as not following the WeLink app; follow the app in WeLink or reconnect in Multica (Apps → WeLink)."
+	}
+	return view, nil
 }
 
 // welinkMCPDeliveryStatus maps queue status to the MCP-facing lifecycle. It

@@ -251,6 +251,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"app_tool_call":                      workspaceDelete,
 	"app_tool_call_quota_period":         workspaceDelete,
 	"welink_app_call_delivery":           workspaceDelete,
+	"welink_agent_migration":             workspaceDelete,
 	"issue_environment":                  workspaceDelete,
 	"issue_environment_command":          workspaceDelete,
 	"issue_environment_config":           workspaceDelete,

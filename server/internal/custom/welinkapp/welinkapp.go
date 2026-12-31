@@ -101,18 +101,74 @@ func (s *Service) SenderMode() string {
 	}
 }
 
-// AccountStatus reports whether the member has a usable WeLink binding. It is
-// a status only: a member without a binding is not_connected, and the call
-// itself reports why it refused.
+// BindingState is the single interpretation of welink_user_binding shared by
+// the account overview, the agent overlay, Send and Get.
+type BindingState string
+
+const (
+	BindingBound       BindingState = "bound"
+	BindingUnbound     BindingState = "unbound"
+	BindingNeedsFollow BindingState = "needs_follow"
+)
+
+// BindingStateOf maps a stored binding row to the shared state.
+func BindingStateOf(b *welink.UserBinding) BindingState {
+	if b == nil {
+		return BindingUnbound
+	}
+	if b.Status == welink.BindingStatusNeedsFollow {
+		return BindingNeedsFollow
+	}
+	if b.Status != welink.BindingStatusBound || strings.TrimSpace(b.WelinkUserID) == "" {
+		return BindingUnbound
+	}
+	return BindingBound
+}
+
+// AccountStatus reports whether the member has a usable WeLink binding. A
+// needs_follow binding is reported separately so the page, the overlay and
+// the tools never disagree about whether the account is connected.
 func (s *Service) AccountStatus(ctx context.Context, userID string) string {
 	if s == nil || s.cfg.DB == nil || strings.TrimSpace(userID) == "" {
 		return "not_connected"
 	}
 	binding, err := welink.LoadBinding(ctx, s.cfg.DB, userID)
-	if err != nil || binding == nil || binding.Status == welink.BindingStatusUnbound || strings.TrimSpace(binding.WelinkUserID) == "" {
+	if err != nil {
 		return "not_connected"
 	}
-	return "connected"
+	switch BindingStateOf(binding) {
+	case BindingBound:
+		return "connected"
+	case BindingNeedsFollow:
+		return "needs_follow"
+	default:
+		return "not_connected"
+	}
+}
+
+// requireBinding loads the member's binding and returns the shared refusal
+// for the states that cannot act. allowNeedsFollow lets the read-only delivery
+// query still inspect a failed delivery while Send refuses.
+func (s *Service) requireBinding(ctx context.Context, userID string, allowNeedsFollow bool) (*welink.UserBinding, error) {
+	binding, err := welink.LoadBinding(ctx, s.cfg.DB, userID)
+	if err != nil {
+		return nil, err
+	}
+	switch BindingStateOf(binding) {
+	case BindingUnbound:
+		return nil, &welinkmcp.ToolError{
+			Code:    "welink_not_bound",
+			Message: "The initiating member has not bound a WeLink account. Ask them to bind it in Multica (Apps → WeLink).",
+		}
+	case BindingNeedsFollow:
+		if !allowNeedsFollow {
+			return nil, &welinkmcp.ToolError{
+				Code:    "welink_needs_follow",
+				Message: "The initiating member's WeLink account was marked as not following the WeLink app after a previous delivery failed. Follow the WeLink app in WeLink or reconnect in Multica (Apps → WeLink), then try again; nothing was queued.",
+			}
+		}
+	}
+	return binding, nil
 }
 
 // Tools returns the two tools the app exposes. The schema and strict argument
@@ -200,23 +256,130 @@ func Decide(level, class, rule string) (policy, reason string) {
 	}
 }
 
-// IsTrustedInitiator reports whether the run carries an authorizing human.
-// rule_owner, owner_fallback and unattributed runs have no originator; their
-// accountable user is audit metadata only and never lends authority. A
-// trigger_owner run is authorized by the automation trigger's creator, and its
-// recipient basis is reported so the result says the card goes to that person.
+// IsTrustedInitiator reports whether an attribution source is one of the
+// explicit live sources. Anything else — empty, unknown, rule_owner,
+// owner_fallback, unattributed, backfill — fails closed. A trigger_owner run
+// is authorized by the automation trigger's creator, and its recipient basis
+// is reported so the result says the card goes to that person.
 func IsTrustedInitiator(source, userID string) (ok bool, basis string) {
 	if strings.TrimSpace(userID) == "" {
 		return false, ""
 	}
 	switch strings.TrimSpace(source) {
-	case "rule_owner", "owner_fallback", "unattributed":
-		return false, ""
+	case "direct_human", "delegation", "comment_source":
+		return true, "run_initiator"
 	case "trigger_owner":
 		return true, "automation_trigger_creator"
 	default:
-		return true, "run_initiator"
+		return false, ""
 	}
+}
+
+// VerifyInitiator re-reads the task row on every call and proves that its
+// originator is still a workspace member and, for a trigger_owner run, that
+// the originator still matches the trigger or wakeup that created it.
+func (s *Service) VerifyInitiator(ctx context.Context, workspaceID, userID, taskID string) (bool, string, error) {
+	if s == nil || s.cfg.DB == nil {
+		return false, "", nil
+	}
+	if strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(userID) == "" || strings.TrimSpace(taskID) == "" {
+		return false, "", nil
+	}
+	var originator pgtype.UUID
+	var source string
+	var autopilotRunID, evidenceRef pgtype.UUID
+	var evidenceKind string
+	err := s.cfg.DB.QueryRow(ctx, `
+		SELECT t.originator_user_id, COALESCE(t.originator_source, ''),
+		       t.autopilot_run_id, COALESCE(t.trigger_evidence_kind, ''), t.trigger_evidence_ref_id
+		FROM agent_task_queue t
+		JOIN agent a ON a.id = t.agent_id
+		WHERE t.id = $1::uuid AND a.workspace_id = $2::uuid`,
+		taskID, workspaceID).Scan(&originator, &source, &autopilotRunID, &evidenceKind, &evidenceRef)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, "", nil
+		}
+		return false, "", err
+	}
+	if !originator.Valid || util.UUIDToString(originator) != userID {
+		return false, "", nil
+	}
+	ok, basis := IsTrustedInitiator(source, userID)
+	if !ok {
+		return false, "", nil
+	}
+	var member bool
+	if err := s.cfg.DB.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM member WHERE user_id = $1::uuid AND workspace_id = $2::uuid)`,
+		userID, workspaceID).Scan(&member); err != nil {
+		return false, "", err
+	}
+	if !member {
+		return false, "", nil
+	}
+	if strings.TrimSpace(source) == "trigger_owner" {
+		verified, err := s.verifyTriggerOwner(ctx, workspaceID, userID, autopilotRunID, evidenceKind, evidenceRef)
+		if err != nil || !verified {
+			return false, "", err
+		}
+	}
+	return true, basis, nil
+}
+
+func (s *Service) verifyTriggerOwner(ctx context.Context, workspaceID, userID string, autopilotRunID pgtype.UUID, evidenceKind string, evidenceRef pgtype.UUID) (bool, error) {
+	if autopilotRunID.Valid {
+		var ok bool
+		if err := s.cfg.DB.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1
+				FROM autopilot_run r
+				JOIN autopilot a ON a.id = r.autopilot_id
+				JOIN autopilot_trigger t ON t.id = r.trigger_id AND t.autopilot_id = r.autopilot_id
+				WHERE r.id = $1::uuid AND a.workspace_id = $2::uuid
+				  AND t.created_by_type = 'member' AND t.created_by_id = $3::uuid
+			)`, autopilotRunID, workspaceID, userID).Scan(&ok); err != nil {
+			return false, err
+		}
+		return ok, nil
+	}
+	if strings.TrimSpace(evidenceKind) == "issue_wakeup" && evidenceRef.Valid {
+		var ok bool
+		if err := s.cfg.DB.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM issue_wakeup
+				WHERE id = $1::uuid AND workspace_id = $2::uuid AND created_by = $3::uuid
+			)`, evidenceRef, workspaceID, userID).Scan(&ok); err != nil {
+			return false, err
+		}
+		return ok, nil
+	}
+	return false, nil
+}
+
+// MarkAgent records that an agent has been attached to the native WeLink app.
+// The marker survives catalog changes, downgrades and revocations so a migrated
+// agent never falls back to the legacy shared-MCP path.
+func (s *Service) MarkAgent(ctx context.Context, workspaceID, agentID string) error {
+	if s == nil || s.cfg.DB == nil || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(agentID) == "" {
+		return nil
+	}
+	_, err := s.cfg.DB.Exec(ctx, `
+		INSERT INTO welink_agent_migration (agent_id, workspace_id)
+		VALUES ($1::uuid, $2::uuid)
+		ON CONFLICT (agent_id) DO NOTHING`, agentID, workspaceID)
+	return err
+}
+
+// IsAgentMigrated reports whether an agent has ever used the native app.
+func (s *Service) IsAgentMigrated(ctx context.Context, agentID string) (bool, error) {
+	if s == nil || s.cfg.DB == nil || strings.TrimSpace(agentID) == "" {
+		return false, nil
+	}
+	var migrated bool
+	err := s.cfg.DB.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM welink_agent_migration WHERE agent_id = $1::uuid)`, agentID).Scan(&migrated)
+	return migrated, err
 }
 
 // CallInput is the trusted run context for one tool call.
@@ -246,21 +409,18 @@ func (s *Service) Send(ctx context.Context, in CallInput, args welinkmcp.SendArg
 			return nil, "", &welinkmcp.ToolError{Code: "welink_not_configured", Message: "WeLink app credentials are not configured; nothing was queued."}
 		}
 	}
-	if ok, _ := IsTrustedInitiator(in.OriginatorSource, in.UserID); !ok {
+	trusted, basis, err := s.VerifyInitiator(ctx, in.WorkspaceID, in.UserID, in.TaskID)
+	if err != nil {
+		return nil, "", err
+	}
+	if !trusted {
 		return nil, "", &welinkmcp.ToolError{
 			Code:    "initiator_unverified",
 			Message: "This run has no trusted initiating member; nothing was queued. The card is never sent to the agent owner on the run's behalf.",
 		}
 	}
-	binding, err := welink.LoadBinding(ctx, s.cfg.DB, in.UserID)
-	if err != nil {
+	if _, err := s.requireBinding(ctx, in.UserID, false); err != nil {
 		return nil, "", err
-	}
-	if binding == nil || binding.Status == welink.BindingStatusUnbound || strings.TrimSpace(binding.WelinkUserID) == "" {
-		return nil, "", &welinkmcp.ToolError{
-			Code:    "welink_not_bound",
-			Message: "The initiating member has not bound a WeLink account. Ask them to bind it in Multica (Apps → WeLink); nothing was queued.",
-		}
 	}
 	urlPath := ""
 	if args.Issue != "" {
@@ -319,7 +479,6 @@ func (s *Service) Send(ctx context.Context, in CallInput, args welinkmcp.SendArg
 		view = DeliveryView(row)
 	}
 	view["duplicate"] = result.Duplicate
-	_, basis := IsTrustedInitiator(in.OriginatorSource, in.UserID)
 	view["recipient_basis"] = basis
 	if basis == "automation_trigger_creator" {
 		view["note"] = "Recipient is the automation trigger creator; the card is sent to that person's own WeLink account."
@@ -332,21 +491,19 @@ func (s *Service) Get(ctx context.Context, in CallInput, deliveryID string) (map
 	if s == nil || s.cfg.DB == nil {
 		return nil, &welinkmcp.ToolError{Code: "welink_unavailable", Message: "WeLink delivery is not available on this server."}
 	}
-	if ok, _ := IsTrustedInitiator(in.OriginatorSource, in.UserID); !ok {
+	trusted, _, err := s.VerifyInitiator(ctx, in.WorkspaceID, in.UserID, in.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	if !trusted {
 		return nil, &welinkmcp.ToolError{
 			Code:    "initiator_unverified",
 			Message: "This run has no trusted initiating member; the delivery cannot be queried for them.",
 		}
 	}
-	binding, err := welink.LoadBinding(ctx, s.cfg.DB, in.UserID)
+	binding, err := s.requireBinding(ctx, in.UserID, true)
 	if err != nil {
 		return nil, err
-	}
-	if binding == nil || binding.Status == welink.BindingStatusUnbound || strings.TrimSpace(binding.WelinkUserID) == "" {
-		return nil, &welinkmcp.ToolError{
-			Code:    "welink_not_bound",
-			Message: "The initiating member has not bound a WeLink account. Ask them to bind it in Multica (Apps → WeLink).",
-		}
 	}
 	if _, err := util.ParseUUID(deliveryID); err != nil {
 		return nil, &welinkmcp.ToolError{Code: "invalid_arguments", Message: "delivery_id must be a UUID returned by welink_send_notification."}
@@ -358,7 +515,12 @@ func (s *Service) Get(ctx context.Context, in CallInput, deliveryID string) (map
 	if row == nil {
 		return nil, &welinkmcp.ToolError{Code: "delivery_not_found", Message: "No delivery with this id belongs to the initiating member in this workspace."}
 	}
-	return DeliveryView(row), nil
+	view := DeliveryView(row)
+	if BindingStateOf(binding) == BindingNeedsFollow {
+		view["binding_status"] = string(BindingNeedsFollow)
+		view["binding_note"] = "This WeLink account is marked as not following the WeLink app; follow the app in WeLink or reconnect in Multica (Apps → WeLink)."
+	}
+	return view, nil
 }
 
 func mapEnqueueError(err error) error {
@@ -495,6 +657,8 @@ func DeliveryView(row *welink.AgentDelivery) map[string]any {
 		switch mode {
 		case ModeMock:
 			out["note"] = "Mock upstream: the card was recorded locally and was not sent to WeLink."
+		case ModeReal:
+			out["note"] = "WeLink has received the notification; whether the user has read it cannot be determined."
 		case "":
 			out["note"] = "The upstream mode was not recorded for this delivery; cannot tell whether it was simulated or accepted."
 		}

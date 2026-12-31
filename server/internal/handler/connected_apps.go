@@ -18,7 +18,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	"github.com/multica-ai/multica/server/internal/entitlement"
 	"github.com/multica-ai/multica/server/internal/integrations/composio"
-	"github.com/multica-ai/multica/server/internal/integrations/welink"
 	"github.com/multica-ai/multica/server/internal/logger"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -235,41 +234,6 @@ func connectionFromPersonal(row db.UserComposioConnection) AppConnectionResponse
 	}
 }
 
-// connectionFromWelink presents the member's global WeLink identity binding as
-// a personal Connected Apps account. The binding is user-scoped, so the same
-// account is already connected in every workspace without another scan.
-func connectionFromWelink(binding *welink.UserBinding) (AppConnectionResponse, bool) {
-	if binding == nil {
-		return AppConnectionResponse{}, false
-	}
-	status := ""
-	switch binding.Status {
-	case welink.BindingStatusBound:
-		if strings.TrimSpace(binding.WelinkUserID) == "" {
-			return AppConnectionResponse{}, false
-		}
-		status = "active"
-	case welink.BindingStatusNeedsFollow:
-		status = "expired"
-	default:
-		return AppConnectionResponse{}, false
-	}
-	connectedAt := ""
-	if binding.BoundAt != nil {
-		connectedAt = binding.BoundAt.UTC().Format(time.RFC3339)
-	}
-	return AppConnectionResponse{
-		ID:          binding.ID,
-		ToolkitSlug: welinkapp.Slug,
-		Status:      status,
-		ConnectedAt: connectedAt,
-		Metadata: &AppConnectionMetadata{
-			Brand:    welinkapp.Slug,
-			AuthMode: binding.Source,
-		},
-	}, true
-}
-
 func agentAppResponse(row db.AgentApp) AgentAppResponse {
 	return AgentAppResponse{
 		AgentID:      uuidToString(row.AgentID),
@@ -364,12 +328,8 @@ func (h *Handler) GetAppsOverview(w http.ResponseWriter, r *http.Request) {
 	for _, row := range sitePersonal {
 		personalRows = append(personalRows, connectionFromSiteApp(row))
 	}
-	if h.ConnectedApps.IsWeLinkApp(welinkapp.Slug) {
-		if binding, err := welink.LoadBinding(ctx, h.DB, uuidToString(member.UserID)); err == nil {
-			if conn, ok := connectionFromWelink(binding); ok {
-				personalRows = append(personalRows, conn)
-			}
-		}
+	if conn, ok := h.welinkPersonalConnection(ctx, uuidToString(member.UserID)); ok {
+		personalRows = append(personalRows, conn)
 	}
 	slugs := make([]string, 0, len(teamRows)+len(personalRows))
 	for _, row := range teamRows {
@@ -1488,6 +1448,16 @@ func (h *Handler) UpdateAgentApps(w http.ResponseWriter, r *http.Request) {
 	if err := tx.Commit(ctx); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save agent apps")
 		return
+	}
+	if seen[welinkapp.Slug] {
+		h.ConnectedApps.MarkWeLinkAgent(ctx, agent.WorkspaceID, agent.ID)
+	} else {
+		for _, row := range existing {
+			if connectedapps.NormalizeSlug(row.ToolkitSlug) == welinkapp.Slug {
+				h.ConnectedApps.MarkWeLinkAgent(ctx, agent.WorkspaceID, agent.ID)
+				break
+			}
+		}
 	}
 	admission.admitted(ctx)
 	if seen[connectedapps.LarkAppSlug] && agent.RuntimeID.Valid {

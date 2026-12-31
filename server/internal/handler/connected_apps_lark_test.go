@@ -174,6 +174,7 @@ func newLarkAppsFixture(t *testing.T) *larkAppsFixture {
 	up := &larkFakeUpstream{}
 	apps, err := connectedapps.New(connectedapps.Config{
 		Queries:       f.h.Queries,
+		TxStarter:     testPool,
 		Composio:      f.h.Composio,
 		TokenSecret:   connectedapps.DeriveTokenSecret([]byte("lark-apps-test-secret")),
 		PublicBaseURL: remoteTestBase,

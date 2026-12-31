@@ -784,7 +784,7 @@ func logExecutionFailure(ctx context.Context, c toolCall, errorClass string) {
 		"account_scope", c.acct.scope, "error_class", errorClass)
 }
 
-func (s *Service) recordCall(ctx context.Context, c toolCall) pgtype.UUID {
+func (s *Service) insertCall(ctx context.Context, c toolCall) pgtype.UUID {
 	scope := c.acct.scope
 	if scope == "" {
 		scope = ScopePersonal
@@ -809,6 +809,10 @@ func (s *Service) recordCall(ctx context.Context, c toolCall) pgtype.UUID {
 	if err != nil {
 		slog.WarnContext(ctx, "connectedapps: record tool call failed", "workspace_id", util.UUIDToString(c.workspaceID), "toolkit", c.toolkit, "tool", c.tool, "error", err)
 	}
+	return id
+}
+
+func (s *Service) publishCallEvent(c toolCall) {
 	if s.bus != nil && c.issueID.Valid {
 		s.bus.Publish(events.Event{
 			Type:        EventCallCreated,
@@ -818,35 +822,54 @@ func (s *Service) recordCall(ctx context.Context, c toolCall) pgtype.UUID {
 			Payload:     map[string]any{"issue_id": util.UUIDToString(c.issueID)},
 		})
 	}
+}
+
+func (s *Service) recordCall(ctx context.Context, c toolCall) pgtype.UUID {
+	id := s.insertCall(ctx, c)
+	s.publishCallEvent(c)
+	return id
+}
+
+// recordWeLinkCall writes the call row, links its delivery before publishing
+// the refresh event (so a client refetch never races ahead of the link), and
+// retries the link once. A failed link never re-sends: the delivery id is
+// already committed and the call row stays auditable.
+func (s *Service) recordWeLinkCall(ctx context.Context, c toolCall, deliveryID string) pgtype.UUID {
+	id := s.insertCall(ctx, c)
+	if id.Valid && deliveryID != "" {
+		if err := s.linkWeLinkDelivery(ctx, id, c.workspaceID, deliveryID); err != nil {
+			slog.WarnContext(ctx, "connectedapps: link weLink delivery failed; retrying", "error", err)
+			if retryErr := s.linkWeLinkDelivery(ctx, id, c.workspaceID, deliveryID); retryErr != nil {
+				slog.WarnContext(ctx, "connectedapps: link weLink delivery retry failed", "error", retryErr)
+			}
+		}
+	}
+	s.publishCallEvent(c)
 	return id
 }
 
 // linkWeLinkDelivery records the custom relation between one app_tool_call and
 // the WeLink delivery it created, so the task's Apps section can show the
 // delivery state without adding WeLink-specific columns to app_tool_call.
-func (s *Service) linkWeLinkDelivery(ctx context.Context, callID, workspaceID pgtype.UUID, deliveryID string) {
+func (s *Service) linkWeLinkDelivery(ctx context.Context, callID, workspaceID pgtype.UUID, deliveryID string) error {
 	if s.tx == nil || !callID.Valid || !workspaceID.Valid {
-		return
+		return nil
 	}
 	if _, err := util.ParseUUID(deliveryID); err != nil {
-		return
+		return nil
 	}
 	tx, err := s.tx.Begin(ctx)
 	if err != nil {
-		slog.WarnContext(ctx, "connectedapps: begin weLink call link failed", "error", err)
-		return
+		return err
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO welink_app_call_delivery (app_tool_call_id, workspace_id, delivery_id)
 		VALUES ($1, $2, $3::uuid)
 		ON CONFLICT (app_tool_call_id) DO NOTHING`, callID, workspaceID, deliveryID); err != nil {
-		slog.WarnContext(ctx, "connectedapps: link weLink delivery failed", "error", err)
-		return
+		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		slog.WarnContext(ctx, "connectedapps: commit weLink call link failed", "error", err)
-	}
+	return tx.Commit(ctx)
 }
 
 // overLimit reports whether acct already ran its per-minute share of calls.

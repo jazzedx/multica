@@ -1,8 +1,11 @@
 package handler
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,7 +15,10 @@ import (
 	"github.com/multica-ai/multica/server/internal/connectedapps"
 	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	"github.com/multica-ai/multica/server/internal/integrations/welink"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func newWelinkAppsFixture(t *testing.T) *appsFixture {
@@ -177,8 +183,34 @@ func TestWelinkApp_TrustedInitiatorAndUnbound(t *testing.T) {
 		}
 	}
 
-	// trigger_owner uses the trigger creator and says the card goes to them.
-	if _, err := testPool.Exec(context.Background(), `UPDATE agent_task_queue SET originator_user_id = $2, originator_source = 'trigger_owner' WHERE id = $1`, f.taskID, testUserID); err != nil {
+	// trigger_owner uses the real trigger creator and says the card goes to them.
+	apID := dbfx.Insert(t, "autopilot", testutil.Cols{
+		"workspace_id": testWorkspaceID, "title": "WeLink automation",
+		"description": "schedule", "assignee_type": "agent", "assignee_id": f.agentID,
+		"status": "active", "execution_mode": "run_only",
+		"created_by_type": "member", "created_by_id": testUserID,
+	})
+	triggerID := dbfx.Insert(t, "autopilot_trigger", testutil.Cols{
+		"autopilot_id": apID, "kind": "schedule", "enabled": true,
+		"cron_expression": "*/15 * * * *", "created_by_type": "member", "created_by_id": testUserID,
+		"published_by_type": "member", "published_by_id": testUserID,
+	})
+	runID := dbfx.Insert(t, "autopilot_run", testutil.Cols{
+		"autopilot_id": apID, "trigger_id": triggerID, "source": "schedule",
+		"status": "running", "task_id": f.taskID,
+	})
+	t.Cleanup(func() {
+		ctx := context.Background()
+		testPool.Exec(ctx, `UPDATE agent_task_queue SET autopilot_run_id = NULL WHERE id = $1`, f.taskID)
+		testPool.Exec(ctx, `DELETE FROM autopilot_run WHERE id = $1`, runID)
+		testPool.Exec(ctx, `DELETE FROM autopilot_trigger WHERE id = $1`, triggerID)
+		testPool.Exec(ctx, `DELETE FROM autopilot WHERE id = $1`, apID)
+	})
+	if _, err := testPool.Exec(context.Background(), `
+		UPDATE agent_task_queue
+		SET originator_user_id = $2, originator_source = 'trigger_owner',
+		    autopilot_run_id = $3, trigger_evidence_kind = 'autopilot_run', trigger_evidence_ref_id = $3
+		WHERE id = $1`, f.taskID, testUserID, runID); err != nil {
 		t.Fatal(err)
 	}
 	text, isErr := f.weLinkSend(t, f.token(t), "automation")
@@ -189,6 +221,17 @@ func TestWelinkApp_TrustedInitiatorAndUnbound(t *testing.T) {
 	_ = json.Unmarshal([]byte(text), &sent)
 	if sent["recipient_basis"] != "automation_trigger_creator" || sent["note"] == nil {
 		t.Fatalf("trigger_owner result = %v", sent)
+	}
+
+	// A trigger created by a different member is not proof of this originator.
+	if _, err := testPool.Exec(context.Background(), `UPDATE autopilot_trigger SET created_by_id = $2 WHERE id = $1`, triggerID, f.member); err != nil {
+		t.Fatal(err)
+	}
+	if text, isErr := f.weLinkSend(t, f.token(t), "automation-mismatch"); !isErr || !strings.Contains(text, "initiator_unverified") {
+		t.Fatalf("trigger mismatch send = %v %s", isErr, text)
+	}
+	if _, err := testPool.Exec(context.Background(), `UPDATE autopilot_trigger SET created_by_id = $2 WHERE id = $1`, triggerID, testUserID); err != nil {
+		t.Fatal(err)
 	}
 
 	// Query refuses without a trusted initiator too.
@@ -444,6 +487,312 @@ func TestWelinkApp_RevocationAndDowngradeRecheckMidRun(t *testing.T) {
 	}
 }
 
+func welinkAppLegacyCall(t *testing.T, f *appsFixture, token, tool string, args map[string]any) (bool, map[string]any) {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": tool, "arguments": args},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "https://multica.test/api/welink/mcp", bytes.NewReader(body))
+	req.TLS = &tls.ConnectionState{}
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	f.h.WelinkMCP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("legacy MCP %s: HTTP %d %s", tool, w.Code, w.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	result, _ := out["result"].(map[string]any)
+	structured, _ := result["structuredContent"].(map[string]any)
+	isErr, _ := result["isError"].(bool)
+	return isErr, structured
+}
+
+func TestWelinkApp_LegacyPathNeverReturnsAfterMigration(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+
+	serverID := dbfx.Insert(t, "workspace_mcp_server", testutil.Cols{
+		"workspace_id": testWorkspaceID, "name": "welink-notify", "config": `{"type":"welink"}`,
+	})
+	dbfx.Exec(t, `INSERT INTO agent_mcp_server (agent_id, server_id) VALUES ($1, $2)`, f.agentID, serverID)
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM agent_mcp_server WHERE agent_id = $1`, f.agentID)
+		testPool.Exec(context.Background(), `DELETE FROM workspace_mcp_server WHERE id = $1`, serverID)
+	})
+	previous := f.h.cfg.PublicURL
+	f.h.cfg.PublicURL = "https://multica.test"
+	t.Cleanup(func() { f.h.cfg.PublicURL = previous })
+
+	claimLegacyRemoved := func() {
+		t.Helper()
+		task, err := f.h.Queries.GetAgentTask(context.Background(), parseUUID(f.taskID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		base := json.RawMessage(`{"mcpServers":{"welink-notify":{"type":"welink"}}}`)
+		merged := f.h.addWelinkMCPForClaim(context.Background(), task, base)
+		var doc struct {
+			McpServers map[string]json.RawMessage `json:"mcpServers"`
+		}
+		if err := json.Unmarshal(merged, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := doc.McpServers["welink-notify"]; ok {
+			t.Fatalf("legacy entry still injected: %s", merged)
+		}
+	}
+	claimLegacyRemoved()
+
+	// Catalog disabled: no gateway tools and no legacy fallback.
+	if _, err := testPool.Exec(context.Background(), `
+		INSERT INTO workspace_app_setting (workspace_id, catalog_mode, allowed_toolkits)
+		VALUES ($1, 'custom', '{}')
+		ON CONFLICT (workspace_id) DO UPDATE SET catalog_mode = 'custom', allowed_toolkits = '{}'`, testWorkspaceID); err != nil {
+		t.Fatal(err)
+	}
+	claimLegacyRemoved()
+	if text, isErr := f.weLinkSend(t, f.token(t), "catalog-off"); !isErr || !strings.Contains(text, "does not belong") {
+		t.Fatalf("catalog-off send = %v %s", isErr, text)
+	}
+	if _, err := testPool.Exec(context.Background(), `DELETE FROM workspace_app_setting WHERE workspace_id = $1`, testWorkspaceID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Revoked app: the migration marker keeps the legacy path off, and an
+	// in-flight legacy credential is refused by the endpoint gate.
+	f.putAgentApps(t, testUserID, []map[string]string{})
+	claimLegacyRemoved()
+	if _, err := testPool.Exec(context.Background(), `
+		UPDATE issue SET assignee_type = 'agent', assignee_id = $2 WHERE id = $1`, f.issueID, f.agentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(context.Background(), `
+		UPDATE agent_task_queue
+		SET dispatched_at = now(), initiator_user_id = $2,
+		    trigger_evidence_kind = 'issue_assignment', trigger_evidence_ref_id = $3
+		WHERE id = $1`, f.taskID, testUserID, f.issueID); err != nil {
+		t.Fatal(err)
+	}
+	token := welinkMCPTokenForTask(t, f.taskID)
+	if isErr, got := welinkAppLegacyCall(t, f, token, "welink_send_notification", map[string]any{"title": "revoked", "content": "x"}); !isErr || got["code"] != "welink_app_revoked" {
+		t.Fatalf("legacy send after revoke = %v %v", isErr, got)
+	}
+	if isErr, got := welinkAppLegacyCall(t, f, token, "welink_get_delivery", map[string]any{"delivery_id": "11111111-2222-4333-8444-555555555551"}); !isErr || got["code"] != "welink_app_revoked" {
+		t.Fatalf("legacy query after revoke = %v %v", isErr, got)
+	}
+
+	// Downgraded to read: legacy send is refused, query is allowed by the read gate.
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "read"}})
+	claimLegacyRemoved()
+	if isErr, got := welinkAppLegacyCall(t, f, token, "welink_send_notification", map[string]any{"title": "read", "content": "x"}); !isErr || got["code"] != "welink_read_only" {
+		t.Fatalf("legacy send after downgrade = %v %v", isErr, got)
+	}
+	if _, got := welinkAppLegacyCall(t, f, token, "welink_get_delivery", map[string]any{"delivery_id": "11111111-2222-4333-8444-555555555551"}); got["code"] == "welink_read_only" || got["code"] == "welink_app_revoked" {
+		t.Fatalf("legacy query after downgrade = %v", got)
+	}
+
+	// Legacy credential with an untrusted attribution source is refused (the
+	// broker revalidation fails closed before the tool runs).
+	if _, err := testPool.Exec(context.Background(), `UPDATE agent_task_queue SET originator_source = '' WHERE id = $1`, f.taskID); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "welink_send_notification", "arguments": map[string]any{"title": "empty-source", "content": "x"}}})
+	req := httptest.NewRequest(http.MethodPost, "https://multica.test/api/welink/mcp", bytes.NewReader(body))
+	req.TLS = &tls.ConnectionState{}
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	f.h.WelinkMCP(w, req)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "identity_unverified") {
+		t.Fatalf("legacy send with empty source = %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestWelinkApp_NeedsFollowStateIsConsistent(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+	if _, err := testPool.Exec(context.Background(), `UPDATE welink_user_binding SET status = 'needs_follow' WHERE user_id = $1`, testUserID); err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ := f.gateway(t, f.token(t), "apps_list", map[string]any{})
+	var list struct {
+		Apps []struct {
+			App         string `json:"app"`
+			Status      string `json:"status"`
+			NeedsFollow bool   `json:"needs_follow"`
+		} `json:"apps"`
+	}
+	if err := json.Unmarshal([]byte(text), &list); err != nil || len(list.Apps) != 1 || list.Apps[0].App != "welink" || list.Apps[0].Status != "not_connected" || !list.Apps[0].NeedsFollow {
+		t.Fatalf("apps_list needs_follow = %v %s", err, text)
+	}
+	if text, isErr := f.weLinkSend(t, f.token(t), "needs-follow"); !isErr || !strings.Contains(text, "welink_needs_follow") {
+		t.Fatalf("needs_follow send = %v %s", isErr, text)
+	}
+	// Query still lets the member inspect an existing delivery and reports the state.
+	result, err := welink.EnqueueAgentNotification(context.Background(), testPool, welink.Config{UpstreamMode: welink.ModeMock}, welink.AgentNotificationInput{
+		WorkspaceID: testWorkspaceID, RecipientUserID: testUserID, AgentID: f.agentID, TaskID: f.taskID,
+		IdempotencyKey: "needs-follow-query", Message: welink.Message{Title: "t", Content: "c"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, text, isErr := f.gateway(t, f.token(t), "apps_run_tool", map[string]any{
+		"tool": welinkapp.ToolGetDelivery, "arguments": map[string]any{"delivery_id": result.ID},
+	})
+	var view map[string]any
+	_ = json.Unmarshal([]byte(text), &view)
+	if isErr || view["binding_status"] != "needs_follow" || view["binding_note"] == nil {
+		t.Fatalf("needs_follow query = %v %s", isErr, text)
+	}
+	// Reconnecting clears the state and restores sending.
+	f.bindWelink(t, testUserID, "wl-owner")
+	if text, isErr := f.weLinkSend(t, f.token(t), "after-reconnect"); isErr {
+		t.Fatalf("send after reconnect = %v %s", isErr, text)
+	}
+}
+
+func TestWelinkApp_SameKeyRetryCountsCallsNotDeliveries(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+
+	var deliveryID string
+	for i := 0; i < 3; i++ {
+		_, text, isErr := f.gateway(t, f.token(t), "apps_run_tool", map[string]any{
+			"tool": welinkapp.ToolSend,
+			"arguments": map[string]any{
+				"title": "同键重试", "content": "同一消息", "idempotency_key": "retry-key",
+			},
+		})
+		if isErr {
+			t.Fatalf("send %d: %s", i, text)
+		}
+		var sent map[string]any
+		if err := json.Unmarshal([]byte(text), &sent); err != nil {
+			t.Fatal(err)
+		}
+		id, _ := sent["delivery_id"].(string)
+		if deliveryID == "" {
+			deliveryID = id
+		} else if id != deliveryID {
+			t.Fatalf("delivery id changed on retry: %s != %s", id, deliveryID)
+		}
+		if i > 0 && sent["duplicate"] != true {
+			t.Fatalf("retry %d duplicate = %v", i, sent["duplicate"])
+		}
+	}
+	// A query is a call too, but adds no delivery.
+	if _, text, isErr := f.gateway(t, f.token(t), "apps_run_tool", map[string]any{
+		"tool": welinkapp.ToolGetDelivery, "arguments": map[string]any{"delivery_id": deliveryID},
+	}); isErr {
+		t.Fatalf("query: %s", text)
+	}
+	var calls, queues, links int
+	testPool.QueryRow(context.Background(), `SELECT count(*) FROM app_tool_call WHERE workspace_id = $1 AND toolkit_slug = 'welink'`, testWorkspaceID).Scan(&calls)
+	testPool.QueryRow(context.Background(), `SELECT count(*) FROM welink_push_queue WHERE workspace_id = $1`, testWorkspaceID).Scan(&queues)
+	testPool.QueryRow(context.Background(), `SELECT count(*) FROM welink_app_call_delivery WHERE workspace_id = $1`, testWorkspaceID).Scan(&links)
+	if calls != 4 || queues != 1 || links != 3 {
+		t.Fatalf("calls=%d queues=%d links=%d, want 4/1/3 (one link per send call, one delivery)", calls, queues, links)
+	}
+	w := httptest.NewRecorder()
+	f.h.ListIssueAppCalls(w, appsReqAs(t, testUserID, http.MethodGet, "/api/app-calls?issue_id="+f.issueID, nil))
+	var resp struct {
+		Calls []IssueAppCallResponse `json:"calls"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	weLinkCalls := 0
+	uniqueDeliveries := map[string]bool{}
+	for _, call := range resp.Calls {
+		if call.ToolkitSlug != "welink" {
+			continue
+		}
+		weLinkCalls++
+		if call.DeliveryID != nil {
+			uniqueDeliveries[*call.DeliveryID] = true
+		}
+	}
+	if weLinkCalls != 4 || len(uniqueDeliveries) != 1 {
+		t.Fatalf("issue calls=%d unique deliveries=%d, want 4/1", weLinkCalls, len(uniqueDeliveries))
+	}
+}
+
+func TestWelinkApp_LinkFailureDoesNotDuplicateSend(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+	ctx := context.Background()
+	if _, err := testPool.Exec(ctx, `
+		CREATE OR REPLACE FUNCTION test_fail_welink_link() RETURNS trigger AS $$
+		BEGIN
+			IF NEW.workspace_id::text = '`+testWorkspaceID+`' THEN
+				RAISE EXCEPTION 'injected link failure';
+			END IF;
+			RETURN NEW;
+		END $$ LANGUAGE plpgsql`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(ctx, `CREATE TRIGGER test_fail_welink_link BEFORE INSERT ON welink_app_call_delivery FOR EACH ROW EXECUTE FUNCTION test_fail_welink_link()`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DROP TRIGGER IF EXISTS test_fail_welink_link ON welink_app_call_delivery`)
+		testPool.Exec(context.Background(), `DROP FUNCTION IF EXISTS test_fail_welink_link()`)
+	})
+
+	send := func() (string, bool) {
+		_, text, isErr := f.gateway(t, f.token(t), "apps_run_tool", map[string]any{
+			"tool": welinkapp.ToolSend,
+			"arguments": map[string]any{
+				"title": "关联失败", "content": "不重复发送", "idempotency_key": "link-fail-key",
+			},
+		})
+		return text, isErr
+	}
+	text, isErr := send()
+	if isErr {
+		t.Fatalf("send with link failure: %s", text)
+	}
+	var first map[string]any
+	_ = json.Unmarshal([]byte(text), &first)
+	deliveryID, _ := first["delivery_id"].(string)
+	var queues, links, calls int
+	testPool.QueryRow(ctx, `SELECT count(*) FROM welink_push_queue WHERE workspace_id = $1`, testWorkspaceID).Scan(&queues)
+	testPool.QueryRow(ctx, `SELECT count(*) FROM welink_app_call_delivery WHERE workspace_id = $1`, testWorkspaceID).Scan(&links)
+	testPool.QueryRow(ctx, `SELECT count(*) FROM app_tool_call WHERE workspace_id = $1 AND outcome = 'ok'`, testWorkspaceID).Scan(&calls)
+	if queues != 1 || links != 0 || calls != 1 {
+		t.Fatalf("after link failure queues=%d links=%d calls=%d, want 1/0/1", queues, links, calls)
+	}
+	// Drop the failure, retry the same key: no second delivery, and the new call links.
+	if _, err := testPool.Exec(ctx, `DROP TRIGGER test_fail_welink_link ON welink_app_call_delivery`); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr = send()
+	if isErr {
+		t.Fatalf("retry after link failure: %s", text)
+	}
+	var second map[string]any
+	_ = json.Unmarshal([]byte(text), &second)
+	if second["delivery_id"] != deliveryID || second["duplicate"] != true {
+		t.Fatalf("retry result = %v, want duplicate of %s", second, deliveryID)
+	}
+	testPool.QueryRow(ctx, `SELECT count(*) FROM welink_push_queue WHERE workspace_id = $1`, testWorkspaceID).Scan(&queues)
+	testPool.QueryRow(ctx, `SELECT count(*) FROM welink_app_call_delivery WHERE workspace_id = $1`, testWorkspaceID).Scan(&links)
+	testPool.QueryRow(ctx, `SELECT count(*) FROM app_tool_call WHERE workspace_id = $1 AND outcome = 'ok'`, testWorkspaceID).Scan(&calls)
+	if queues != 1 || links != 1 || calls != 2 {
+		t.Fatalf("after retry queues=%d links=%d calls=%d, want 1/1/2", queues, links, calls)
+	}
+}
+
 func TestWelinkApp_PersistedModeSurvivesConfigSwitch(t *testing.T) {
 	f := newWelinkAppsFixture(t)
 	f.bindWelink(t, testUserID, "wl-owner")
@@ -467,7 +816,7 @@ func TestWelinkApp_PersistedModeSurvivesConfigSwitch(t *testing.T) {
 		SenderConfig: welink.Config{UpstreamMode: welink.ModeReal},
 		Issues:       testHandler,
 	})
-	view, err := realService.Get(ctx, welinkapp.CallInput{WorkspaceID: testWorkspaceID, UserID: testUserID, OriginatorSource: "direct_human"}, result.ID)
+	view, err := realService.Get(ctx, welinkapp.CallInput{WorkspaceID: testWorkspaceID, UserID: testUserID, TaskID: f.taskID}, result.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,11 +830,255 @@ func TestWelinkApp_PersistedModeSurvivesConfigSwitch(t *testing.T) {
 	if _, err := testPool.Exec(ctx, `UPDATE welink_delivery_log SET upstream_mode = NULL WHERE queue_id = $1`, result.ID); err != nil {
 		t.Fatal(err)
 	}
-	view, err = realService.Get(ctx, welinkapp.CallInput{WorkspaceID: testWorkspaceID, UserID: testUserID, OriginatorSource: "direct_human"}, result.ID)
+	view, err = realService.Get(ctx, welinkapp.CallInput{WorkspaceID: testWorkspaceID, UserID: testUserID, TaskID: f.taskID}, result.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if view["status"] != "sent_unknown" || view["upstream_mode"] != "unknown" || view["simulated"] != false {
 		t.Fatalf("historical unknown view = %v", view)
+	}
+}
+
+func appsReqAsWS(t *testing.T, userID, workspaceID, method, path string, body any) *http.Request {
+	t.Helper()
+	req := newRequestAs(userID, method, path, body)
+	member, err := testHandler.Queries.GetMemberByUserAndWorkspace(context.Background(), db.GetMemberByUserAndWorkspaceParams{
+		UserID: util.MustParseUUID(userID), WorkspaceID: util.MustParseUUID(workspaceID),
+	})
+	if err != nil {
+		t.Fatalf("load member %s in %s: %v", userID, workspaceID, err)
+	}
+	return req.WithContext(middleware.SetMemberContext(req.Context(), workspaceID, member))
+}
+
+func TestWelinkApp_TwoWorkspacesTwoUsers(t *testing.T) {
+	f := newWelinkAppsFixture(t)
+	otherWS := dbfx.Workspace(t, "WeLink other", "welink-other-"+fmt.Sprint(time.Now().UnixNano()), testutil.Cols{"issue_prefix": "WLO"})
+	dbfx.Member(t, otherWS, testUserID, "owner")
+	dbfx.Member(t, otherWS, f.member, "member")
+	f.bindWelink(t, testUserID, "wl-owner")
+	f.bindWelink(t, f.member, "wl-member")
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+
+	// Binding is user-scoped: the same member is connected in the other workspace without re-binding.
+	w := httptest.NewRecorder()
+	f.h.GetAppsOverview(w, appsReqAsWS(t, testUserID, otherWS, http.MethodGet, "/api/apps", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("other workspace overview = %d %s", w.Code, w.Body.String())
+	}
+	var overview AppsOverviewResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &overview); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range overview.Personal {
+		if row.ToolkitSlug == "welink" && row.Status == "active" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("other workspace does not reuse the binding: %+v", overview.Personal)
+	}
+
+	// Send in workspace A, then query from a run in workspace B: not found.
+	text, isErr := f.weLinkSend(t, f.token(t), "workspace-a")
+	if isErr {
+		t.Fatalf("send in A: %s", text)
+	}
+	var sent map[string]any
+	_ = json.Unmarshal([]byte(text), &sent)
+	deliveryID, _ := sent["delivery_id"].(string)
+
+	otherRuntime := dbfx.Runtime(t, "welink-other-runtime", testutil.Cols{"workspace_id": otherWS, "owner_id": testUserID})
+	otherAgent := dbfx.Agent(t, "Other WeLink agent", otherRuntime, testutil.Cols{
+		"workspace_id": otherWS, "owner_id": testUserID, "permission_mode": "public_to", "visibility": "workspace",
+	})
+	otherTask := dbfx.Task(t, otherAgent, testutil.Cols{
+		"runtime_id": otherRuntime, "status": "running", "dispatched_at": testutil.Raw("now()"),
+		"originator_user_id": testUserID, "initiator_user_id": testUserID, "accountable_user_id": testUserID,
+		"originator_source": "direct_human",
+	})
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM agent_task_queue WHERE id = $1`, otherTask)
+		testPool.Exec(context.Background(), `DELETE FROM agent WHERE id = $1`, otherAgent)
+		testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, otherRuntime)
+	})
+	svc := welinkapp.New(welinkapp.Config{DB: testPool, Tx: testPool, SenderConfig: welink.Config{UpstreamMode: welink.ModeMock}, Issues: f.h})
+	if _, err := svc.Get(context.Background(), welinkapp.CallInput{WorkspaceID: otherWS, UserID: testUserID, AgentID: otherAgent, TaskID: otherTask}, deliveryID); err == nil || !strings.Contains(err.Error(), "No delivery") {
+		t.Fatalf("cross-workspace query = %v, want delivery_not_found", err)
+	}
+	// Another member in the same workspace also cannot read it.
+	_, text, isErr = f.gateway(t, f.token(t), "apps_run_tool", map[string]any{
+		"tool": welinkapp.ToolGetDelivery, "arguments": map[string]any{"delivery_id": deliveryID},
+	})
+	if isErr {
+		t.Fatalf("owner query: %s", text)
+	}
+}
+
+type welinkEntryFixture struct {
+	*autopilotAppsFixture
+}
+
+func newWelinkEntryFixture(t *testing.T) *welinkEntryFixture {
+	t.Helper()
+	f := newAutopilotAppsFixture(t)
+	f.h.ConnectedApps.SetWeLink(welinkapp.New(welinkapp.Config{
+		DB:           testPool,
+		Tx:           testPool,
+		SenderConfig: welink.Config{UpstreamMode: welink.ModeMock},
+		Issues:       f.h,
+	}))
+	t.Cleanup(func() {
+		ctx := context.Background()
+		testPool.Exec(ctx, `DELETE FROM welink_app_call_delivery WHERE workspace_id = $1`, testWorkspaceID)
+		testPool.Exec(ctx, `DELETE FROM welink_delivery_log WHERE workspace_id = $1`, testWorkspaceID)
+		testPool.Exec(ctx, `DELETE FROM welink_push_queue WHERE workspace_id = $1`, testWorkspaceID)
+		testPool.Exec(ctx, `DELETE FROM welink_user_binding WHERE user_id = ANY($1::uuid[])`, []string{testUserID, f.member})
+		testPool.Exec(ctx, `DELETE FROM welink_agent_migration WHERE workspace_id = $1`, testWorkspaceID)
+	})
+	return &welinkEntryFixture{autopilotAppsFixture: f}
+}
+
+func (f *welinkEntryFixture) assertGatewayOnly(t *testing.T, claimed AgentTaskResponse, expected string) string {
+	t.Helper()
+	var parsed struct {
+		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(claimed.Agent.McpConfig, &parsed); err != nil {
+		t.Fatalf("mcp_config: %v (%s)", err, claimed.Agent.McpConfig)
+	}
+	if _, ok := parsed.MCPServers[connectedapps.GatewayServerName]; !ok {
+		t.Fatalf("mcp_config missing multica_apps: %s", claimed.Agent.McpConfig)
+	}
+	if _, legacy := parsed.MCPServers["welink-notify"]; legacy {
+		t.Fatalf("legacy weLink server mounted alongside the gateway: %s", claimed.Agent.McpConfig)
+	}
+	app, ok := findClaimedApp(claimed.ConnectedApps, "welink")
+	if !ok || app.AccountStatus != "connected" || app.Provider != connectedapps.Provider {
+		t.Fatalf("claimed connected apps = %+v (found=%v), want connected welink via multica", claimed.ConnectedApps, ok)
+	}
+	if expected != "" && uuidToString(parseUUID(expected)) != expected {
+		t.Fatalf("unexpected expected id %q", expected)
+	}
+	token := extractGatewayBearerToken(t, claimed.Agent.McpConfig)
+	text, isErr := f.weLinkSend(t, token, "entry")
+	if isErr {
+		t.Fatalf("gateway send: %s", text)
+	}
+	var sent map[string]any
+	_ = json.Unmarshal([]byte(text), &sent)
+	deliveryID, _ := sent["delivery_id"].(string)
+	if deliveryID == "" {
+		t.Fatalf("send result = %s", text)
+	}
+	var source, recipient, initiator, agentID, taskID string
+	if err := testPool.QueryRow(context.Background(), `
+		SELECT source, recipient_id::text, initiator_user_id::text, agent_id::text, task_id::text
+		FROM welink_push_queue WHERE id = $1`, deliveryID).Scan(&source, &recipient, &initiator, &agentID, &taskID); err != nil {
+		t.Fatal(err)
+	}
+	if source != "agent" || recipient != expected || initiator != expected || agentID != f.agentID || taskID != claimed.ID {
+		t.Fatalf("queue row = source=%s recipient=%s initiator=%s agent=%s task=%s", source, recipient, initiator, agentID, taskID)
+	}
+	var calls, links int
+	testPool.QueryRow(context.Background(), `SELECT count(*) FROM app_tool_call WHERE task_id = $1 AND toolkit_slug = 'welink' AND outcome = 'ok'`, claimed.ID).Scan(&calls)
+	testPool.QueryRow(context.Background(), `SELECT count(*) FROM welink_app_call_delivery WHERE delivery_id = $1`, deliveryID).Scan(&links)
+	if calls != 1 || links != 1 {
+		t.Fatalf("audit calls=%d links=%d, want 1/1", calls, links)
+	}
+	return deliveryID
+}
+
+func TestWelinkEntry_ChatTaskAutomationUseGateway(t *testing.T) {
+	f := newWelinkEntryFixture(t)
+	f.bindWelink(t, testUserID, "wl-owner")
+	f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": "welink", "account_scope": "personal", "level": "write"}})
+	ctx := context.Background()
+
+	// Chat entry: a member's chat message enqueues the run.
+	chatID := dbfx.Insert(t, "chat_session", testutil.Cols{
+		"workspace_id": testWorkspaceID, "agent_id": f.agentID, "creator_id": testUserID,
+		"title": "WeLink chat", "runtime_id": f.runtimeID,
+	})
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM chat_message WHERE chat_session_id = $1`, chatID)
+		testPool.Exec(context.Background(), testutil.DeleteTasksWhere(`chat_session_id = $1`), chatID)
+		testPool.Exec(context.Background(), `DELETE FROM chat_session WHERE id = $1`, chatID)
+	})
+	session, err := f.h.Queries.GetChatSession(ctx, parseUUID(chatID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := f.h.Queries.GetAgent(ctx, parseUUID(f.agentID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.TaskService.SendDirectChatMessage(ctx, session, agent, parseUUID(testUserID), "send my briefing", nil, "member", parseUUID(testUserID)); err != nil {
+		t.Fatalf("SendDirectChatMessage: %v", err)
+	}
+	chatClaimed := f.claimNextTask(t)
+	f.assertGatewayOnly(t, chatClaimed, testUserID)
+	if _, err := testPool.Exec(ctx, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, chatClaimed.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Task entry: an issue assigned to the agent, enqueued by a member actor.
+	issue := dbfx.Issue(t, "WeLink task entry", testutil.Cols{
+		"workspace_id": testWorkspaceID, "creator_id": testUserID, "assignee_type": "agent", "assignee_id": f.agentID,
+	})
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), testutil.DeleteTasksWhere(`issue_id = $1`), issue)
+		testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, issue)
+	})
+	issueRow, err := f.h.Queries.GetIssue(ctx, parseUUID(issue))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.TaskService.EnqueueTaskForIssueByActor(ctx, issueRow, parseUUID(testUserID)); err != nil {
+		t.Fatalf("EnqueueTaskForIssueByActor: %v", err)
+	}
+	taskClaimed := f.claimNextTask(t)
+	f.assertGatewayOnly(t, taskClaimed, testUserID)
+	if _, err := testPool.Exec(ctx, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, taskClaimed.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Automation entry: a real schedule trigger created by the member.
+	ap := f.createRunOnlyAutopilot(t, "WeLink automation", testUserID)
+	triggerID := f.createTrigger(t, uuidToString(ap.ID), "schedule", testUserID)
+	run, err := f.apSvc.DispatchAutopilot(ctx, ap, triggerID, "schedule", nil)
+	if err != nil {
+		t.Fatalf("DispatchAutopilot(schedule): %v", err)
+	}
+	autoClaimed := f.claimNextTask(t)
+	if autoClaimed.ID != uuidToString(run.TaskID) {
+		t.Fatalf("claimed task = %s, want %s", autoClaimed.ID, uuidToString(run.TaskID))
+	}
+	f.assertGatewayOnly(t, autoClaimed, testUserID)
+	if _, err := testPool.Exec(ctx, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, autoClaimed.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A trigger created by an unbound member sends only to that member, never to the autopilot creator.
+	otherTrigger := f.createTrigger(t, uuidToString(ap.ID), "schedule", f.member)
+	otherRun, err := f.apSvc.DispatchAutopilot(ctx, ap, otherTrigger, "schedule", nil)
+	if err != nil {
+		t.Fatalf("DispatchAutopilot(other): %v", err)
+	}
+	otherClaimed := f.claimNextTask(t)
+	if otherClaimed.ID != uuidToString(otherRun.TaskID) {
+		t.Fatalf("claimed other task = %s, want %s", otherClaimed.ID, uuidToString(otherRun.TaskID))
+	}
+	if app, ok := findClaimedApp(otherClaimed.ConnectedApps, "welink"); !ok || app.AccountStatus != "not_connected" {
+		t.Fatalf("other trigger welink = %+v (found=%v), want not_connected", app, ok)
+	}
+	otherToken := extractGatewayBearerToken(t, otherClaimed.Agent.McpConfig)
+	_, text, isErr := f.gateway(t, otherToken, "apps_run_tool", map[string]any{
+		"tool":      welinkapp.ToolSend,
+		"arguments": map[string]any{"title": "member trigger", "content": "x"},
+	})
+	if !isErr || !strings.Contains(text, "welink_not_bound") {
+		t.Fatalf("other trigger send = %v %s", isErr, text)
 	}
 }

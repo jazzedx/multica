@@ -642,6 +642,9 @@ deleted_app_tool_calls AS (
 deleted_welink_app_call_deliveries AS (
     DELETE FROM welink_app_call_delivery WHERE workspace_id = $1
 ),
+deleted_welink_agent_migrations AS (
+    DELETE FROM welink_agent_migration WHERE workspace_id = $1
+),
 deleted_issue_environments AS (
     DELETE FROM issue_environment WHERE workspace_id = $1
 ),

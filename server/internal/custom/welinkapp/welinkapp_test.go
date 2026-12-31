@@ -45,6 +45,9 @@ func TestIsTrustedInitiator(t *testing.T) {
 		{"rule_owner", "u1", false, ""},
 		{"owner_fallback", "u1", false, ""},
 		{"unattributed", "u1", false, ""},
+		{"backfill", "u1", false, ""},
+		{"", "u1", false, ""},
+		{"unknown_source", "u1", false, ""},
 		{"direct_human", "", false, ""},
 	}
 	for _, c := range cases {
@@ -74,6 +77,24 @@ func TestDeliveryStatusUsesPersistedMode(t *testing.T) {
 	for _, c := range cases {
 		if got := DeliveryStatus(c.status, c.attempts, c.lastErr, c.mode); got != c.want {
 			t.Errorf("DeliveryStatus(%q,%d,%q,%q) = %q, want %q", c.status, c.attempts, c.lastErr, c.mode, got, c.want)
+		}
+	}
+}
+
+func TestBindingStateOf(t *testing.T) {
+	cases := []struct {
+		binding *welink.UserBinding
+		want    BindingState
+	}{
+		{nil, BindingUnbound},
+		{&welink.UserBinding{Status: welink.BindingStatusUnbound, WelinkUserID: "wl-1"}, BindingUnbound},
+		{&welink.UserBinding{Status: welink.BindingStatusBound, WelinkUserID: ""}, BindingUnbound},
+		{&welink.UserBinding{Status: welink.BindingStatusBound, WelinkUserID: "wl-1"}, BindingBound},
+		{&welink.UserBinding{Status: welink.BindingStatusNeedsFollow, WelinkUserID: "wl-1"}, BindingNeedsFollow},
+	}
+	for _, c := range cases {
+		if got := BindingStateOf(c.binding); got != c.want {
+			t.Errorf("BindingStateOf(%+v) = %q, want %q", c.binding, got, c.want)
 		}
 	}
 }

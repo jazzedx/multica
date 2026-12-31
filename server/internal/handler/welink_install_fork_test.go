@@ -539,3 +539,45 @@ func TestWelinkBinding_LightappEntryAndBind(t *testing.T) {
 		t.Error("entry page leaks the app secret")
 	}
 }
+
+func TestWelinkBind_ReplaceKeepsOldBindingOnFailure(t *testing.T) {
+	f := newWelinkInstallFixture(t, "replace")
+	ctx := context.Background()
+	if err := welink.UpsertBinding(ctx, testPool, f.otherMember, "wl-old", "oauth", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// A failed lookup leaves the existing binding untouched.
+	good := testHandler.WelinkReal
+	testHandler.WelinkReal = welink.NewRealUpstream(welink.RealConfig{
+		BaseURL: "http://127.0.0.1:1",
+		Credentials: func(context.Context) (string, string, error) {
+			return "test-app-id", "test-app-secret", nil
+		},
+	})
+	w := httptest.NewRecorder()
+	testHandler.BindWelinkEmployeeNo(w, newRequestAs(f.otherMember, http.MethodPost, "/api/welink/bind/employee-no", EmployeeNoBindingRequest{EmployeeNo: "E001"}))
+	testHandler.WelinkReal = good
+	if w.Code == http.StatusOK {
+		t.Fatalf("failed lookup unexpectedly succeeded: %s", w.Body.String())
+	}
+	binding, err := welink.LoadBinding(ctx, testPool, f.otherMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if binding == nil || binding.WelinkUserID != "wl-old" || binding.Status != welink.BindingStatusBound {
+		t.Fatalf("binding after failed replace = %+v", binding)
+	}
+	// A successful lookup replaces the binding in place.
+	w = httptest.NewRecorder()
+	testHandler.BindWelinkEmployeeNo(w, newRequestAs(f.otherMember, http.MethodPost, "/api/welink/bind/employee-no", EmployeeNoBindingRequest{EmployeeNo: "E001"}))
+	if w.Code != http.StatusOK {
+		t.Fatalf("replace status = %d: %s", w.Code, w.Body.String())
+	}
+	binding, err = welink.LoadBinding(ctx, testPool, f.otherMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if binding == nil || binding.WelinkUserID != "wl-emp-7" || binding.Status != welink.BindingStatusBound {
+		t.Fatalf("binding after successful replace = %+v", binding)
+	}
+}

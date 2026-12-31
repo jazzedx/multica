@@ -331,7 +331,7 @@ func ToolList() []map[string]any {
 		{
 			"name": ToolGetDelivery,
 			"description": "Check the current state of a WeLink notification sent by this run's initiating member. " +
-				"States: queued or retrying (waiting for delivery), accepted (the real WeLink upstream accepted the message; this does not mean the recipient read it), simulated (mock upstream recorded it locally and nothing was sent to WeLink), failed, expired.",
+				"States: queued or retrying (waiting for delivery), accepted (WeLink has received the notification; whether the user has read it cannot be determined), simulated (mock upstream recorded it locally and nothing was sent to WeLink), failed, expired.",
 			"inputSchema": map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
