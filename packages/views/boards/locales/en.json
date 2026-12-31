@@ -331,6 +331,8 @@
       "headline_share_only": "Main bottleneck: {{stage}} — {{share}}% of all time ({{avg}} average per task)",
       "stage_empty": "No task duration in the current range.",
       "empty": "No tasks match the current filters.",
+      "search_placeholder": "Search task title or content",
+      "search_clear": "Clear search",
       "axis": "Timeline",
       "gantt_aria": "Task delivery timeline",
       "row_meta": "{{total}} total · bottleneck {{stage}}",

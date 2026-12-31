@@ -160,6 +160,7 @@ SELECT
     i.id,
     i.number,
     i.title,
+    COALESCE(i.description, '')::text AS description,
     i.status,
     i.assignee_type,
     i.assignee_id,
@@ -192,6 +193,7 @@ type ListCollaborationIssuesRow struct {
 	ID               pgtype.UUID        `json:"id"`
 	Number           int32              `json:"number"`
 	Title            string             `json:"title"`
+	Description      string             `json:"description"`
 	Status           string             `json:"status"`
 	AssigneeType     pgtype.Text        `json:"assignee_type"`
 	AssigneeID       pgtype.UUID        `json:"assignee_id"`
@@ -246,6 +248,7 @@ func (q *Queries) ListCollaborationIssues(ctx context.Context, arg ListCollabora
 			&i.ID,
 			&i.Number,
 			&i.Title,
+			&i.Description,
 			&i.Status,
 			&i.AssigneeType,
 			&i.AssigneeID,

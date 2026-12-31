@@ -71,6 +71,17 @@ export function filterWorkflowRows(
   );
 }
 
+/** Rows whose task title, identifier or content contains the search text. */
+export function filterTaskRowsBySearch(rows: TaskRow[], query: string): TaskRow[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return rows;
+  return rows.filter(({ issue }) =>
+    issue.identifier.toLowerCase().includes(needle) ||
+    issue.title.toLowerCase().includes(needle) ||
+    (issue.description ?? "").toLowerCase().includes(needle),
+  );
+}
+
 export type FlowStatRow =
   | {
       kind: "step";

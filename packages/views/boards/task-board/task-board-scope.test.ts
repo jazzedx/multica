@@ -4,7 +4,12 @@ import type { Collaboration } from "@multica/core/collaboration";
 import type { IssueWorkflow } from "@multica/core/types";
 import { buildTaskRows, indexCollaboration } from "../boards-model";
 import { boardCalendar } from "../board-calendar";
-import { filterWorkflowRows, workflowScopeFromParam, workflowScopeToParam } from "./task-board-scope";
+import {
+  filterTaskRowsBySearch,
+  filterWorkflowRows,
+  workflowScopeFromParam,
+  workflowScopeToParam,
+} from "./task-board-scope";
 import { buildFlowMetrics, isOpenTask, isStaleTask } from "./task-flow-stats";
 import { buildTaskTrendBuckets } from "./task-stats-data";
 
@@ -47,6 +52,7 @@ function board() {
       id,
       title: id,
       identifier: id,
+      description: id === "b" ? "交付正文 marker" : "",
       status,
       status_category,
       project_id,
@@ -86,6 +92,14 @@ describe("workflow activity scope", () => {
     expect(base.filter((r) => isStaleTask(r, now)).map((r) => r.id)).toEqual(["b"]);
     const next = filterWorkflowRows(rows, workflowScopeFromParam("second", workflows), workflows, projects);
     expect(next.map((r) => r.id).sort()).toEqual(["a", "c"]);
+  });
+  it("filters tasks by title, identifier and content, ignoring case and surrounding space", () => {
+    const { rows } = board();
+    expect(filterTaskRowsBySearch(rows, "   ").map((r) => r.id)).toEqual(rows.map((r) => r.id));
+    expect(filterTaskRowsBySearch(rows, "marker").map((r) => r.id)).toEqual(["b"]);
+    expect(filterTaskRowsBySearch(rows, " 交付正文 ").map((r) => r.id)).toEqual(["b"]);
+    expect(filterTaskRowsBySearch(rows, "C").map((r) => r.id)).toEqual(["c"]);
+    expect(filterTaskRowsBySearch(rows, "missing")).toEqual([]);
   });
   it("uses one filtered set for the table and trend, skips cancelled runs, and follows local midnight", () => {
     const { rows, index } = board();

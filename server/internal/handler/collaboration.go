@@ -54,6 +54,7 @@ type CollaborationIssue struct {
 	ID             string  `json:"id"`
 	Identifier     string  `json:"identifier"`
 	Title          string  `json:"title"`
+	Description    string  `json:"description"`
 	Status         string  `json:"status"`
 	StatusCategory string  `json:"status_category"`
 	AssigneeType   *string `json:"assignee_type"`
@@ -346,6 +347,7 @@ func (h *Handler) GetCollaboration(w http.ResponseWriter, r *http.Request) {
 			ID:             uuidToString(issue.ID),
 			Identifier:     prefix + "-" + strconv.Itoa(int(issue.Number)),
 			Title:          issue.Title,
+			Description:    issue.Description,
 			Status:         issue.Status,
 			StatusCategory: issuestatus.WireCategory(issue.Status, statusResolver.Category(r.Context(), h.Queries, issue.Status)),
 			AssigneeType:   textToPtr(issue.AssigneeType),

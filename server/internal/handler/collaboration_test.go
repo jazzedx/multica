@@ -80,7 +80,9 @@ func TestGetCollaboration(t *testing.T) {
 	dbfx.SquadMember(t, squadID, "agent", leader)
 	dbfx.SquadMember(t, squadID, "agent", worker)
 
-	root := dbfx.Issue(t, "collaboration root", testutil.Cols{"assignee_type": "squad", "assignee_id": squadID})
+	root := dbfx.Issue(t, "collaboration root", testutil.Cols{
+		"assignee_type": "squad", "assignee_id": squadID, "description": "collaboration root body",
+	})
 	child := dbfx.Issue(t, "collaboration child", testutil.Cols{"parent_issue_id": root})
 	// Never run on: it is in the snapshot because it is part of the tree.
 	sibling := dbfx.Issue(t, "collaboration sibling", testutil.Cols{"parent_issue_id": root, "status": "done"})
@@ -189,6 +191,9 @@ func TestGetCollaboration(t *testing.T) {
 	if got, _ := collaborationIssueByID(snapshot, child); got.ParentIssueID == nil || *got.ParentIssueID != root {
 		t.Errorf("child issue parent = %v, want %s", got.ParentIssueID, root)
 	}
+	if got, _ := collaborationIssueByID(snapshot, root); got.Description != "collaboration root body" {
+		t.Errorf("root issue description = %q, want the issue body", got.Description)
+	}
 	// The person behind an issue's first run; nobody is behind the worker's.
 	if got, _ := collaborationIssueByID(snapshot, root); got.RequesterID == nil || *got.RequesterID != testUserID {
 		t.Errorf("root issue requester = %v, want %s", got.RequesterID, testUserID)
@@ -242,6 +247,10 @@ func TestGetCollaborationRestrictsPrivateProjectRuns(t *testing.T) {
 	f := newPrivateProjectFixture(t)
 	runtimeID := handlerTestRuntimeID(t)
 	agent := createHandlerTestAgent(t, "collaboration-private-agent", []byte(`{}`))
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE issue SET description = $1 WHERE id = $2`, f.marker+" secret body", f.secretIssue); err != nil {
+		t.Fatalf("set secret issue description: %v", err)
+	}
 	secretRun := dbfx.Task(t, agent, testutil.Cols{
 		"runtime_id": runtimeID, "issue_id": f.secretIssue, "status": "running",
 		"originator_user_id": f.insider, "accountable_user_id": f.insider, "started_at": testutil.Raw("now()"),
@@ -260,7 +269,8 @@ func TestGetCollaborationRestrictsPrivateProjectRuns(t *testing.T) {
 	resp := collaborationAsForTest(t, f.outsider, "").Want(http.StatusOK)
 	resp.JSON(&outside)
 	for what, secret := range map[string]string{
-		"issue": f.secretIssue, "issue title": f.marker + " secret", "requester": f.insider, "tool": "secret_tool",
+		"issue": f.secretIssue, "issue title": f.marker + " secret", "issue body": f.marker + " secret body",
+		"requester": f.insider, "tool": "secret_tool",
 	} {
 		if strings.Contains(resp.Text(), secret) {
 			t.Fatalf("snapshot for an outsider names the private %s %q", what, secret)
@@ -290,8 +300,8 @@ func TestGetCollaborationRestrictsPrivateProjectRuns(t *testing.T) {
 	if got, ok := collaborationRunByID(inside, secretRun); !ok || got.Restricted || got.IssueID != f.secretIssue {
 		t.Errorf("run for a project member = %+v (present %v)", got, ok)
 	}
-	if _, ok := collaborationIssueByID(inside, f.secretIssue); !ok {
-		t.Errorf("private issue %s is missing from a project member's snapshot", f.secretIssue)
+	if got, ok := collaborationIssueByID(inside, f.secretIssue); !ok || got.Description != f.marker+" secret body" {
+		t.Errorf("private issue %s for a project member = %+v (present %v)", f.secretIssue, got, ok)
 	}
 }
 

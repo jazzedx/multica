@@ -7,6 +7,7 @@ import {
 import type { IssueWorkflow } from "@multica/core/types";
 import { BoardSelect } from "../../common/board-select";
 import { SegmentedToggle } from "../../common/segmented-toggle";
+import { IssueSearchField } from "../../issues/components/issue-search-field";
 import { useBoardsT } from "../i18n";
 import type { WorkflowScope } from "./task-board-scope";
 
@@ -16,12 +17,16 @@ export function TaskBoardToolbar({
   workflows,
   scope,
   onScopeChange,
+  search,
+  onSearchChange,
   windowHours,
   onWindowHoursChange,
 }: {
   workflows: readonly IssueWorkflow[] | undefined;
   scope: WorkflowScope;
   onScopeChange: (scope: WorkflowScope) => void;
+  search: string;
+  onSearchChange: (search: string) => void;
   windowHours: CollaborationWindow;
   onWindowHoursChange: (hours: CollaborationWindow) => void;
 }) {
@@ -51,6 +56,13 @@ export function TaskBoardToolbar({
         label={t(($) => $.task.workflow.label)}
         ariaLabel={t(($) => $.task.workflow.menu_title)}
         className="w-72 max-w-full"
+      />
+      <IssueSearchField
+        value={search}
+        onChange={onSearchChange}
+        placeholder={t(($) => $.task.delivery.search_placeholder)}
+        clearLabel={t(($) => $.task.delivery.search_clear)}
+        className="max-w-full"
       />
       <SegmentedToggle
         size="board"

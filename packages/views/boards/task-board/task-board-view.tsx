@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
@@ -26,6 +26,7 @@ import { buildTaskRows } from "../boards-model";
 import {
   workflowScopeFromParam,
   workflowScopeToParam,
+  filterTaskRowsBySearch,
   filterWorkflowRows,
   type WorkflowScope,
 } from "./task-board-scope";
@@ -59,6 +60,7 @@ export function TaskBoardView({
   onDetailEntry: (entry: TaskBoardEntry | null) => void;
 }) {
   const { t } = useBoardsT();
+  const [search, setSearch] = useState("");
   const wsId = useWorkspaceId() ?? "";
   const workflowsQuery = useQuery({ ...issueWorkflowListOptions(wsId), enabled: !!wsId });
   const projectsQuery = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
@@ -71,14 +73,18 @@ export function TaskBoardView({
     () => filterWorkflowRows(rows, workflowScope, workflows, projects),
     [rows, workflowScope, workflows, projects],
   );
+  const visibleTasks = useMemo(
+    () => filterTaskRowsBySearch(scopedTasks, search),
+    [scopedTasks, search],
+  );
   const order = useMemo(
     () => (index ? stageOrder(workflowScope, workflows, scopedTasks, index, categoryOf) : []),
     [categoryOf, index, scopedTasks, workflowScope, workflows],
   );
   const stageLabel = useCallback((statusKey: string) => statusLabel(statusKey) || statusKey, [statusLabel]);
   const chartData = useMemo(
-    () => (index ? buildDeliveryChart(scopedTasks, index, order, nowIso) : null),
-    [index, nowIso, order, scopedTasks],
+    () => (index ? buildDeliveryChart(visibleTasks, index, order, nowIso) : null),
+    [index, nowIso, order, visibleTasks],
   );
   const stageTones = useMemo(
     () => buildStageTones(order, chartData?.summary.stages ?? []),
@@ -143,6 +149,8 @@ export function TaskBoardView({
           workflows={workflows}
           scope={workflowScope}
           onScopeChange={onWorkflowScopeChange}
+          search={search}
+          onSearchChange={setSearch}
           windowHours={windowHours}
           onWindowHoursChange={onWindowHoursChange}
         />
