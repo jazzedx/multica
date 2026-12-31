@@ -32,7 +32,7 @@ import {
   type DeliveryChartData,
 } from "./task-delivery-chart-model";
 import { buildNormalizedDeliveryGanttSegments } from "./task-delivery-gantt-model";
-import { TaskDeliveryStageMatrix } from "./task-delivery-stage-matrix";
+import { TaskDeliveryStageSummary } from "./task-delivery-stage-summary";
 import { TaskDeliveryStageTable } from "./task-delivery-stage-table";
 import { stageTone } from "./task-stage-data";
 
@@ -68,7 +68,7 @@ export function TaskDeliveryGantt({
   const [focusStage, setFocusStage] = useState<string | null>(null);
   const [bottleneckMode, setBottleneckMode] = useState(false);
   const [hoverStage, setHoverStage] = useState<string | null>(null);
-  const [view, setView] = useState<"timeline" | "matrix">("timeline");
+  const [view, setView] = useState<"timeline" | "matrix">("matrix");
 
   const toneFor = useCallback(
     (statusKey: string) => stageTones.get(statusKey) ?? stageTone(order.length),
@@ -273,7 +273,7 @@ export function TaskDeliveryGantt({
 
         {summary.totalMs > 0 ? (
           <div className="space-y-2">
-            <TaskDeliveryStageMatrix
+            <TaskDeliveryStageSummary
               stages={summaryStages}
               stageTones={stageTones}
               stageLabel={stageLabel}

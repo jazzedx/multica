@@ -139,22 +139,21 @@ function rowButtons() {
 }
 
 describe("TaskDeliveryGantt", () => {
-  it("draws the dot-matrix share, total column and every task on the timeline", () => {
+  it("defaults to the stage matrix with aligned stages and total duration", () => {
     const { container } = setup();
     expect(screen.getByText("Task duration distribution")).toBeInTheDocument();
     expect(screen.queryByText(/Main bottleneck/)).toBeNull();
-    expect(container.querySelectorAll("[data-stage]")).toHaveLength(240);
-    expect(screen.getByText("Stage")).toBeInTheDocument();
-    expect(screen.getByText("Share")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Task stage duration matrix" })).toBeInTheDocument();
+    expect(container.querySelector('[data-task="a"][data-stage="review"]')).toHaveTextContent("83%");
+    expect(screen.getAllByRole("button", { name: "Review 34%" })).toHaveLength(2);
     expect(screen.getByText("Total")).toBeInTheDocument();
     expect(screen.getByText("1d")).toBeInTheDocument();
     expect(rowButtons().map((button) => button.getAttribute("aria-label")?.split(" ")[0])).toEqual(["B", "A", "C"]);
-    expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toBeNull();
-    expect(container.querySelector('[data-gantt-segment="b:dev:0"]')).not.toBeNull();
   });
 
   it("highlights each task's bottleneck stage when bottleneck analysis is on", async () => {
     const { container } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Timeline" }));
     const toggle = screen.getByRole("button", { name: "Bottleneck analysis" });
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -175,6 +174,7 @@ describe("TaskDeliveryGantt", () => {
 
   it("focuses a stage, sorts tasks by its time and dims the rest", async () => {
     const { container } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Timeline" }));
     const review = screen.getByRole("button", { name: "Review 34%" });
     await userEvent.click(review);
     expect(review).toHaveAttribute("aria-pressed", "true");
@@ -184,18 +184,20 @@ describe("TaskDeliveryGantt", () => {
     expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toHaveClass("opacity-15");
   });
 
-  it("switches between the timeline and the stage matrix", async () => {
+  it("switches between the stage matrix and the timeline", async () => {
     setup();
-    expect(screen.getByText("0%")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Stage matrix" }));
     expect(screen.getByRole("list", { name: "Task stage duration matrix" })).toBeInTheDocument();
     expect(screen.queryByText("0%")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Timeline" }));
     expect(screen.getByText("0%")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Stage matrix" }));
+    expect(screen.getByRole("list", { name: "Task stage duration matrix" })).toBeInTheDocument();
+    expect(screen.queryByText("0%")).toBeNull();
   });
 
-  it("normalizes every task to the 0–100% timeline", () => {
+  it("normalizes every task to the 0–100% timeline", async () => {
     const { container } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Timeline" }));
     expect(screen.getByText("0%")).toBeInTheDocument();
     expect(screen.getByText("100%")).toBeInTheDocument();
     const aReview = container.querySelector('[data-gantt-segment="a:review:0"]') as HTMLElement;
@@ -208,6 +210,7 @@ describe("TaskDeliveryGantt", () => {
 
   it("highlights the hovered stage across rows and dims the rest", async () => {
     const { container } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Timeline" }));
     const review = container.querySelector('[data-gantt-segment="a:review:0"]') as HTMLElement;
     await act(async () => {
       fireEvent.mouseEnter(review);
@@ -226,6 +229,7 @@ describe("TaskDeliveryGantt", () => {
 
   it("shows a stage's duration and dates on hover", async () => {
     const { container } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Timeline" }));
     const segment = container.querySelector('[data-gantt-segment="a:review:0"]') as HTMLElement;
     await act(async () => {
       fireEvent.pointerEnter(segment, { pointerType: "mouse" });
