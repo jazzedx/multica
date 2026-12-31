@@ -273,7 +273,7 @@ export function TaskDeliveryStageTable({
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <span className="flex min-w-0 flex-1 items-center justify-end gap-2" />
+                          <span className="flex min-w-0 flex-1 items-center gap-2" />
                         }
                       >
                         <span className="hidden h-1 min-w-0 max-w-9 flex-1 overflow-hidden rounded-full bg-muted @5xl:block">
@@ -282,7 +282,7 @@ export function TaskDeliveryStageTable({
                             style={{ width: `${(row.totalMs / maxTotal) * 100}%` }}
                           />
                         </span>
-                        <span className="shrink-0 font-mono text-caption font-medium tabular-nums text-foreground">
+                        <span className="ml-auto shrink-0 font-mono text-caption font-medium tabular-nums text-foreground">
                           {formatWaitSpan(row.totalMs)}
                         </span>
                       </TooltipTrigger>
