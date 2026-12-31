@@ -57,6 +57,10 @@ it("renders the four statuses, full payload and groups and resets cursors on fil
   expect(screen.getByTestId("welink-log-kpi-queued").textContent).toContain("1");
   expect(screen.getByTestId("welink-log-kpi-expired").textContent).toContain("1");
   expect(screen.getByTestId("welink-log-status-d-1").textContent).toBe("Accepted");
+  // The explanation lives in the black tooltip, reachable by keyboard focus.
+  expect(screen.queryByText("WeLink has received the notification; whether the user has read it cannot be determined.")).toBeNull();
+  fireEvent.focus(screen.getByTestId("welink-log-accepted-hint-d-1"));
+  await waitFor(() => expect(screen.getByText("WeLink has received the notification; whether the user has read it cannot be determined.")).toBeTruthy(), { timeout: 2000 });
   expect(screen.getByTestId("welink-log-status-d-2").textContent).toBe("Queued");
   expect(screen.getByTestId("welink-log-status-d-3").textContent).toBe("Failed");
   expect(screen.getByTestId("welink-log-status-d-4").textContent).toBe("Expired");
@@ -91,7 +95,7 @@ it("distinguishes agent-authored deliveries and marks simulated sends", async ()
       en: {
         common: { loading: "Loading" },
         "welink-notify": {
-          mock_sender_notice: "Mock upstream: simulated records are never sent to the real WeLink.",
+          mock_sender_notice: "Current sender mode is mock upstream: notifications sent from now on are not delivered to the real WeLink. Earlier records below keep their per-row status and sender mode.",
           events: {
             agent_notification: { label: "Agent notifications" },
             ops_alert: { label: "Operations alerts" },
@@ -160,7 +164,9 @@ it("distinguishes agent-authored deliveries and marks simulated sends", async ()
   expect(row.textContent).toContain("Agent notifications");
   expect(row.textContent).not.toContain("Li Si");
   expect(screen.getByTestId("welink-log-status-d-agent").textContent).toBe("Simulated");
-  expect(screen.getByTestId("welink-log-simulated-notice").textContent).toContain("Mock upstream");
+  const notice = screen.getByTestId("welink-log-simulated-notice").textContent ?? "";
+  expect(notice).toContain("Current sender mode is mock upstream");
+  expect(notice).toContain("per-row status");
   // The agent notification event is offered in the log filter.
   expect(screen.getByTestId("welink-log-filter-event")).toBeTruthy();
 });

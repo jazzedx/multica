@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../../test/i18n";
 
@@ -29,4 +29,18 @@ it("counts calls one by one and deduplicates deliveries by delivery_id", () => {
   expect(section.textContent).toContain("1 Simulated");
   expect(section.textContent).not.toContain("3 Simulated");
   expect(section.querySelector("[data-delivery-ids]")?.getAttribute("data-delivery-ids")).toBe("d1");
+});
+
+it("keeps the short accepted label and explains it in a focusable tooltip", async () => {
+  calls.current = [
+    { id: "c1", task_id: "t1", agent_id: "a1", account_scope: "personal", account_owner_user_id: "u1", toolkit_slug: "welink", tool_slug: "welink_send_notification", action_class: "send", outcome: "ok", request_id: null, error: null, delivery_id: "d1", delivery_status: "accepted", created_at: "2026-12-31T00:00:00Z" },
+  ];
+  renderWithI18n(<IssueAppsSection issueId="i1" />);
+  const accepted = screen.getByTestId("welink-delivery-accepted");
+  expect(accepted.textContent).toBe("1 Accepted");
+  const hint = "WeLink has received the notification; whether the user has read it cannot be determined.";
+  expect(screen.queryByText(hint)).toBeNull();
+  accepted.focus();
+  fireEvent.focus(accepted);
+  await waitFor(() => expect(screen.getByText(hint)).toBeTruthy(), { timeout: 2000 });
 });

@@ -180,8 +180,8 @@
   },
   "not_connected_title": "WeLink is not connected yet",
   "not_connected_description": "Policies can be saved now, but nothing is sent until the WeLink app is connected.",
-  "mock_sender_notice": "Mock upstream: the delivery records below are simulated and are never sent to the real WeLink.",
-  "real_sender_notice": "Real upstream: delivery records come from the WeLink notification center.",
+  "mock_sender_notice": "Current sender mode is mock upstream: notifications sent from now on are not delivered to the real WeLink. Earlier records below keep their per-row status and sender mode.",
+  "real_sender_notice": "Current sender mode is real upstream: notifications sent from now on are delivered to WeLink. Earlier records below keep their per-row status and sender mode.",
   "bind_card": {
     "title": "WeLink notifications",
     "status_needs_follow": "Delivery failed before",

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { AppAccountScope, IssueAppCall } from "@multica/core/types";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
 import { ComposioToolkitLogo } from "../../common/composio-toolkit-logo";
 import { useT } from "../../i18n";
 import { useWelinkNotifyT } from "../../welink-notify/i18n";
@@ -81,7 +82,6 @@ export function IssueAppsSection({ issueId }: { issueId: string }) {
               return map;
             }, new Map<string, number>()).entries()];
             const deliveryIds = [...deliveries.keys()];
-            const hasAccepted = [...deliveries.values()].includes("accepted");
             const okCount = isWelink ? group.calls.filter((call) => call.outcome === "ok").length : 0;
             const deliveryLabel = (status: string) => {
               switch (status) {
@@ -115,13 +115,27 @@ export function IssueAppsSection({ issueId }: { issueId: string }) {
                       data-delivery-ids={deliveryIds.join(",")}
                     >
                       <span className="shrink-0">{tw(($) => $.bind_card.delivery_status_title)}</span>
-                      {deliveryStatuses.map(([status, count]) => (
-                        <span key={status}>{count} {deliveryLabel(status)}</span>
-                      ))}
+                      {deliveryStatuses.map(([status, count]) =>
+                        status === "accepted" ? (
+                          <Tooltip key={status}>
+                            <TooltipTrigger
+                              render={
+                                <span
+                                  tabIndex={0}
+                                  className="rounded-xs outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                  data-testid="welink-delivery-accepted"
+                                />
+                              }
+                            >
+                              {count} {deliveryLabel(status)}
+                            </TooltipTrigger>
+                            <TooltipContent side="top">{tw(($) => $.delivery_status.accepted_hint)}</TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          <span key={status}>{count} {deliveryLabel(status)}</span>
+                        ),
+                      )}
                     </p>
-                  )}
-                  {isWelink && hasAccepted && (
-                    <p className="mt-0.5 text-muted-foreground">{tw(($) => $.delivery_status.accepted_hint)}</p>
                   )}
                   {notable.length > 0 && (
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">

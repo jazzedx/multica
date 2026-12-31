@@ -180,8 +180,8 @@
   },
   "not_connected_title": "尚未接入 WeLink",
   "not_connected_description": "现在可以保存通知策略，但在接入 WeLink 应用之前不会发送任何通知。",
-  "mock_sender_notice": "模拟上游（mock）：以下投递记录为模拟结果，不会发送到真实 WeLink。",
-  "real_sender_notice": "真实上游：投递记录来自 WeLink 通知中心。",
+  "mock_sender_notice": "当前发送模式为模拟上游（mock）：此后新发送的通知不会发送到真实 WeLink；下方历史记录按每行状态与发送模式展示。",
+  "real_sender_notice": "当前发送模式为真实上游：此后新发送的通知会发送到 WeLink；下方历史记录按每行状态与发送模式展示。",
   "bind_card": {
     "title": "WeLink 通知",
     "status_needs_follow": "投递失败过",
