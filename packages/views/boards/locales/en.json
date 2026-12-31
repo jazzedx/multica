@@ -358,6 +358,7 @@
       "tooltip_entered": "Entered {{time}}",
       "tooltip_left": "Left {{time}}",
       "tooltip_current": "In progress",
+      "tooltip_span": "{{from}} → {{to}}",
       "tooltip_visits": "{{count}} visits",
       "stale": "No activity for over 2 days",
       "row_aria": "{{identifier}} {{title}}, total {{total}}, bottleneck {{stage}}",

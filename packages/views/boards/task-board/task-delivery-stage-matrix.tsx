@@ -30,6 +30,7 @@ export function TaskDeliveryStageMatrix({
   stageTones,
   stageLabel,
   focusStage,
+  hoverStage,
   bottleneckMode,
   bottleneckKey,
   onToggleStage,
@@ -38,6 +39,7 @@ export function TaskDeliveryStageMatrix({
   stageTones: ReadonlyMap<string, string>;
   stageLabel: (statusKey: string) => string;
   focusStage: string | null;
+  hoverStage?: string | null;
   bottleneckMode: boolean;
   bottleneckKey: string | null;
   onToggleStage: (statusKey: string) => void;
@@ -54,6 +56,7 @@ export function TaskDeliveryStageMatrix({
   const visibleStages = useMemo(() => stages.filter((stage) => stage.durationMs > 0), [stages]);
   const toneFor = (statusKey: string) => stageTones.get(statusKey) ?? stageTone(stages.length);
   const highlighted = (statusKey: string) => {
+    if (hoverStage) return hoverStage === statusKey;
     if (focusStage) return focusStage === statusKey;
     if (bottleneckMode && bottleneckKey) return bottleneckKey === statusKey;
     return true;
@@ -126,7 +129,8 @@ export function TaskDeliveryStageMatrix({
                   "grid w-full items-center gap-x-3 rounded-sm px-1.5 py-0.5 text-left transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
                   ROW_COLUMNS,
                   focused && "bg-surface-selected",
-                  bottleneckMode && stage.bottleneck && !focusStage && "bg-surface-selected",
+                  hoverStage === stage.statusKey && "bg-surface-selected",
+                  bottleneckMode && stage.bottleneck && !focusStage && !hoverStage && "bg-surface-selected",
                   dim && "opacity-30",
                 )}
               >

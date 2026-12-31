@@ -20,37 +20,31 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@multica/ui/components/ui/tooltip";
-import { GanttChart, type GanttRow } from "@multica/ui/components/ui/gantt";
+import { GanttChart, type GanttRow, type GanttTick } from "@multica/ui/components/ui/gantt";
 import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
-import { useBoardDay } from "../use-board-day";
 import { useBoardClock } from "../use-board-clock";
-import { SegmentedToggle } from "../../common/segmented-toggle";
-import { useLocale } from "../../i18n/use-locale";
 import { formatWaitSpan } from "./task-board-format";
 import {
   sortDeliveryRowsByStage,
   sortStagesByDuration,
   type DeliveryChartData,
 } from "./task-delivery-chart-model";
-import {
-  buildDeliveryGanttAxis,
-  buildDeliveryGanttSegments,
-  deliveryGanttDefaultZoom,
-  deliveryGanttRange,
-  GANTT_ZOOM_PX_PER_DAY,
-  type DeliveryGanttZoom,
-} from "./task-delivery-gantt-model";
+import { buildNormalizedDeliveryGanttSegments } from "./task-delivery-gantt-model";
 import { TaskDeliveryStageMatrix } from "./task-delivery-stage-matrix";
 import { stageTone } from "./task-stage-data";
 
-const DAY_MS = 86_400_000;
+const PERCENT_TICKS: GanttTick[] = [0, 20, 40, 60, 80, 100].map((percent) => ({
+  at: percent,
+  label: `${percent}%`,
+  major: percent === 0 || percent === 100,
+}));
 
 /**
- * Delivery efficiency as one Gantt chart: every task on a calendar axis with
- * its stages where they actually happened. The dot matrix above shows the
- * aggregate stage share; clicking a stage focuses and sorts by it, clicking a
- * task opens its detail drawer.
+ * Delivery efficiency as one normalized Gantt chart: every task fills the
+ * 0..100% timeline with its stages in chronological order, so tasks of very
+ * different magnitudes stay comparable. Hovering a stage highlights that
+ * stage across every task; clicking a task opens its detail drawer.
  */
 export function TaskDeliveryGantt({
   data,
@@ -69,11 +63,9 @@ export function TaskDeliveryGantt({
 }) {
   const { t } = useBoardsT();
   const clock = useBoardClock();
-  const { calendar } = useBoardDay();
-  const locale = useLocale();
   const [focusStage, setFocusStage] = useState<string | null>(null);
-  const [zoom, setZoom] = useState<DeliveryGanttZoom | null>(null);
   const [bottleneckMode, setBottleneckMode] = useState(false);
+  const [hoverStage, setHoverStage] = useState<string | null>(null);
 
   const toneFor = useCallback(
     (statusKey: string) => stageTones.get(statusKey) ?? stageTone(order.length),
@@ -86,22 +78,17 @@ export function TaskDeliveryGantt({
     [order, summary.stages],
   );
   const activeFocus = focusStage && order.includes(focusStage) ? focusStage : null;
+  const activeHover = hoverStage && order.includes(hoverStage) ? hoverStage : null;
   const visibleRows = useMemo(
     () => (activeFocus ? sortDeliveryRowsByStage(data.rows, activeFocus) : data.rows),
     [activeFocus, data.rows],
   );
   const segmentsByRow = useMemo(
-    () => new Map(data.rows.map((row) => [row.id, buildDeliveryGanttSegments(row)])),
+    () => new Map(data.rows.map((row) => [row.id, buildNormalizedDeliveryGanttSegments(row)])),
     [data.rows],
   );
-  const range = useMemo(() => deliveryGanttRange(data.rows, calendar), [calendar, data.rows]);
-  const activeZoom = zoom ?? (range ? deliveryGanttDefaultZoom(range) : "day");
-  const axis = useMemo(
-    () => (range ? buildDeliveryGanttAxis(range, activeZoom, calendar, locale) : { ticks: [], bands: [] }),
-    [activeZoom, calendar, locale, range],
-  );
   const nowMs = Date.parse(nowIso);
-  const today = Number.isFinite(nowMs) ? nowMs : undefined;
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
 
   const ganttRows: GanttRow[] = useMemo(
     () =>
@@ -140,18 +127,22 @@ export function TaskDeliveryGantt({
             const slice = sliceByKey.get(segment.statusKey);
             const sharePct = slice?.sharePct ?? 0;
             const label = stageLabel(segment.statusKey);
-            const dimmed = activeFocus
-              ? activeFocus !== segment.statusKey
-              : bottleneckMode && bottleneckKey != null
-                ? segment.statusKey !== bottleneckKey
-                : false;
-            const highlighted =
-              bottleneckMode && !activeFocus && bottleneckKey != null && segment.statusKey === bottleneckKey;
+            const dimmed = activeHover
+              ? activeHover !== segment.statusKey
+              : activeFocus
+                ? activeFocus !== segment.statusKey
+                : bottleneckMode && bottleneckKey != null
+                  ? segment.statusKey !== bottleneckKey
+                  : false;
+            const highlighted = activeHover
+              ? activeHover === segment.statusKey
+              : bottleneckMode && !activeFocus && bottleneckKey != null && segment.statusKey === bottleneckKey;
             return {
               id: segment.id,
-              start: segment.startMs,
-              end: segment.endMs,
+              start: segment.startPct,
+              end: segment.endPct,
               tone: toneFor(segment.statusKey),
+              group: segment.statusKey,
               inProgress: segment.inProgress,
               dimmed,
               highlighted,
@@ -179,11 +170,12 @@ export function TaskDeliveryGantt({
                     </span>
                   </span>
                   <span className="text-muted-foreground">
-                    {clock.format(segment.startMs, Number.isFinite(nowMs) ? nowMs : Date.now())}
-                    {" → "}
-                    {segment.inProgress
-                      ? t(($) => $.task.delivery.tooltip_current)
-                      : clock.format(segment.endMs, Number.isFinite(nowMs) ? nowMs : Date.now())}
+                    {t(($) => $.task.delivery.tooltip_span, {
+                      from: clock.format(segment.startMs, now),
+                      to: segment.inProgress
+                        ? t(($) => $.task.delivery.tooltip_current)
+                        : clock.format(segment.endMs, now),
+                    })}
                   </span>
                   {slice && slice.visits > 1 ? (
                     <span className="text-muted-foreground">
@@ -201,9 +193,10 @@ export function TaskDeliveryGantt({
       }),
     [
       activeFocus,
+      activeHover,
       bottleneckMode,
       clock,
-      nowMs,
+      now,
       onOpenIssue,
       segmentsByRow,
       stageLabel,
@@ -259,15 +252,6 @@ export function TaskDeliveryGantt({
                 {t(($) => $.task.delivery.bottleneck_mode_hint)}
               </TooltipContent>
             </Tooltip>
-            <SegmentedToggle
-              size="board"
-              value={activeZoom}
-              options={(["day", "week", "month"] as const).map(
-                (option) => [option, t(($) => $.task.delivery[`zoom_${option}`])] as const,
-              )}
-              onChange={setZoom}
-              aria-label={t(($) => $.task.delivery.zoom_label)}
-            />
           </div>
         </div>
 
@@ -278,6 +262,7 @@ export function TaskDeliveryGantt({
               stageTones={stageTones}
               stageLabel={stageLabel}
               focusStage={activeFocus}
+              hoverStage={activeHover}
               bottleneckMode={bottleneckMode}
               bottleneckKey={bottleneck?.statusKey ?? null}
               onToggleStage={(statusKey) =>
@@ -294,28 +279,25 @@ export function TaskDeliveryGantt({
       </CardHeader>
 
       <CardContent className="flex min-h-0 flex-1 flex-col p-0">
-        {range && summary.totalMs > 0 ? (
+        {summary.totalMs > 0 ? (
           <GanttChart
-            range={range}
-            pxPerMs={GANTT_ZOOM_PX_PER_DAY[activeZoom] / DAY_MS}
-            ticks={axis.ticks}
-            bands={axis.bands}
-            bandHeight={24}
-            minLabelGap={46}
+            range={{ start: 0, end: 100 }}
+            pxPerMs={1}
+            ticks={PERCENT_TICKS}
+            minLabelGap={40}
             rows={ganttRows}
             leftWidth={300}
             rightWidth={96}
             rightHeader={t(($) => $.task.delivery.col_total)}
             rowHeight={40}
-            headerHeight={28}
+            headerHeight={32}
             leftHeader={t(($) => $.task.delivery.col_task)}
-            today={today}
             ariaLabel={t(($) => $.task.delivery.gantt_aria)}
             empty={emptyState}
             surfaceClassName="bg-card"
-            scrollToToday
             fitWidth
             segmentGap={2}
+            onSegmentHover={(segment) => setHoverStage(segment?.group ?? null)}
           />
         ) : (
           emptyState
