@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/logger"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -100,31 +99,69 @@ func (h *Handler) ResolveCompanyAdminWorkspace(ctx context.Context) {
 	}
 }
 
-// platformAdminViewer is the one gate of the company usage APIs (VTX-380).
-// With platform_admin_gate off every signed-in person passes, so the board
-// can be walked through by anyone; with it on only a platform administrator
-// (VTX-345: a configured root or a global_admin row) passes, and everyone
-// else is refused. Machine credentials are refused by the route. There is no
-// legacy admin-workspace union: continuity across the switch is guaranteed
-// once by the seed migration that writes the admin workspace's owners and
-// admins into global_admin.
-func (h *Handler) platformAdminViewer(r *http.Request) (admin db.Workspace, member db.Member, available bool, err error) {
-	userID := requestUserID(r)
-	if userID == "" {
-		return admin, member, false, nil
+// boardAccess is who is looking at one of the platform-group boards
+// (platform management, AI delivery, silicon, VTX-586). Every workspace
+// member may open them; a platform administrator sees every workspace, while
+// everyone else is confined to the workspace of the request.
+type boardAccess struct {
+	UserID          string
+	WorkspaceID     string
+	IsPlatformAdmin bool
+	IsMember        bool
+}
+
+// boardAccess resolves the caller's platform administrator status and
+// membership in the workspace of the request. Machine credentials are refused
+// by the route. Platform administrators are instance-wide; everyone else must
+// belong to the request's workspace.
+func (h *Handler) boardAccess(r *http.Request) (boardAccess, error) {
+	access := boardAccess{UserID: requestUserID(r), WorkspaceID: h.resolveWorkspaceID(r)}
+	if access.UserID == "" {
+		return access, nil
 	}
-	ctx := r.Context()
-	admin, _, err = h.companyAdminWorkspace(ctx)
-	if err != nil {
-		return admin, member, false, err
-	}
-	if !featureflags.PlatformAdminGateEnabled(ctx, h.FeatureFlags) {
-		return admin, member, true, nil
-	}
-	isAdmin, err := h.platformAdminStore().IsPlatformAdmin(ctx, userID)
+	isAdmin, err := h.platformAdminStore().IsPlatformAdmin(r.Context(), access.UserID)
 	if err != nil {
 		slog.Warn("platform admin check failed", append(logger.RequestAttrs(r), "error", err)...)
 		isAdmin = false
 	}
-	return admin, member, isAdmin, nil
+	access.IsPlatformAdmin = isAdmin
+	if isAdmin {
+		access.IsMember = true
+		return access, nil
+	}
+	if _, ok := ctxMember(r.Context()); ok {
+		access.IsMember = true
+		return access, nil
+	}
+	if access.WorkspaceID != "" {
+		if _, err := h.getWorkspaceMember(r.Context(), access.UserID, access.WorkspaceID); err == nil {
+			access.IsMember = true
+		}
+	}
+	return access, nil
+}
+
+// canViewAllWorkspaces reports whether the caller may read every workspace's
+// data; everyone else only sees the workspace of the request.
+func (a boardAccess) canViewAllWorkspaces() bool { return a.IsPlatformAdmin }
+
+// allowed reports whether the caller may open the board at all.
+func (a boardAccess) allowed() bool {
+	return a.UserID != "" && (a.IsPlatformAdmin || a.IsMember)
+}
+
+// filterWorkspacesForAccess keeps every workspace for a platform
+// administrator, and only the request workspace for everyone else.
+func filterWorkspacesForAccess(workspaces []db.ListCompanyWorkspacesRow, access boardAccess) []db.ListCompanyWorkspacesRow {
+	if access.IsPlatformAdmin {
+		return workspaces
+	}
+	out := make([]db.ListCompanyWorkspacesRow, 0, 1)
+	for _, ws := range workspaces {
+		if uuidToString(ws.ID) == access.WorkspaceID {
+			out = append(out, ws)
+			break
+		}
+	}
+	return out
 }

@@ -35,9 +35,12 @@ export function SiliconBoardPage() {
     }
   }, [access.ready, access.allowed, navigation, paths]);
 
+  // A non-administrator only ever sees the workspace of the request, so the
+  // cross-workspace workspace filter is hidden and pinned to it.
+  const effectiveWorkspace = access.isAdmin ? workspace : wsId;
   const query = useQuery({
-    ...siliconBoardOptions(wsId, timezone, workspace, 1),
-    enabled: access.allowed && !!wsId,
+    ...siliconBoardOptions(wsId, timezone, effectiveWorkspace, 1),
+    enabled: access.allowed && access.ready && !!wsId,
   });
   const refresh = useCallback(() => {
     void query.refetch();
@@ -80,7 +83,7 @@ export function SiliconBoardPage() {
     </PageHeader>
   );
 
-  if (!access.allowed) {
+  if (!access.allowed || !access.ready) {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {header}
@@ -119,9 +122,10 @@ export function SiliconBoardPage() {
     body = (
       <SiliconBoardView
         view={view}
-        workspace={workspace}
+        workspace={effectiveWorkspace}
         workspaces={view.workspaces}
         onWorkspaceChange={setWorkspace}
+        showWorkspaceSelector={access.isAdmin}
       />
     );
   }

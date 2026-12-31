@@ -3,7 +3,10 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
+
+	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
 func TestSiliconBoardHelpers(t *testing.T) {
@@ -64,7 +67,60 @@ func TestGetSiliconBoardAccess(t *testing.T) {
 	}
 
 	resp = f.request(t, testHandler.GetSiliconBoard, f.member, f.adminID, "silicon-board")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("member status = %d, want 200; body = %s", resp.Code, resp.Body.String())
+	}
+	var memberBody struct {
+		Workspace      string `json:"workspace"`
+		WorkspaceTotal int64  `json:"workspaceTotal"`
+		Workspaces     []struct {
+			ID string `json:"id"`
+		} `json:"workspaces"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &memberBody); err != nil {
+		t.Fatalf("decode member response: %v", err)
+	}
+	if memberBody.Workspace != f.adminID {
+		t.Fatalf("member workspace = %q, want own workspace %s", memberBody.Workspace, f.adminID)
+	}
+	if memberBody.WorkspaceTotal != 1 || len(memberBody.Workspaces) != 1 || memberBody.Workspaces[0].ID != f.adminID {
+		t.Fatalf("member workspaces = %+v total %d, want only %s", memberBody.Workspaces, memberBody.WorkspaceTotal, f.adminID)
+	}
+	resp = f.request(t, testHandler.GetSiliconBoard, f.member, f.adminID, "silicon-board?workspace="+f.otherID)
 	if resp.Code != http.StatusForbidden {
-		t.Fatalf("member status = %d, want 403; body = %s", resp.Code, resp.Body.String())
+		t.Fatalf("member other workspace status = %d, want 403; body = %s", resp.Code, resp.Body.String())
+	}
+}
+
+func TestGetSiliconBoardAgentScopedToWorkspace(t *testing.T) {
+	f := newCompanyUsageFixture(t, "silicon-agent-scope")
+	insertAgent := func(fx *testutil.Fixture, name string) string {
+		return fx.Insert(t, "agent", testutil.Cols{
+			"workspace_id":         fx.WorkspaceID,
+			"name":                 name,
+			"runtime_mode":         "cloud",
+			"runtime_config":       testutil.Raw("'{}'::jsonb"),
+			"visibility":           "workspace",
+			"max_concurrent_tasks": 1,
+			"status":               "idle",
+		})
+	}
+	ownAgent := insertAgent(f.adminFx, "own-agent")
+	otherAgent := insertAgent(f.otherFx, "other-agent")
+	request := func(user, workspace, agentID string) *httptest.ResponseRecorder {
+		req := withURLParam(newRequestAs(user, http.MethodGet, "/api/company/silicon-board/agent/"+agentID, nil), "agentId", agentID)
+		req.Header.Set("X-Workspace-ID", workspace)
+		w := httptest.NewRecorder()
+		testHandler.GetSiliconBoardAgent(w, req)
+		return w
+	}
+	if w := request(f.member, f.adminID, ownAgent); w.Code != http.StatusOK {
+		t.Fatalf("own workspace agent status = %d, want 200: %s", w.Code, w.Body.String())
+	}
+	if w := request(f.member, f.adminID, otherAgent); w.Code != http.StatusNotFound {
+		t.Fatalf("other workspace agent status = %d, want 404: %s", w.Code, w.Body.String())
+	}
+	if w := request(f.owner, f.adminID, otherAgent); w.Code != http.StatusOK {
+		t.Fatalf("platform admin other workspace agent status = %d, want 200: %s", w.Code, w.Body.String())
 	}
 }

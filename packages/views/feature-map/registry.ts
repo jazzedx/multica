@@ -302,7 +302,8 @@ export interface FeatureEntry {
   flag?: string;
   /**
    * Platform administrators only while platform_admin_gate is on (VTX-380);
-   * with the gate off anyone signed in may open it.
+   * with the gate off anyone signed in may open it. The platform-group boards
+   * are open to every workspace member (VTX-586) and no longer use this.
    */
   platformAdmin?: boolean;
   requires?: FeatureCapability;
@@ -371,7 +372,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     boardView("platform"),
     Shield,
     label("boards", ($) => $.nav.platform),
-    { ...BOARDS, platformAdmin: true },
+    { ...BOARDS, guest: true },
   ),
   entry(
     "boards_ai_delivery",
@@ -379,7 +380,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     boardView("ai-delivery"),
     Bot,
     label("boards", ($) => $.nav.ai_delivery),
-    { ...BOARDS, platformAdmin: true },
+    { ...BOARDS, guest: true },
   ),
   entry(
     "boards_silicon",
@@ -387,7 +388,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     boardView("silicon"),
     Bot,
     label("boards", ($) => $.nav.silicon),
-    { ...BOARDS, platformAdmin: true },
+    { ...BOARDS, guest: true },
   ),
   entry("boards_delivery", "boards_delivery", boardView("delivery"), Package, label("boards", ($) => $.nav.delivery), BOARDS),
   entry("boards_efficiency", "boards_delivery", boardView("task"), ChartGantt, label("boards", ($) => $.nav.task), BOARDS),

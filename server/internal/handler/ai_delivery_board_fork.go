@@ -21,8 +21,9 @@ import (
 // AI delivery board (VTX-529): the cross-workspace pipeline snapshot behind
 // the platform group's AI 协同交付看板. Every figure is read live from the
 // same tables the platform management board uses; nothing here is mock data.
-// Platform administrators only while platform_admin_gate is on; the route
-// refuses machine credentials.
+// Every workspace member may open it; a platform administrator sees every
+// workspace, while everyone else is confined to the workspace of the request
+// (VTX-586). The route refuses machine credentials.
 
 type AiDeliveryAgent struct {
 	ID        string  `json:"id,omitempty"`
@@ -1314,14 +1315,14 @@ func parseAiDeliveryPeriod(raw string, now time.Time, loc *time.Location) (aiDel
 }
 
 func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
-	_, _, available, err := h.platformAdminViewer(r)
+	access, err := h.boardAccess(r)
 	if err != nil {
 		slog.Warn("ai delivery board denied", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	if !available {
-		writeError(w, http.StatusForbidden, "platform admins only")
+	if !access.allowed() {
+		writeError(w, http.StatusForbidden, "workspace member required")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -1342,11 +1343,24 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
+	workspaceParam := strings.TrimSpace(r.URL.Query().Get("workspace"))
+	if !access.canViewAllWorkspaces() {
+		if workspaceParam != "" && !strings.EqualFold(workspaceParam, "all") && workspaceParam != access.WorkspaceID {
+			writeError(w, http.StatusForbidden, "workspace is outside your scope")
+			return
+		}
+		workspaces = filterWorkspacesForAccess(workspaces, access)
+		if len(workspaces) == 0 {
+			writeError(w, http.StatusForbidden, "workspace is not available")
+			return
+		}
+		workspaceParam = access.WorkspaceID
+	}
 	allWorkspaceIDs := make([]pgtype.UUID, len(workspaces))
 	for i, ws := range workspaces {
 		allWorkspaceIDs[i] = ws.ID
 	}
-	filter, filterErr := h.buildAiDeliveryFilter(ctx, r.URL.Query().Get("workspace"), workspaces)
+	filter, filterErr := h.buildAiDeliveryFilter(ctx, workspaceParam, workspaces)
 	if filterErr != nil {
 		if strings.HasPrefix(filterErr.Error(), "unknown workspace") {
 			writeError(w, http.StatusBadRequest, "unknown workspace")

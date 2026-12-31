@@ -137,10 +137,10 @@ const COMPOSITION_COLORS = {
 const DEFAULT_PARAMS: PlatformBoardParams = { days: 30, company: "all", scope: SCOPE_ALL };
 
 /**
- * Platform management board (VTX-380): the instance-wide view of every
- * workspace's usage, folded into one page. Entry, route and API answer to the
- * platform_admin_gate flag; with the flag off anyone signed in may walk
- * through it.
+ * Platform management board (VTX-380): the usage of every workspace the
+ * viewer may see, folded into one page. Every workspace member may open it;
+ * platform administrators see every workspace, everyone else only the current
+ * workspace (VTX-586).
  */
 export function PlatformBoardPage() {
   const { t } = usePlatformBoardT();
@@ -173,9 +173,14 @@ export function PlatformBoardPage() {
     }
   }, [access.ready, access.allowed, navigation, paths]);
 
+  // A non-administrator only ever sees the workspace of the request, so the
+  // cross-workspace company and scope filters are hidden and pinned to it.
+  const effectiveParams = access.isAdmin
+    ? params
+    : { ...params, company: "all" as CompanyFilter, scope: wsId };
   const query = useQuery({
-    ...platformBoardOptions(wsId, { ...params, tz: timezone }),
-    enabled: access.allowed && !!wsId,
+    ...platformBoardOptions(wsId, { ...effectiveParams, tz: timezone }),
+    enabled: access.allowed && access.ready && !!wsId,
   });
 
   const data = query.data;
@@ -236,7 +241,11 @@ export function PlatformBoardPage() {
         </h1>
         {data ? (
           <span className="truncate text-caption text-muted-foreground" data-testid="scope-line">
-            {t(($) => $.scope_line, { n: data.totals.workspaces })}
+            {access.isAdmin
+              ? t(($) => $.scope_line, { n: data.totals.workspaces })
+              : t(($) => $.scope_line_workspace, {
+                  name: data.workspaces[0]?.name ?? t(($) => $.unnamed_workspace),
+                })}
           </span>
         ) : null}
         {access.allowed && data ? (
@@ -253,7 +262,7 @@ export function PlatformBoardPage() {
     </PageHeader>
   );
 
-  if (!access.allowed) {
+  if (!access.allowed || !access.ready) {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {header}
@@ -329,24 +338,28 @@ export function PlatformBoardPage() {
         <div data-testid="board-content" className="flex w-full flex-col gap-3 p-5">
           {!query.isPending && data ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="board-controls">
-              <CompanyControl
-                value={params.company}
-                onChange={(company) => {
-                  const nextScope =
-                    params.scope !== SCOPE_ALL && params.scope !== SCOPE_MINE
-                      ? (() => {
-                          const target = data.workspaces.find((row) => row.id === params.scope);
-                          return target && workspaceMatchesCompany(target, company) ? params.scope : SCOPE_ALL;
-                        })()
-                      : params.scope;
-                  setParams({ ...params, company, scope: nextScope });
-                }}
-              />
-              <ScopeControl
-                value={params.scope}
-                workspaces={scopeWorkspaces}
-                onChange={(scope) => setParams({ ...params, scope })}
-              />
+              {access.isAdmin ? (
+                <>
+                  <CompanyControl
+                    value={params.company}
+                    onChange={(company) => {
+                      const nextScope =
+                        params.scope !== SCOPE_ALL && params.scope !== SCOPE_MINE
+                          ? (() => {
+                              const target = data.workspaces.find((row) => row.id === params.scope);
+                              return target && workspaceMatchesCompany(target, company) ? params.scope : SCOPE_ALL;
+                            })()
+                          : params.scope;
+                      setParams({ ...params, company, scope: nextScope });
+                    }}
+                  />
+                  <ScopeControl
+                    value={params.scope}
+                    workspaces={scopeWorkspaces}
+                    onChange={(scope) => setParams({ ...params, scope })}
+                  />
+                </>
+              ) : null}
               <PeriodControl
                 value={params.days}
                 onChange={(days) => setParams({ ...params, days })}

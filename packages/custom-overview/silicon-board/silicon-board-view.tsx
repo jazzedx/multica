@@ -83,11 +83,14 @@ export function SiliconBoardView({
   workspace,
   workspaces,
   onWorkspaceChange,
+  showWorkspaceSelector = true,
 }: {
   view: SiliconBoardViewModel;
   workspace: string;
   workspaces: SiliconWorkspaceOption[];
   onWorkspaceChange: (value: string) => void;
+  /** Platform administrators can switch workspace; everyone else is pinned to their own. */
+  showWorkspaceSelector?: boolean;
 }) {
   const { t } = useSiliconBoardT();
   const navigation = useNavigation();
@@ -335,40 +338,42 @@ export function SiliconBoardView({
   return (
     <>
       <div className="silicon-board">
-        <div className="silicon-controls">
-          <Select
-            value={workspace}
-            onValueChange={(next) => {
-              if (next) onWorkspaceChange(next);
-            }}
-            items={[
-              { value: "all", label: t(($) => $.workspace_all) },
-              ...workspaces.map((item) => ({ value: item.id, label: item.name || item.id })),
-            ]}
-          >
-            <SelectTrigger size="sm" className="h-8 min-w-0 max-w-72 gap-1.5" aria-label={t(($) => $.workspace_label)}>
-              <Layers aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="shrink-0 text-muted-foreground">{t(($) => $.workspace_label)}</span>
-              <SelectValue className="min-w-0">
-                {(selected) => (
-                  <span className="min-w-0 truncate font-medium text-foreground">
-                    {selected === "all"
-                      ? t(($) => $.workspace_all)
-                      : workspaces.find((item) => item.id === selected)?.name ?? selected}
-                  </span>
-                )}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent align="start" alignItemWithTrigger={false} side="bottom" width="content">
-              <SelectItem value="all">{t(($) => $.workspace_all)}</SelectItem>
-              {workspaces.map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  {item.name || item.id}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {showWorkspaceSelector ? (
+          <div className="silicon-controls">
+            <Select
+              value={workspace}
+              onValueChange={(next) => {
+                if (next) onWorkspaceChange(next);
+              }}
+              items={[
+                { value: "all", label: t(($) => $.workspace_all) },
+                ...workspaces.map((item) => ({ value: item.id, label: item.name || item.id })),
+              ]}
+            >
+              <SelectTrigger size="sm" className="h-8 min-w-0 max-w-72 gap-1.5" aria-label={t(($) => $.workspace_label)}>
+                <Layers aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="shrink-0 text-muted-foreground">{t(($) => $.workspace_label)}</span>
+                <SelectValue className="min-w-0">
+                  {(selected) => (
+                    <span className="min-w-0 truncate font-medium text-foreground">
+                      {selected === "all"
+                        ? t(($) => $.workspace_all)
+                        : workspaces.find((item) => item.id === selected)?.name ?? selected}
+                    </span>
+                  )}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start" alignItemWithTrigger={false} side="bottom" width="content">
+                <SelectItem value="all">{t(($) => $.workspace_all)}</SelectItem>
+                {workspaces.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.name || item.id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
         <div className="silicon-kpi-wrap">
           <KpiRow kpis={view.kpis} ariaLabel={t(($) => $.title)} />
         </div>

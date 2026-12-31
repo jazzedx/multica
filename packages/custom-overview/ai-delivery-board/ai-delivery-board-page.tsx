@@ -46,9 +46,12 @@ export function AiDeliveryBoardPage() {
     }
   }, [access.ready, access.allowed, navigation, paths]);
 
+  // A non-administrator only ever sees the workspace of the request, so the
+  // cross-workspace workspace filter is hidden and pinned to it.
+  const effectiveWorkspace = access.isAdmin ? workspace : wsId;
   const query = useQuery({
-    ...aiDeliveryBoardOptions(wsId, timezone, workspace, period),
-    enabled: access.allowed && !!wsId,
+    ...aiDeliveryBoardOptions(wsId, timezone, effectiveWorkspace, period),
+    enabled: access.allowed && access.ready && !!wsId,
   });
   const data = query.data;
   const refresh = useCallback(() => {
@@ -77,9 +80,9 @@ export function AiDeliveryBoardPage() {
     }
   }, []);
 
-  const selectedWorkspace = data?.workspaces?.find((item) => item.id === workspace);
+  const selectedWorkspace = data?.workspaces?.find((item) => item.id === effectiveWorkspace);
   const scopeLine =
-    workspace === "all"
+    effectiveWorkspace === "all"
       ? data
         ? t(($) => $.scope_line, { n: data.workspaceTotal })
         : ""
@@ -116,7 +119,7 @@ export function AiDeliveryBoardPage() {
   );
 
   let body;
-  if (!access.allowed) {
+  if (!access.allowed || !access.ready) {
     body = (
       <div className="flex flex-1 items-center justify-center">
         <Skeleton className="h-24 w-64 rounded-lg" />
@@ -171,11 +174,13 @@ export function AiDeliveryBoardPage() {
           className="ai-board-canvas mx-auto flex w-full flex-col gap-3 p-5"
         >
           <div className="flex flex-wrap items-center gap-2" data-testid="board-controls">
-            <WorkspaceControl
-              value={workspace}
-              workspaces={data.workspaces ?? []}
-              onChange={setWorkspace}
-            />
+            {access.isAdmin ? (
+              <WorkspaceControl
+                value={workspace}
+                workspaces={data.workspaces ?? []}
+                onChange={setWorkspace}
+              />
+            ) : null}
             <PeriodControl value={period} onChange={setPeriod} />
             {data.summary ? (
               <span
