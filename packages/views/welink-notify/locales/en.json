@@ -1,8 +1,8 @@
 {
   "title": "WeLink notifications",
   "no_access_title": "No access to WeLink notification settings",
-  "no_access_description": "Only platform administrators and administrators of this workspace can view these settings.",
-  "read_only_notice": "Read-only: only a platform administrator can change these settings.",
+  "no_access_description": "Only platform administrators and owners or administrators of this workspace can view these settings.",
+  "read_only_notice": "Read-only: your role can view these settings but not change them.",
   "workspace_label": "Workspace",
   "connected_badge": "Connected",
   "not_connected_badge": "Not connected",

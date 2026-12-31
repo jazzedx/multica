@@ -1,8 +1,8 @@
 {
   "title": "WeLink 通知",
   "no_access_title": "无权访问 WeLink 通知设置",
-  "no_access_description": "只有平台管理员和本工作区管理员可以查看这些设置。",
-  "read_only_notice": "只读：只有平台管理员可以修改这些设置。",
+  "no_access_description": "只有平台管理员和本工作区的所有者、管理员可以查看这些设置。",
+  "read_only_notice": "只读：当前角色只能查看这些设置，不能修改。",
   "workspace_label": "工作区",
   "connected_badge": "已接入",
   "not_connected_badge": "未接入",

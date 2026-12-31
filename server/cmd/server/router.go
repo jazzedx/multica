@@ -3347,9 +3347,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 			// WeLink notification settings (VTX-329 A-1): the global
 			// administrator appointment and the per-workspace policy. The
-			// handlers resolve the caller's access themselves (global
-			// administrator, admin workspace owner, workspace admin read-only,
-			// everyone else 403); the routes refuse machine credentials.
+			// handlers resolve the caller's access themselves (platform
+			// administrator for every workspace, workspace owner / admin for
+			// their own workspace, everyone else 403); the routes refuse
+			// machine credentials.
 			r.Route("/api/welink/notify", func(r chi.Router) {
 				r.Use(handler.RequireHumanActor)
 				r.Get("/config", h.GetWelinkNotifyConfig)

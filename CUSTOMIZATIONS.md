@@ -1693,11 +1693,11 @@ Seams in upstream files:
 
 ## WeLink 通知配置（VTX-329 A-1）
 
-实例级「全局管理员」与设置 › 集成 › WeLink 通知配置页：全局管理员（及管理租户工作区所有者）可为各工作区保存通知策略，工作区管理员只读本工作区，普通成员无入口；WeLink 应用尚未接入，页面如实显示「未接入」与空投递日志（发送、队列与事件钩子属于 A-2）。
+实例级「全局管理员」与设置 › 集成 › WeLink 通知配置页：平台管理员可为任意工作区保存通知策略、模板与接收组；目标工作区的 owner / admin 可管理本工作区的通知策略、模板与接收组（`access=write`），非平台管理员只拿到已校验的目标工作区（`is_global_admin=false`，`workspaces` 仅本区），普通成员 / 访客 / 非成员无入口（VTX-578）；WeLink 连通页仍仅平台管理员可见，投递日志保持本区只读。WeLink 应用尚未接入时，页面如实显示「未接入」与空投递日志（发送、队列与事件钩子属于 A-2）。
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/handler/welink_notify_fork.go`、`welink_notify_fork_test.go` | 全局管理员任命/移除、WeLink 通知配置读写与访问判定 | Low. Fork-owned handler file; 路由只登记一次。 |
+| `server/internal/handler/welink_notify_fork.go`、`welink_notify_fork_test.go` | 全局管理员任命/移除、WeLink 通知配置读写与访问判定（VTX-578：目标工作区 owner / admin 可写本区；`listWelinkNotifyWorkspaces` 仅平台管理员枚举；批量策略保存校验策略 ID 归属目标工作区） | Low. Fork-owned handler file; 路由只登记一次。 |
 | `server/cmd/server/router.go` | 注册 `/api/welink/notify/*` 与 `/api/global-admins/*`（`RequireHumanActor`） | Low. 仅路由登记。 |
 | `server/migrations/20261224014445_welink_notify{.up,.down}.sql` | `global_admin`、`welink_installation`、`welink_user_binding`、`welink_notify_policy` 表 | Low. 新表，无外键。 |
 | `packages/core/welink-notify/*`、`packages/core/package.json` | 配置与全局管理员接口的 Query/Zod schema | Low. Own module; 仅 export map 一行。 |
