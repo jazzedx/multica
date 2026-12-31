@@ -21,14 +21,38 @@ import { connectedAppsKeys } from "@multica/core/connected-apps";
 import {
   beginWelinkBinding,
   bindWelinkEmployeeNo,
-  welinkBindingOptions,
+  getWelinkBinding,
+  type WelinkBinding,
 } from "@multica/core/welink-notify";
-import { useQuery } from "@tanstack/react-query";
 import { useNavigation } from "../../navigation";
 import { useWelinkNotifyT } from "../../welink-notify/i18n";
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
+}
+
+type BindingSnapshot = Pick<WelinkBinding, "status" | "welink_user_id" | "bound_at" | "updated_at">;
+
+function snapshotOf(binding: WelinkBinding): BindingSnapshot {
+  return {
+    status: binding.status,
+    welink_user_id: binding.welink_user_id,
+    bound_at: binding.bound_at,
+    updated_at: binding.updated_at ?? null,
+  };
+}
+
+/** A binding is only complete for this dialog when it moved from the snapshot
+ * taken when the dialog opened: first bind/needs_follow -> bound, or an
+ * already-bound identity got a new version/account. A poll that merely sees the
+ * old bound row must not be mistaken for this scan. */
+function bindingCompleted(initial: BindingSnapshot | null, current: BindingSnapshot): boolean {
+  if (!initial || current.status !== "bound") return false;
+  if (initial.status !== "bound") return true;
+  if (current.welink_user_id !== initial.welink_user_id) return true;
+  if (current.updated_at && current.updated_at !== initial.updated_at) return true;
+  if (current.bound_at && current.bound_at !== initial.bound_at) return true;
+  return false;
 }
 
 /** Announces the OAuth callback result (?welink=bound|error) once and refreshes
@@ -69,15 +93,17 @@ export function WelinkBindDialog({
   const { t } = useWelinkNotifyT();
   const workspaceId = useWorkspaceId() ?? "";
   const queryClient = useQueryClient();
-  const currentBinding = useQuery({ ...welinkBindingOptions(), enabled: open });
-  const replacing = currentBinding.data?.status === "bound";
+  const [baseline, setBaseline] = useState<BindingSnapshot | null>(null);
+  const baselineRef = useRef<BindingSnapshot | null>(null);
+  const sessionRef = useRef(0);
+  const completedRef = useRef(false);
+  const replacing = baseline?.status === "bound";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
   const [entryUrl, setEntryUrl] = useState<string | null>(null);
   const [employeeNo, setEmployeeNo] = useState("");
   const [loadingQr, setLoadingQr] = useState(false);
-  const started = useRef(false);
 
   const refresh = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ["welink-notify", "binding"] });
@@ -102,44 +128,70 @@ export function WelinkBindDialog({
     }
   }, [busy, t, workspaceId]);
 
-  // Start fetching the QR as soon as the dialog opens; reset on close.
+  const finish = useCallback(() => {
+    if (completedRef.current) return;
+    completedRef.current = true;
+    setAuthorizeUrl(null);
+    setEntryUrl(null);
+    toast.success(t(($) => $.bind_card.bound_toast));
+    refresh();
+    onBound?.();
+    onOpenChange(false);
+  }, [onBound, onOpenChange, refresh, t]);
+
+  // On open: take a fresh baseline snapshot first, then request a QR. A stale
+  // cache or a poll from a previous dialog must never count as this scan.
   useEffect(() => {
+    const session = ++sessionRef.current;
+    completedRef.current = false;
+    baselineRef.current = null;
+    setBaseline(null);
+    setAuthorizeUrl(null);
+    setEntryUrl(null);
+    setEmployeeNo("");
+    setError(null);
     if (!open) {
-      started.current = false;
-      setAuthorizeUrl(null);
-      setEntryUrl(null);
-      setEmployeeNo("");
-      setError(null);
       setLoadingQr(false);
       return;
     }
-    if (started.current) return;
-    started.current = true;
-    void begin();
-  }, [open, begin]);
+    setLoadingQr(true);
+    // Read the baseline directly instead of through the shared query cache:
+    // an in-flight poll from a previous dialog must not become this baseline.
+    getWelinkBinding()
+      .then((d) => {
+        if (session !== sessionRef.current) return;
+        const snap = snapshotOf(d);
+        baselineRef.current = snap;
+        setBaseline(snap);
+        setLoadingQr(false);
+        void begin();
+      })
+      .catch((err) => {
+        if (session !== sessionRef.current) return;
+        setLoadingQr(false);
+        setError(errorText(err, t(($) => $.bind_card.bind_failed)));
+      });
+    return () => {
+      sessionRef.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
-  // While the dialog is open, poll the binding status so a successful scan
-  // closes the dialog and toasts instead of leaving the QR up.
+  // Poll only after this dialog's baseline exists; close only on a real change.
   useEffect(() => {
-    if (!open || !authorizeUrl) return;
+    if (!open || !authorizeUrl || !baselineRef.current) return;
+    const session = sessionRef.current;
     const id = setInterval(() => {
-      queryClient
-        .fetchQuery({ ...welinkBindingOptions(), staleTime: 0 })
+      if (session !== sessionRef.current || completedRef.current) return;
+      getWelinkBinding()
         .then((d) => {
-          if (d && d.status === "bound") {
-            setAuthorizeUrl(null);
-            setEntryUrl(null);
-            toast.success(t(($) => $.bind_card.bound_toast));
-            refresh();
-            onBound?.();
-            onOpenChange(false);
-          }
+          if (session !== sessionRef.current || completedRef.current) return;
+          if (bindingCompleted(baselineRef.current, snapshotOf(d))) finish();
         })
         .catch(() => {});
     }, 4000);
     return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, authorizeUrl]);
+  }, [open, authorizeUrl, finish]);
 
   const submitEmployeeNo = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -147,12 +199,13 @@ export function WelinkBindDialog({
     setBusy(true);
     setError(null);
     try {
-      await bindWelinkEmployeeNo(employeeNo.trim());
+      const result = await bindWelinkEmployeeNo(employeeNo.trim());
+      if (!bindingCompleted(baselineRef.current, snapshotOf(result))) {
+        setError(t(($) => $.bind_card.bind_failed));
+        return;
+      }
       setEmployeeNo("");
-      toast.success(t(($) => $.bind_card.bound_toast));
-      refresh();
-      onBound?.();
-      onOpenChange(false);
+      finish();
     } catch (err) {
       setError(errorText(err, t(($) => $.bind_card.employee_failed)));
     } finally {

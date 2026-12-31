@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../../test/i18n";
@@ -184,3 +184,145 @@ it("warns that rebinding replaces the existing binding for every workspace", asy
   expect(screen.getByTestId("welink-rebind-warning").textContent).toContain("every workspace");
   expect(screen.getByTestId("welink-rebind-warning").textContent).toContain("current binding");
 });
+
+function boundBinding(overrides: Record<string, unknown> = {}) {
+  return {
+    status: "bound",
+    welink_user_id: "wl-user-42",
+    source: "oauth",
+    bound_at: "2026-12-25T06:00:00Z",
+    updated_at: "2026-12-25T06:00:00Z",
+    available: true,
+    ...overrides,
+  };
+}
+
+it("does not close a rebind dialog just because the old binding is still bound", async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path === "/api/welink/bind/begin") return { authorize_url: "https://open.welink.huaweicloud.com/oauth2/v1/authorize?client_id=app-1&state=s" };
+    return boundBinding();
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-rebind")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-rebind"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  // Several poll cycles see the unchanged old binding; the dialog stays open.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 8800));
+  });
+  expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy();
+  expect(toast.success).not.toHaveBeenCalled();
+  // Employee-number input is not cleared or interrupted by polling.
+  await userEvent.click(screen.getByTestId("welink-tab-employee"));
+  await userEvent.type(screen.getByTestId("welink-employee-input"), "E009");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 4200));
+  });
+  expect((screen.getByTestId("welink-employee-input") as HTMLInputElement).value).toBe("E009");
+  expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy();
+  // Cancel keeps the old binding untouched.
+  await userEvent.click(screen.getAllByRole("button", { name: "Close" })[0]!);
+  await waitFor(() => expect(screen.queryByTestId("welink-bind-qr-dialog")).toBeNull());
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(screen.getByTestId("welink-bind-status").textContent).toContain("Bound");
+}, 30000);
+
+it("closes and toasts once when a same-account reauthorization moves the binding version", async () => {
+  let version = "2026-12-25T06:00:00Z";
+  request.mockImplementation(async (path: string) => {
+    if (path === "/api/welink/bind/begin") return { authorize_url: "https://open.welink.huaweicloud.com/oauth2/v1/authorize?client_id=app-1&state=s" };
+    return boundBinding({ updated_at: version, bound_at: version });
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-rebind")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-rebind"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  version = "2026-12-31T09:00:00Z";
+  await waitFor(() => expect(screen.queryByTestId("welink-bind-qr-dialog")).toBeNull(), { timeout: 7000 });
+  await new Promise((resolve) => setTimeout(resolve, 4200));
+  expect(toast.success).toHaveBeenCalledTimes(1);
+}, 15000);
+
+it("closes and toasts once when a rebind switches to a different WeLink account", async () => {
+  let welinkUser = "wl-user-42";
+  request.mockImplementation(async (path: string) => {
+    if (path === "/api/welink/bind/begin") return { authorize_url: "https://open.welink.huaweicloud.com/oauth2/v1/authorize?client_id=app-1&state=s" };
+    return boundBinding({ welink_user_id: welinkUser });
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-rebind")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-rebind"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  welinkUser = "wl-user-77";
+  await waitFor(() => expect(screen.queryByTestId("welink-bind-qr-dialog")).toBeNull(), { timeout: 7000 });
+  expect(toast.success).toHaveBeenCalledTimes(1);
+}, 15000);
+
+it("keeps the old binding and the dialog open when an employee-number rebind fails", async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path === "/api/welink/bind/begin") return { authorize_url: "https://open.welink.huaweicloud.com/oauth2/v1/authorize?client_id=app-1&state=s" };
+    if (path === "/api/welink/bind/employee-no") throw new Error("employee number not found");
+    return boundBinding();
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-rebind")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-rebind"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-tab-employee"));
+  await userEvent.type(screen.getByTestId("welink-employee-input"), "E404");
+  await userEvent.click(screen.getByTestId("welink-employee-submit"));
+  await waitFor(() => expect(screen.getByText("employee number not found")).toBeTruthy());
+  expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy();
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(screen.getByTestId("welink-bind-status").textContent).toContain("Bound");
+});
+
+it("keeps the old binding when an employee-number rebind returns the unchanged binding", async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path === "/api/welink/bind/begin") return { authorize_url: "https://open.welink.huaweicloud.com/oauth2/v1/authorize?client_id=app-1&state=s" };
+    if (path === "/api/welink/bind/employee-no") return boundBinding();
+    return boundBinding();
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-rebind")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-rebind"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-tab-employee"));
+  await userEvent.type(screen.getByTestId("welink-employee-input"), "E009");
+  await userEvent.click(screen.getByTestId("welink-employee-submit"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  expect(toast.success).not.toHaveBeenCalled();
+  expect((screen.getByTestId("welink-employee-input") as HTMLInputElement).value).toBe("E009");
+});
+
+it("ignores a poll result that resolves after the dialog was reopened", async () => {
+  let resolveStale: ((value: unknown) => void) | null = null;
+  let statusCalls = 0;
+  request.mockImplementation(async (path: string) => {
+    if (path === "/api/welink/bind/begin") return { authorize_url: "https://open.welink.huaweicloud.com/oauth2/v1/authorize?client_id=app-1&state=s" };
+    statusCalls += 1;
+    // 1: card query, 2: dialog 1 baseline, 3: dialog 1 poll, 4: dialog 2 baseline
+    if (statusCalls === 3) return new Promise((resolve) => { resolveStale = resolve; });
+    if (statusCalls >= 4) return boundBinding({ updated_at: "2026-12-25T06:00:00Z", bound_at: "2026-12-25T06:00:00Z" });
+    return { status: "unbound", welink_user_id: "", source: "", bound_at: null, updated_at: null, available: true };
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-connect")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-connect"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  await waitFor(() => expect(resolveStale).not.toBeNull(), { timeout: 7000 });
+  await userEvent.click(screen.getAllByRole("button", { name: "Close" })[0]!);
+  await waitFor(() => expect(screen.queryByTestId("welink-bind-qr-dialog")).toBeNull());
+  // The card's cached query is still unbound; reopening takes a new baseline
+  // (call 4) which already reports the old bound row.
+  await userEvent.click(screen.getByTestId("welink-bind-connect"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  await waitFor(() => expect(statusCalls).toBeGreaterThanOrEqual(4));
+  // The stale response from the old session now reports a new bound version.
+  await act(async () => {
+    resolveStale?.(boundBinding({ updated_at: "2026-12-31T10:00:00Z", bound_at: "2026-12-31T10:00:00Z" }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  });
+  expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy();
+  expect(toast.success).not.toHaveBeenCalled();
+}, 15000);

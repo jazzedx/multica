@@ -79,6 +79,9 @@ type WelinkBindingResponse struct {
 	WelinkUserID string  `json:"welink_user_id,omitempty"`
 	Source       string  `json:"source,omitempty"`
 	BoundAt      *string `json:"bound_at,omitempty"`
+	// UpdatedAt is the binding row version; a rebind or re-authorization moves
+	// it so the client can tell a fresh completion from the previous binding.
+	UpdatedAt *string `json:"updated_at,omitempty"`
 	// Available is true when the instance has usable app credentials.
 	Available bool `json:"available"`
 }
@@ -349,6 +352,10 @@ func (h *Handler) welinkBindingResponse(ctx context.Context, userID string) (Wel
 		if binding.BoundAt != nil {
 			s := binding.BoundAt.UTC().Format(time.RFC3339)
 			resp.BoundAt = &s
+		}
+		if binding.UpdatedAt != nil {
+			s := binding.UpdatedAt.UTC().Format(time.RFC3339Nano)
+			resp.UpdatedAt = &s
 		}
 	}
 	inst, err := welink.LoadInstallation(ctx, h.DB, nil)

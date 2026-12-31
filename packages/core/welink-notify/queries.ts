@@ -353,6 +353,8 @@ export interface WelinkBinding {
   welink_user_id: string;
   source: string;
   bound_at: string | null;
+  /** Binding row version; a rebind or re-authorization moves it. */
+  updated_at?: string | null;
   available: boolean;
 }
 
@@ -362,6 +364,7 @@ const WelinkBindingSchema = z
     welink_user_id: z.string().catch(""),
     source: z.string().catch(""),
     bound_at: z.string().nullable().catch(null),
+    updated_at: z.string().nullable().optional().catch(null),
     available: z.boolean().catch(false),
   })
   .loose();
@@ -371,6 +374,7 @@ const EMPTY_BINDING: WelinkBinding = {
   welink_user_id: "",
   source: "",
   bound_at: null,
+  updated_at: null,
   available: false,
 };
 
