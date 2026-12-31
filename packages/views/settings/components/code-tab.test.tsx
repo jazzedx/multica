@@ -56,13 +56,6 @@ vi.mock("@multica/core/paths", () => ({
 vi.mock("../../common/use-composio-available", () => ({
   useComposioAvailable: () => false,
 }));
-vi.mock("../../navigation", () => ({
-  AppLink: ({ href, children, className }: { href: string; children: ReactNode; className?: string }) => (
-    <a href={href} className={className}>
-      {children}
-    </a>
-  ),
-}));
 vi.mock("@multica/core/permissions", () => ({
   useCurrentMember: () => ({
     role: roleRef.current,
@@ -105,6 +98,11 @@ vi.mock("./use-connect-github", () => ({
 vi.mock("./repositories-section", () => ({ RepositoriesSection: () => null }));
 vi.mock("./code-vcs", () => ({ VCSConnectionRows: () => <div>VCS rows</div> }));
 vi.mock("../../navigation", () => ({
+  AppLink: ({ href, children, className }: { href: string; children: ReactNode; className?: string }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ),
   useNavigation: () => ({
     pathname: "/acme/settings",
     searchParams: new URLSearchParams("tab=code"),
