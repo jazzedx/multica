@@ -584,17 +584,16 @@ func TestWelinkMCP_ClaimOverlayMintsPerRunToken(t *testing.T) {
 }
 
 func TestWelinkMCPConfigValidation(t *testing.T) {
-	if !checkRelayMCPConfig(httptest.NewRecorder(), json.RawMessage(`{"type":"welink"}`), pgtype.UUID{}, false) {
-		t.Fatal(`{"type":"welink"} without a relay should be accepted`)
-	}
 	for _, tc := range []struct {
 		name   string
 		config string
 		relay  bool
 	}{
+		{"plain", `{"type":"welink"}`, false},
 		{"with relay", `{"type":"welink"}`, true},
 		{"with personal", `{"type":"welink"}`, false},
 		{"with url", `{"type":"welink","url":"https://example.test"}`, false},
+		{"upper case type", `{"type":"WeLink"}`, false},
 	} {
 		w := httptest.NewRecorder()
 		relayID := pgtype.UUID{}
@@ -604,6 +603,9 @@ func TestWelinkMCPConfigValidation(t *testing.T) {
 		ok := checkRelayMCPConfig(w, json.RawMessage(tc.config), relayID, tc.name == "with personal")
 		if ok {
 			t.Errorf("%s: expected rejection", tc.name)
+		}
+		if !strings.Contains(w.Body.String(), "can no longer be created") {
+			t.Errorf("%s: message = %s", tc.name, w.Body.String())
 		}
 	}
 }
@@ -716,5 +718,102 @@ func TestWelinkMCP_ConcurrentSameKeyDeduplicates(t *testing.T) {
 	}
 	if n := f.queueCount(t); n != 1 {
 		t.Fatalf("queue rows = %d, want 1", n)
+	}
+}
+
+func TestWelinkMCP_LegacySharedEntryClosedToNewWrites(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+
+	// 1. Creating the old built-in type through the API is rejected.
+	code, _, raw := createWorkspaceMcpServerViaAPI(t, map[string]any{
+		"name":   "welink-new",
+		"config": json.RawMessage(`{"type":"welink"}`),
+	}, nil)
+	if code != http.StatusBadRequest || !strings.Contains(raw, "can no longer be created") {
+		t.Fatalf("create legacy = %d %s", code, raw)
+	}
+
+	// 2. Converting a generic server to the legacy type is rejected.
+	code, generic, raw := createWorkspaceMcpServerViaAPI(t, map[string]any{
+		"name":   "generic-http",
+		"config": json.RawMessage(`{"type":"http","url":"https://example.test"}`),
+	}, nil)
+	if code != http.StatusCreated {
+		t.Fatalf("create generic = %d %s", code, raw)
+	}
+	updateReq := func(serverID string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		req := newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/mcp-servers/"+serverID, body)
+		req = withURLParams(req, "id", testWorkspaceID, "serverId", serverID)
+		w := httptest.NewRecorder()
+		testHandler.UpdateWorkspaceMcpServer(w, req)
+		return w
+	}
+	for _, cfg := range []string{`{"type":"welink"}`, `{"type":"welink","url":"https://example.test"}`} {
+		w := updateReq(generic.ID, map[string]any{"config": json.RawMessage(cfg)})
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "can no longer be created") {
+			t.Fatalf("convert generic to legacy %s = %d %s", cfg, w.Code, w.Body.String())
+		}
+	}
+
+	// 3. A historical row inserted directly (as deployed data would be) stays
+	// readable, renameable, unbindable and deletable, but its config cannot be
+	// replaced through the update path.
+	legacyID := createWorkspaceMcpServerForTest(t, "legacy-welink", `{"type":"welink"}`)
+	agentID := createHandlerTestAgent(t, "legacy-welink-agent", nil)
+	addAgentMcpServerForTest(t, agentID, legacyID)
+
+	req := newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/mcp-servers", nil)
+	req = withURLParam(req, "id", testWorkspaceID)
+	w := httptest.NewRecorder()
+	testHandler.ListWorkspaceMcpServers(w, req)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), legacyID) || !strings.Contains(w.Body.String(), `"transport":"welink"`) {
+		t.Fatalf("legacy list = %d %s", w.Code, w.Body.String())
+	}
+
+	// Rename only is allowed and keeps the binding.
+	rename := func(name string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/mcp-servers/"+legacyID, map[string]any{"name": name})
+		req = withURLParams(req, "id", testWorkspaceID, "serverId", legacyID)
+		w := httptest.NewRecorder()
+		testHandler.UpdateWorkspaceMcpServer(w, req)
+		return w
+	}
+	if w := rename("legacy-welink-renamed"); w.Code != http.StatusOK {
+		t.Fatalf("legacy rename = %d %s", w.Code, w.Body.String())
+	}
+	if servers := listAgentMcpServersForTest(t, agentID); len(servers) != 1 || servers[0].Name != "legacy-welink-renamed" {
+		t.Fatalf("legacy rename lost binding: %+v", servers)
+	}
+	for _, cfg := range []string{`{"type":"welink"}`, `{"type":"welink","url":"https://example.test"}`, `{"type":"http","url":"https://example.test"}`} {
+		req := newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/mcp-servers/"+legacyID, map[string]any{"config": json.RawMessage(cfg)})
+		req = withURLParams(req, "id", testWorkspaceID, "serverId", legacyID)
+		w := httptest.NewRecorder()
+		testHandler.UpdateWorkspaceMcpServer(w, req)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "can only be renamed") {
+			t.Fatalf("legacy config replace %s = %d %s", cfg, w.Code, w.Body.String())
+		}
+	}
+
+	// Unbind keeps the library row; delete removes both.
+	req = newRequest(http.MethodDelete, "/api/agents/"+agentID+"/mcp-servers/"+legacyID, nil)
+	req = withURLParams(req, "id", agentID, "serverId", legacyID)
+	w = httptest.NewRecorder()
+	testHandler.RemoveAgentMcpServer(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("legacy unbind = %d %s", w.Code, w.Body.String())
+	}
+	if servers := listAgentMcpServersForTest(t, agentID); len(servers) != 0 {
+		t.Fatalf("legacy unbind left binding: %+v", servers)
+	}
+	req = newRequest(http.MethodDelete, "/api/workspaces/"+testWorkspaceID+"/mcp-servers/"+legacyID, nil)
+	req = withURLParams(req, "id", testWorkspaceID, "serverId", legacyID)
+	w = httptest.NewRecorder()
+	testHandler.DeleteWorkspaceMcpServer(w, req)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("legacy delete = %d %s", w.Code, w.Body.String())
 	}
 }

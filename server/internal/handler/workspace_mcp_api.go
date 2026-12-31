@@ -320,6 +320,12 @@ func (h *Handler) UpdateWorkspaceMcpServer(w http.ResponseWriter, r *http.Reques
 		writeError(w, 500, "MCP settings unavailable")
 		return
 	}
+	currentConfig, configErr := h.storedWorkspaceMcpConfig(current)
+	if configErr != nil && len(req.Config) == 0 {
+		writeError(w, 503, "MCP configuration unavailable")
+		return
+	}
+	legacyWelink := configErr == nil && welinkMCPConfigValid(currentConfig)
 	relayID, ok := resourceRelayID(w, req.RelayID, current.RelayID)
 	if !ok {
 		return
@@ -328,16 +334,31 @@ func (h *Handler) UpdateWorkspaceMcpServer(w http.ResponseWriter, r *http.Reques
 	if req.PersonalAuth != nil {
 		personal = *req.PersonalAuth
 	}
-	entry := req.Config
-	if (relayID.Valid || current.RelayID.Valid) && len(entry) == 0 {
-		entry, err = h.storedWorkspaceMcpConfig(current)
-		if err != nil {
-			writeError(w, 503, "MCP configuration unavailable")
+	if legacyWelink {
+		// A historical built-in entry is rename-only: replacing its config
+		// would re-introduce the removed registration. Relay/personal flags
+		// are preserved as stored so a rename cannot widen its authority.
+		if len(req.Config) > 0 {
+			writeError(w, http.StatusBadRequest, welinkMCPLegacyRenameOnly)
 			return
 		}
-	}
-	if !checkRelayMCPConfig(w, entry, relayID, personal) || !checkRelayBinding(w, ctx, q, idUUID, relayID) {
-		return
+		relayID = current.RelayID
+		personal = current.PersonalAuth
+		if !checkRelayBinding(w, ctx, q, idUUID, relayID) {
+			return
+		}
+	} else {
+		entry := req.Config
+		if (relayID.Valid || current.RelayID.Valid) && len(entry) == 0 {
+			if configErr != nil {
+				writeError(w, 503, "MCP configuration unavailable")
+				return
+			}
+			entry = currentConfig
+		}
+		if !checkRelayMCPConfig(w, entry, relayID, personal) || !checkRelayBinding(w, ctx, q, idUUID, relayID) {
+			return
+		}
 	}
 	params.SetRelay = true
 	params.RelayID = relayID

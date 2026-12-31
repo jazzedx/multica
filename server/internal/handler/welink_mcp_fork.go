@@ -40,6 +40,12 @@ import (
 const (
 	welinkMCPIssuer    = "multica-welink-mcp"
 	welinkMCPTransport = "welink"
+
+	// Shared MCP entries of the old built-in kind are closed to new writes.
+	// Existing rows stay readable, renameable, unbindable and deletable, and
+	// the claim overlay keeps them working for current runs.
+	welinkMCPLegacyCreateClosed = `the legacy {"type":"welink"} shared MCP entry can no longer be created; use the independent WeLink MCP endpoint or a generic MCP configuration`
+	welinkMCPLegacyRenameOnly   = `the legacy {"type":"welink"} shared MCP entry can only be renamed; remove it and use the independent WeLink MCP endpoint to change its configuration`
 )
 
 type welinkMCPClaims struct {

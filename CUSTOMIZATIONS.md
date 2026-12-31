@@ -2097,7 +2097,7 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 
 为内部智能体提供 Streamable HTTP MCP 端点 `POST /api/welink/mcp`，暴露 `welink_send_notification` 与 `welink_get_delivery` 两个工具，把简报发到发起人本人已绑定的 WeLink 通知中心并查询投递状态。身份来自 daemon claim：任务运行前由 claim 为该次运行签发仅含任务与发起成员的短时 HS256 token；端点每次请求重新校验运行与成员归属，无法确认身份则拒发。收件人固定为发起人本人（无收件人参数，未知参数直接拒绝），任务引用校验工作区与私有项目可见性。发送复用现有 `welink_push_queue` / `welink_delivery_log` / sender 重试与配额 / 投递日志，按幂等键唯一入队、事务内 advisory lock 串行化每分钟 20 条限频并记录 `source=agent`、`agent_id`、`task_id`；查询仅返回本工作区、本发起人的记录，mock 上游明确返回 `simulated` 而不报真实受理。原告警与阻塞通知链路、个人扫码/工号绑定、企业凭证、历史记录与管理员连接测试保持不变；连接测试响应带 `config` / `binding` / `service` 阶段。
 
-共享 MCP 工具页不再提供 WeLink 专属添加选项：历史/其他工作区的 JSON 配置 `{"type":"welink"}` 仍按旧格式兼容（仅 claim 注入与配置校验识别，不再有专门的探测/工具清单分支），当前工作区检查为 0 条历史引用，不做批量删除；独立端点与运行凭证逻辑保留给三期原生应用接入复用。通知策略与模板仅面向 `ops_alert` / `blocked_task`，智能体通知只出现在投递日志与筛选中；投递日志按 `source` 区分系统策略与智能体，并展示智能体名称与独立图标。
+共享 MCP 工具页不再提供 WeLink 专属添加选项：服务端关闭了旧 `{"type":"welink"}` 的新建与配置替换（新建/将普通 MCP 改为该类型/重新提交已移除配置均返回明确提示），历史条目仅保留读取、改名、解绑、删除与 claim 运行兼容，不做批量删除；当前工作区检查为 0 条历史引用。独立端点与运行凭证逻辑保留给三期原生应用接入复用。通知策略与模板仅面向 `ops_alert` / `blocked_task`，智能体通知只出现在投递日志与筛选中；投递日志按 `source` 区分系统策略与智能体，并展示智能体名称与独立图标。
 
 | 路径 | 用途 | 风险 |
 | --- | --- | --- |
@@ -2107,7 +2107,8 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 | `server/migrations/20261230111955_welink_agent_notification{.up,.down}.sql`、`20261230111956_welink_agent_notification_idem_idx{.up,.down}.sql` | 队列来源/智能体/任务/发起人/幂等键列与事件约束、策略事件约束、智能体通知幂等唯一索引 | Low. 新列带默认值；索引独立 CONCURRENTLY 文件。 |
 | `server/internal/handler/daemon.go` | claim 组装 MCP 配置后在已有 verified 分支追加一行 `addWelinkMCPForClaim` | Low. 上游函数体内一行 seam。 |
 | `server/cmd/server/router.go` | 注册 `POST /api/welink/mcp`（运行级 bearer 自行校验） | Low. 仅路由登记。 |
-| `server/internal/handler/relay_resources.go` | `checkRelayMCPConfig` 兼容历史 `{"type":"welink"}` JSON 配置（不占用中转站、不做个人鉴权） | Low. 一处分支，仅兼容旧配置。 |
+| `server/internal/handler/relay_resources.go`、`workspace_mcp_api.go` | `checkRelayMCPConfig` 拒绝新建/转换为 `{"type":"welink"}`；更新历史条目仅允许改名（配置替换、扩权被拒） | Low. 两处分支，保留历史条目读取/解绑/删除/运行兼容。 |
+| `packages/views/common/mcp-server-row.tsx`、`packages/views/settings/components/mcp-tab.tsx` | 历史 `welink` 行仅显示改名/删除，不显示替换配置与测试连接 | Low. 仅按 transport 隐藏操作。 |
 | `server/internal/handler/welink_install_fork.go`、`welink_install_fork_test.go` | 管理员连接测试失败响应补充 `stage`（config / binding / service） | Low. 追加字段。 |
 | `server/internal/custom/welinklog/log.go`、`log_test.go` | 投递日志追加 `source` / `agent_id` / `agent_name` / `task_id` | Low. 追加字段。 |
 | `packages/core/welink-notify/queries.ts`、`packages/views/welink-notify/*`、`packages/custom-overview/welink-log/*` | 策略/模板事件与投递日志事件分开；策略新建默认 2h、未保存行不显示最近投递；日志区分系统/智能体来源、展示智能体名与 Bot 图标、模拟投递标记 | Low. 追加事件常量与展示分支。 |

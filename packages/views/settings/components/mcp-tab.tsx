@@ -323,7 +323,7 @@ export function McpTab() {
                     {canManage && server.relay_id && (
                       <SettingsCopyButton value={server.id} label={t(($) => $.relays.copy_resource_id, { name: server.name })} />
                     )}
-                    {canManage && !renamePending && (
+                    {canManage && !renamePending && server.transport !== "welink" && (
                       <Button
                         type="button"
                         size="sm"
@@ -383,11 +383,15 @@ export function McpTab() {
                     removeAria: t(($) => $.mcp.remove_server),
                   }}
                   onRenameStart={() => startRename(server)}
-                  onConfigure={() => {
-                    cancelRename();
-                    setEditingServer(server);
-                    setEditorOpen(true);
-                  }}
+                  onConfigure={
+                    server.transport === "welink"
+                      ? undefined
+                      : () => {
+                          cancelRename();
+                          setEditingServer(server);
+                          setEditorOpen(true);
+                        }
+                  }
                   onRemove={() => {
                     cancelRename();
                     setDeletingServer(server);
