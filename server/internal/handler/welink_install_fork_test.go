@@ -223,9 +223,13 @@ func TestWelinkInstallation_SaveIsPlatformAdminOnlyAndSealed(t *testing.T) {
 
 func TestWelinkInstallation_ConnectionTestActivates(t *testing.T) {
 	f := newWelinkInstallFixture(t, "install-test")
-	// Without credentials the test refuses.
-	if w := f.testConn(t, f.root); w.Code != http.StatusBadRequest {
+	// Without credentials the test refuses at the config stage.
+	w := f.testConn(t, f.root)
+	if w.Code != http.StatusBadRequest {
 		t.Fatalf("test without credentials status = %d, want 400: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"stage":"config"`) {
+		t.Fatalf("config failure stage = %s", w.Body.String())
 	}
 	if w := f.save(t, f.root, "app-1", "secret-1"); w.Code != http.StatusOK {
 		t.Fatalf("save status = %d: %s", w.Code, w.Body.String())
@@ -235,8 +239,12 @@ func TestWelinkInstallation_ConnectionTestActivates(t *testing.T) {
 		t.Errorf("test as member status = %d, want 403", w.Code)
 	}
 	// The caller must be bound to receive the test card.
-	if w := f.testConn(t, f.root); w.Code != http.StatusBadRequest {
+	w = f.testConn(t, f.root)
+	if w.Code != http.StatusBadRequest {
 		t.Fatalf("test without binding status = %d, want 400: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"stage":"binding"`) {
+		t.Fatalf("binding failure stage = %s", w.Body.String())
 	}
 	if _, err := testPool.Exec(context.Background(), `
 		INSERT INTO welink_user_binding (user_id, welink_user_id, source, status, bound_at)
@@ -247,9 +255,12 @@ func TestWelinkInstallation_ConnectionTestActivates(t *testing.T) {
 
 	// A failed test keeps the installation not_connected and reports the code.
 	f.sendResponse = `{"code":"51019","errMsg":"not followed"}`
-	w := f.testConn(t, f.root)
+	w = f.testConn(t, f.root)
 	if w.Code != http.StatusBadGateway {
 		t.Fatalf("failed test status = %d, want 502: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"stage":"service"`) {
+		t.Fatalf("service failure stage = %s", w.Body.String())
 	}
 	var failBody map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &failBody); err != nil {

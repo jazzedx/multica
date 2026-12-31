@@ -130,7 +130,7 @@ export function WelinkPolicyTab({
       id: "",
       event,
       condition: { level: { op: ">=", val: "warning" } },
-      frequency: { dedupe_window: "once" },
+      frequency: { dedupe_window: "2h" },
       recipient_group_ids: [],
       enabled: true,
       sort_order: rows.length,
@@ -322,7 +322,7 @@ export function WelinkPolicyTab({
           />
         </td>
         <td className="px-3 py-2 text-label text-muted-foreground">
-          {lastDelivery(row.event) ? formatClock(deliveryTimestamp(lastDelivery(row.event))) : "—"}
+          {row.id && lastDelivery(row.event) ? formatClock(deliveryTimestamp(lastDelivery(row.event))) : "—"}
         </td>
         <td className="px-3 py-2">
           <div className="flex items-center gap-3 whitespace-nowrap">

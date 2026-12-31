@@ -192,21 +192,6 @@ describe("McpTab", () => {
     expect(screen.queryByRole("combobox", { name: "Installed adapter" })).toBeNull();
   });
 
-  it("offers the built-in WeLink notification server and saves its minimal config", async () => {
-    const user = userEvent.setup();
-    render(<McpTab />, { wrapper: Wrapper });
-    await user.click(screen.getByRole("button", { name: /Add server/ }));
-    await user.click(screen.getByRole("button", { name: /^WeLink notifications/ }));
-    await user.type(screen.getByLabelText("Server name"), "welink-notify");
-    await user.click(screen.getByRole("button", { name: "Add" }));
-    await waitFor(() =>
-      expect(mockCreate).toHaveBeenCalledWith({
-        name: "welink-notify",
-        config: { type: "welink" },
-      }),
-    );
-  });
-
   it("preserves the write-only config during a route edit", async () => {
     const user = userEvent.setup();
     render(<McpTab />, { wrapper: Wrapper });
@@ -438,6 +423,26 @@ describe("McpTab", () => {
       }),
     );
     expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("keeps a legacy WeLink entry rename-only without replace or test actions", async () => {
+    const user = userEvent.setup();
+    data.servers = [server({ id: "srv-legacy", name: "legacy-welink", transport: "welink" })];
+    render(<McpTab />, { wrapper: Wrapper });
+
+    expect(screen.getByRole("button", { name: "Rename server legacy-welink" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove server legacy-welink" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Replace configuration legacy-welink" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Test connection" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Rename server legacy-welink" }));
+    const input = screen.getByRole("textbox", { name: "Rename server" });
+    await user.clear(input);
+    await user.type(input, "legacy-welink-renamed");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() =>
+      expect(mockUpdate).toHaveBeenCalledWith({ serverId: "srv-legacy", name: "legacy-welink-renamed" }),
+    );
   });
 
   it("validates every inline rename branch and cancels a no-op", async () => {

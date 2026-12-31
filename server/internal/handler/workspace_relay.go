@@ -199,6 +199,15 @@ func (h *Handler) CreateWorkspaceRelayEnrollment(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
+	rows, err := h.Queries.ListWorkspaceRelays(r.Context(), db.ListWorkspaceRelaysParams{WorkspaceID: ws, RelayID: id})
+	if err != nil {
+		writeError(w, 500, "failed to load relay")
+		return
+	}
+	if len(rows) == 0 {
+		writeError(w, 404, "relay not found")
+		return
+	}
 	token := newRelayToken(enrollPrefix, id)
 	expires, err := h.Queries.ReissueWorkspaceRelayEnrollment(r.Context(), db.ReissueWorkspaceRelayEnrollmentParams{
 		EnrollmentHash: auth.HashToken(token),

@@ -259,7 +259,7 @@ export function WelinkNotifyPage() {
         />
       ) : null}
       {activeTab === "log" ? (
-        <WelinkLogTab workspaceId={workspaceId} groups={data.groups ?? []} />
+        <WelinkLogTab workspaceId={workspaceId} groups={data.groups ?? []} simulated={sender === "mock"} />
       ) : null}
     </div>
   );

@@ -143,7 +143,7 @@ export function McpServerRow({
   rename?: McpServerRenameState;
   labels: McpServerRowLabels;
   onRenameStart: () => void;
-  onConfigure: () => void;
+  onConfigure?: () => void;
   onRemove: () => void;
 }) {
   const errorId = `${useId()}-rename-error`;
@@ -247,23 +247,25 @@ export function McpServerRow({
             />
             <TooltipContent>{labels.rename}</TooltipContent>
           </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={onConfigure}
-                  disabled={actionsDisabled}
-                  aria-label={`${labels.configureAria} ${name}`}
-                >
-                  <SlidersHorizontal />
-                </Button>
-              }
-            />
-            <TooltipContent>{labels.configure}</TooltipContent>
-          </Tooltip>
+          {onConfigure ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={onConfigure}
+                    disabled={actionsDisabled}
+                    aria-label={`${labels.configureAria} ${name}`}
+                  >
+                    <SlidersHorizontal />
+                  </Button>
+                }
+              />
+              <TooltipContent>{labels.configure}</TooltipContent>
+            </Tooltip>
+          ) : null}
           <div className="mx-1 h-4 w-px bg-surface-border" aria-hidden="true" />
           <McpRemoveButton
             ariaLabel={`${labels.removeAria} ${name}`}

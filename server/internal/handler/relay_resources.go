@@ -78,10 +78,7 @@ func vcsRelayHTTPS(raw string) bool {
 func checkRelayMCPConfig(w http.ResponseWriter, config json.RawMessage, id pgtype.UUID, personal bool) bool {
 	transport := mcpTransportOf(config)
 	if transport == welinkMCPTransport {
-		if !id.Valid && welinkMCPConfigValid(config) && !personal {
-			return true
-		}
-		writeError(w, 400, `the built-in WeLink server takes only {"type":"welink"}, no relay, and no personal authentication`)
+		writeError(w, 400, welinkMCPLegacyCreateClosed)
 		return false
 	}
 	if !id.Valid {

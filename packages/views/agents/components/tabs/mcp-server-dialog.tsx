@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Bell, Globe2, Loader2, Plus, SquareTerminal, Trash2 } from "@multica/ui/icons";
+import { Globe2, Loader2, Plus, SquareTerminal, Trash2 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { cn } from "@multica/ui/lib/utils";
@@ -39,7 +39,7 @@ import type { ManagedMcpServer } from "./mcp-config-model";
 import { isRecord, mcpTransport } from "./mcp-config-model";
 
 type EditorMode = "form" | "json";
-type FormTransport = "stdio" | "http" | "welink";
+type FormTransport = "stdio" | "http";
 type KeyValue = { key: string; value: string };
 type McpFormState = {
   transport: FormTransport;
@@ -82,12 +82,7 @@ function formFromConfig(config: Record<string, unknown>): McpFormState {
     delete extras[key];
   }
 
-  const transport =
-    typeof config.type === "string" && config.type.trim().toLowerCase() === "welink"
-      ? "welink"
-      : mcpTransport(config) === "stdio"
-        ? "stdio"
-        : "http";
+  const transport = mcpTransport(config) === "stdio" ? "stdio" : "http";
   let command = "";
   let args: string[] = [];
   if (typeof config.command === "string") command = config.command;
@@ -134,7 +129,7 @@ function recordFromPairs(pairs: KeyValue[]): Record<string, string> | undefined 
  * from a closed set (stdio / http / sse / unknown).
  */
 function formCanExpressTransport(transport: string): boolean {
-  return transport === "stdio" || transport === "http" || transport === "welink";
+  return transport === "stdio" || transport === "http";
 }
 
 /** The `type` values `configFromForm` can write back without changing them. */
@@ -144,7 +139,6 @@ const FORM_EXPRESSIBLE_TYPES = new Set([
   "remote",
   "http",
   "streamable-http",
-  "welink",
 ]);
 
 /**
@@ -168,9 +162,6 @@ function formCanExpressConfig(config: Record<string, unknown>): boolean {
 
 function configFromForm(form: McpFormState): Record<string, unknown> {
   const config = { ...form.extras };
-  if (form.transport === "welink") {
-    return { type: "welink" };
-  }
   if (form.transport === "stdio") {
     config.command = form.command.trim();
     if (form.args.length > 0) config.args = form.args;
@@ -191,7 +182,7 @@ function parseServerJson(text: string):
   try {
     const value = JSON.parse(text);
     if (!isRecord(value)) return { ok: false, error: "not_object" };
-    if (!value.command && !value.url && value.type !== "welink") return { ok: false, error: "missing_target" };
+    if (!value.command && !value.url) return { ok: false, error: "missing_target" };
     return { ok: true, value };
   } catch (error) {
     return {
@@ -226,11 +217,8 @@ export function McpServerDialog({
   onOpenChange,
   onSave,
   additionalFields,
-  builtinWelink = false,
 }: {
   additionalFields?: (config: Record<string, unknown>, saving: boolean) => ReactNode;
-  /** Offers the built-in WeLink notification server in the workspace library. */
-  builtinWelink?: boolean;
   open: boolean;
   server: ManagedMcpServer | null;
   existingNames: Set<string>;
@@ -488,10 +476,10 @@ export function McpServerDialog({
                         <legend className="text-body font-medium">
                           {t(($) => $.tab_body.mcp_config.dialog_type_label)}
                         </legend>
-                        <div className={cn("grid gap-3", builtinWelink ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
-                          {(builtinWelink ? (["stdio", "http", "welink"] as FormTransport[]) : (["stdio", "http"] as FormTransport[])).map((transport) => {
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          {(["stdio", "http"] as FormTransport[]).map((transport) => {
                             const selected = form.transport === transport;
-                            const Icon = transport === "stdio" ? SquareTerminal : transport === "welink" ? Bell : Globe2;
+                            const Icon = transport === "stdio" ? SquareTerminal : Globe2;
                             return (
                               <button
                                 key={transport}
@@ -516,16 +504,12 @@ export function McpServerDialog({
                                   <span className="block text-body font-medium text-foreground">
                                     {transport === "stdio"
                                       ? t(($) => $.tab_body.mcp_config.dialog_type_stdio)
-                                      : transport === "welink"
-                                        ? t(($) => $.tab_body.mcp_config.dialog_type_welink)
-                                        : t(($) => $.tab_body.mcp_config.dialog_type_http)}
+                                      : t(($) => $.tab_body.mcp_config.dialog_type_http)}
                                   </span>
                                   <span className="mt-0.5 block text-caption font-normal text-muted-foreground">
                                     {transport === "stdio"
                                       ? t(($) => $.tab_body.mcp_config.dialog_type_stdio_hint)
-                                      : transport === "welink"
-                                        ? t(($) => $.tab_body.mcp_config.dialog_type_welink_hint)
-                                        : t(($) => $.tab_body.mcp_config.dialog_type_http_hint)}
+                                      : t(($) => $.tab_body.mcp_config.dialog_type_http_hint)}
                                   </span>
                                 </span>
                               </button>
@@ -534,11 +518,7 @@ export function McpServerDialog({
                         </div>
                       </fieldset>
 
-                      {form.transport === "welink" ? (
-                        <p className="text-caption text-muted-foreground">
-                          {t(($) => $.tab_body.mcp_config.dialog_type_welink_note)}
-                        </p>
-                      ) : form.transport === "stdio" ? (
+                      {form.transport === "stdio" ? (
                         <FieldGroup className="gap-7">
                           <Field>
                             <FieldLabel htmlFor="mcp-server-command">

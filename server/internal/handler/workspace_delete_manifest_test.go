@@ -260,6 +260,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"welink_installation":                workspaceDeleteKeep, // Instance-wide WeLink app installation.
 	"welink_notify_group":                workspaceDelete,
 	"welink_notify_policy":               workspaceDelete,
+	"welink_notify_template":             workspaceDelete,
 	"welink_push_queue":                  workspaceDelete,
 	"welink_user_binding":                workspaceDeleteKeep, // User-scoped WeLink identity, no workspace_id.
 	"workspace":                          workspaceDelete,

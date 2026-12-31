@@ -688,10 +688,7 @@
       "save_failed_toast": "Failed to save MCP config",
       "redacted_title": "Configured — hidden from your view",
       "redacted_hint": "Only the agent owner or a workspace admin can read this config.",
-      "dialog_json_help": "Edit the full server configuration as JSON.",
-      "dialog_type_welink": "WeLink notifications",
-      "dialog_type_welink_hint": "Built-in: sends to the initiating member’s own WeLink account",
-      "dialog_type_welink_note": "Recipients and identity are resolved from the agent run; no URL or secret is needed."
+      "dialog_json_help": "Edit the full server configuration as JSON."
     },
     "runtime_config": {
       "mode_label": "Routing mode",

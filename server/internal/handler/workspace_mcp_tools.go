@@ -112,18 +112,6 @@ func (h *Handler) listWorkspaceMcpTools(ctx context.Context, r *http.Request, se
 		return nil, errProbeLocalOnly
 	case "sse":
 		return nil, mcpprobe.ErrNoSessionSupport
-	case welinkMCPTransport:
-		if !welinkMCPConfigValid(config) {
-			return nil, mcpprobe.ErrRejected
-		}
-		defs := WelinkMCPTools()
-		tools := make([]mcpprobe.Tool, 0, len(defs))
-		for _, def := range defs {
-			name, _ := def["name"].(string)
-			description, _ := def["description"].(string)
-			tools = append(tools, mcpprobe.Tool{Name: name, Description: description})
-		}
-		return tools, nil
 	}
 	if !server.RelayID.Valid {
 		if transport != "http" || !relayHTTPS(entry.URL) {

@@ -753,6 +753,14 @@ func EnqueueAgentNotification(ctx context.Context, db DBTX, cfg Config, in Agent
 	if msg.Title == "" || msg.Content == "" {
 		return AgentNotificationResult{}, errors.New("weLink agent notification: title and content are required")
 	}
+	// Serialize this recipient's enqueue on a transaction-scoped advisory lock
+	// so the rate-limit count and the insert are atomic across concurrent
+	// requests with different idempotency keys. Callers should pass a pgx.Tx;
+	// on a bare pool the lock still prevents deadlocks but only holds for the
+	// statement.
+	if _, err := db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, in.WorkspaceID+":"+in.RecipientUserID); err != nil {
+		return AgentNotificationResult{}, err
+	}
 	existing, err := findAgentNotification(ctx, db, in.WorkspaceID, key, in.RecipientUserID)
 	if err != nil {
 		return AgentNotificationResult{}, err

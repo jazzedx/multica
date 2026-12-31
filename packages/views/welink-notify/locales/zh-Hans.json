@@ -118,6 +118,7 @@
     "member_also_in": "当前在 {{groups}}"
   },
   "log": {
+    "agent_source": "智能体",
     "kpi": {
       "sent": "今日已发送",
       "failed": "失败",
@@ -141,6 +142,7 @@
     "status": {
       "queued": "排队中",
       "sent": "已发送",
+      "simulated": "模拟已发送",
       "failed": "失败",
       "expired": "已过期"
     },
