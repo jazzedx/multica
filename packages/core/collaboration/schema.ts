@@ -12,6 +12,7 @@ const CollaborationIssueSchema = z
     id: z.string(),
     identifier: z.string(),
     title: z.string().default(""),
+    description: z.string().default(""),
     status: z.string().default(""),
     status_category: z.string().default(""),
     assignee_type: nullable(z.string()),
@@ -135,6 +136,8 @@ export interface CollaborationIssue {
   id: string;
   identifier: string;
   title: string;
+  /** The issue's body text; absent from an older server, which parses as "". */
+  description?: string;
   status: string;
   status_category: string;
   assignee_type: string | null;

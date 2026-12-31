@@ -281,6 +281,7 @@ SELECT
     i.id,
     i.number,
     i.title,
+    COALESCE(i.description, '')::text AS description,
     i.status,
     i.assignee_type,
     i.assignee_id,
