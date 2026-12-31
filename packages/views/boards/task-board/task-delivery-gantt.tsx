@@ -68,7 +68,7 @@ export function TaskDeliveryGantt({
   const [focusStage, setFocusStage] = useState<string | null>(null);
   const [bottleneckMode, setBottleneckMode] = useState(false);
   const [hoverStage, setHoverStage] = useState<string | null>(null);
-  const [view, setView] = useState<"timeline" | "matrix">("timeline");
+  const [view, setView] = useState<"timeline" | "matrix">("matrix");
 
   const toneFor = useCallback(
     (statusKey: string) => stageTones.get(statusKey) ?? stageTone(order.length),

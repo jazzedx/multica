@@ -17,9 +17,11 @@ import {
 } from "./task-delivery-chart-model";
 import { stageTone } from "./task-stage-data";
 
-const TASK_COL = 280;
-const STAGE_COL = 88;
-const TOTAL_COL = 112;
+const TASK_MIN = 120;
+const TASK_MAX = "15rem";
+const STAGE_MIN = 28;
+const TOTAL_COL = "4.75rem";
+const TOTAL_MIN = 76;
 const ROW_HEIGHT = 32;
 const HEADER_HEIGHT = 44;
 
@@ -69,7 +71,8 @@ export function TaskDeliveryStageTable({
   const toneFor = (statusKey: string) => stageTones.get(statusKey) ?? stageTone(order.length);
   const nowMs = Date.parse(nowIso);
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const width = TASK_COL + stages.length * STAGE_COL + TOTAL_COL;
+  const template = `minmax(${TASK_MIN}px, ${TASK_MAX}) repeat(${stages.length}, minmax(0, 1fr)) ${TOTAL_COL}`;
+  const minWidth = TASK_MIN + stages.length * STAGE_MIN + TOTAL_MIN;
 
   const columnActive = (statusKey: string) => {
     if (hoverStage) return hoverStage === statusKey;
@@ -82,15 +85,12 @@ export function TaskDeliveryStageTable({
 
   return (
     <div className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]">
-      <div style={{ minWidth: width }}>
+      <div style={{ minWidth }}>
         <div
-          className="sticky top-0 z-chrome flex border-b border-border bg-card"
-          style={{ height: HEADER_HEIGHT }}
+          className="sticky top-0 z-chrome grid border-b border-border bg-card"
+          style={{ height: HEADER_HEIGHT, gridTemplateColumns: template }}
         >
-          <div
-            className="sticky left-0 z-chrome flex shrink-0 items-center border-r border-border bg-card px-3 text-caption text-muted-foreground"
-            style={{ width: TASK_COL }}
-          >
+          <div className="sticky left-0 z-chrome flex min-w-0 items-center border-r border-border bg-card px-3 text-caption text-muted-foreground">
             {t(($) => $.task.delivery.col_task)}
           </div>
           {stages.map((stage) => {
@@ -106,29 +106,25 @@ export function TaskDeliveryStageTable({
                 onMouseEnter={() => onHoverStage(stage.statusKey)}
                 onMouseLeave={() => onHoverStage(null)}
                 className={cn(
-                  "flex shrink-0 flex-col justify-center gap-0.5 border-r border-border px-2 text-left transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                  "flex min-w-0 flex-col justify-center gap-0.5 border-r border-border px-1 text-left transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none @6xl:px-2",
                   focused && "bg-surface-selected",
                   !columnActive(stage.statusKey) && "opacity-35",
                 )}
-                style={{ width: STAGE_COL }}
               >
-                <span className="flex min-w-0 items-center gap-1.5">
+                <span className="flex min-w-0 items-center gap-1 @6xl:gap-1.5">
                   <span
-                    className={cn("inline-block size-2 shrink-0 rounded-xs", toneFor(stage.statusKey))}
+                    className={cn("hidden size-2 shrink-0 rounded-xs @6xl:inline-block", toneFor(stage.statusKey))}
                     aria-hidden
                   />
                   <span className="min-w-0 truncate text-caption font-medium text-foreground">{label}</span>
                 </span>
-                <span className="text-micro tabular-nums text-muted-foreground">
+                <span className="hidden text-micro tabular-nums text-muted-foreground @6xl:block">
                   {t(($) => $.task.delivery.matrix_share)} {stage.sharePct}%
                 </span>
               </button>
             );
           })}
-          <div
-            className="sticky right-0 z-chrome flex shrink-0 items-center justify-end border-l border-border bg-card px-3 text-caption text-muted-foreground"
-            style={{ width: TOTAL_COL }}
-          >
+          <div className="sticky right-0 z-chrome flex min-w-0 items-center justify-end border-l border-border bg-card px-2 text-caption text-muted-foreground">
             {t(($) => $.task.delivery.col_total)}
           </div>
         </div>
@@ -157,13 +153,10 @@ export function TaskDeliveryStageTable({
                       onOpenIssue(row.issueId);
                     }
                   }}
-                  className="group flex cursor-pointer transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-                  style={{ height: ROW_HEIGHT }}
+                  className="group grid cursor-pointer transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                  style={{ height: ROW_HEIGHT, gridTemplateColumns: template }}
                 >
-                  <div
-                    className="sticky left-0 z-sticky flex min-w-0 shrink-0 items-center gap-1.5 border-r border-border bg-card px-3 group-hover:bg-surface-hover"
-                    style={{ width: TASK_COL }}
-                  >
+                  <div className="sticky left-0 z-sticky flex min-w-0 items-center gap-1.5 border-r border-border bg-card px-2 group-hover:bg-surface-hover @6xl:px-3">
                     <span className="shrink-0 font-mono text-caption font-medium tabular-nums text-muted-foreground">
                       {row.identifier}
                     </span>
@@ -178,10 +171,9 @@ export function TaskDeliveryStageTable({
                         <span
                           key={stage.statusKey}
                           className={cn(
-                            "flex shrink-0 items-center justify-center border-r border-border/50 text-caption text-muted-foreground/40",
+                            "flex min-w-0 items-center justify-center border-r border-border/50 text-caption text-muted-foreground/40",
                             !columnActive(stage.statusKey) && "opacity-20",
                           )}
-                          style={{ width: STAGE_COL }}
                         >
                           ·
                         </span>
@@ -200,10 +192,9 @@ export function TaskDeliveryStageTable({
                       <span
                         key={stage.statusKey}
                         className={cn(
-                          "flex shrink-0 items-center border-r border-border/50",
+                          "flex min-w-0 items-center border-r border-border/50",
                           dim && "opacity-20",
                         )}
-                        style={{ width: STAGE_COL }}
                       >
                         <Tooltip>
                           <TooltipTrigger
@@ -211,7 +202,7 @@ export function TaskDeliveryStageTable({
                               <span
                                 data-task={row.id}
                                 data-stage={stage.statusKey}
-                                className="flex h-full w-full items-center gap-1.5 px-2"
+                                className="flex h-full w-full min-w-0 items-center gap-1 px-1.5 @6xl:gap-1.5 @6xl:px-2"
                                 onMouseEnter={() => onHoverStage(stage.statusKey)}
                                 onMouseLeave={() => onHoverStage(null)}
                               />
@@ -228,7 +219,7 @@ export function TaskDeliveryStageTable({
                             </span>
                             <span
                               className={cn(
-                                "w-8 shrink-0 text-right text-caption tabular-nums",
+                                "hidden w-8 shrink-0 text-right text-caption tabular-nums @6xl:inline",
                                 isLongest ? "font-medium text-foreground" : "text-muted-foreground",
                               )}
                             >
@@ -278,11 +269,8 @@ export function TaskDeliveryStageTable({
                     );
                   })}
 
-                  <div
-                    className="sticky right-0 z-sticky flex shrink-0 items-center justify-end gap-2 border-l border-border bg-card px-3 group-hover:bg-surface-hover"
-                    style={{ width: TOTAL_COL }}
-                  >
-                    <span className="h-1 w-9 shrink-0 overflow-hidden rounded-full bg-muted">
+                  <div className="sticky right-0 z-sticky flex min-w-0 items-center justify-end gap-2 border-l border-border bg-card px-2 group-hover:bg-surface-hover">
+                    <span className="hidden h-1 w-9 shrink-0 overflow-hidden rounded-full bg-muted @5xl:block">
                       <span
                         className="block h-full rounded-full bg-foreground/30"
                         style={{ width: `${(row.totalMs / maxTotal) * 100}%` }}
