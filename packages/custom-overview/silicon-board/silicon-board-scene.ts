@@ -539,7 +539,8 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
           (rect.b - rect.t) / vSpan
         );
         const ppu = Math.min(Math.max(basePpu * 2.6, 72), 128);
-        const visibleRight = panelOpen ? W - Math.min(430, W * 0.24) : rect.r;
+        const panelInset = W <= 1100 ? 372 : 432;
+        const visibleRight = panelOpen ? W - panelInset : rect.r;
         const sx = Math.max(rect.l + 80, (rect.l + visibleRight) / 2);
         goal = { x: pos.x, z: pos.z, ppu, sx, sy: (rect.t + rect.b) / 2 };
         if (snap || still) {
@@ -550,7 +551,7 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
         return;
       }
     }
-    if (panelOpen && focus.kind === "stage") rect.r -= Math.min(430, W * 0.24);
+    if (panelOpen && focus.kind === "stage") rect.r -= W <= 1100 ? 372 : 432;
     fit(boundsForFocus(), rect, snap);
   }
 
@@ -670,10 +671,11 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
 
   let last = 0;
   function draw(ms) {
-    const dt = Math.min(0.05, (ms - last) / 1000);
+    const rawDt = Math.max(0, (ms - last) / 1000);
+    const dt = Math.min(0.05, rawDt);
     last = ms;
     const t = ms / 1000;
-    const k = 1 - Math.exp(-Math.max(0, dt) * 5);
+    const k = 1 - Math.exp(-Math.min(0.4, rawDt) * 6);
     if (focus.kind === "agent") {
       const pos = agentPos.get(focus.agentId);
       if (pos) {
