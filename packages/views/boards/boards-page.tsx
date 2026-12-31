@@ -3,7 +3,7 @@
 import { useBoardClock } from "./use-board-clock";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { cn } from "@multica/ui/lib/utils";
 import {
   collaborationOptions,
@@ -11,7 +11,6 @@ import {
   type Collaboration,
   type CollaborationWindow,
 } from "@multica/core/collaboration";
-import { workbenchKeys } from "@multica/core/workbench";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { buildTaskRows, indexCollaboration } from "./boards-model";
@@ -23,14 +22,12 @@ import {
   TASK_ISSUE_PARAM,
   boardViewFromParam,
 } from "./board-views";
-import { PageIntro, boardViewFeature } from "../explain";
 import { useBoardsT } from "./i18n";
 import { BoardViewIcon } from "./board-view-icon";
 import { BoardLiveSync } from "./board-live-sync";
 import type { BoardHeaderSyncState } from "./board-header-sync";
 import { PipelineBoardView } from "./pipeline-board/pipeline-board-view";
 import { OpsBoardView } from "./ops-board/ops-board-view";
-import { WorkbenchView } from "./workbench/workbench-view";
 import { DeliveryBoardView } from "./delivery-board/delivery-board-view";
 import {
   stripLegacyTaskTabs,
@@ -44,7 +41,6 @@ export function BoardsPage({ platformView, aiDeliveryView, siliconView }: { plat
   const { t } = useBoardsT();
   const wsId = useWorkspaceId();
   const clock = useBoardClock();
-  const client = useQueryClient();
   const navigation = useNavigation();
   const boardView = boardViewFromParam(navigation.searchParams.get(BOARD_VIEW_PARAM));
   const restoreScrollRef = useRestoredScrollRef("boards");
@@ -114,14 +110,11 @@ export function BoardsPage({ platformView, aiDeliveryView, siliconView }: { plat
   const handleTaskRefresh = useCallback(async () => {
     setTaskSyncing(true);
     try {
-      await Promise.all([
-        collabRefetchRef.current(),
-        client.refetchQueries({ queryKey: workbenchKeys.all(wsId), type: "active" }),
-      ]);
+      await collabRefetchRef.current();
     } finally {
       setTaskSyncing(false);
     }
-  }, [client, wsId]);
+  }, []);
 
   useEffect(() => {
     if (boardView !== "task") return;
@@ -213,7 +206,6 @@ export function BoardsPage({ platformView, aiDeliveryView, siliconView }: { plat
           ) : null}
         </div>
       </PageHeader>
-      <PageIntro feature={boardViewFeature(boardView)} />
 
       <div
         ref={restoreScrollRef}
@@ -224,19 +216,15 @@ export function BoardsPage({ platformView, aiDeliveryView, siliconView }: { plat
         )}
       >
         {boardView === "pipeline" ? (
-          <div className="@container/board mx-auto max-w-400 p-5">
+          <div className="@container/board p-5">
             <PipelineBoardView onHeaderSync={onHeaderSync} />
           </div>
         ) : boardView === "ops" ? (
-          <div className="@container/board mx-auto max-w-400 p-5">
+          <div className="@container/board p-5">
             <OpsBoardView onHeaderSync={onHeaderSync} />
           </div>
-        ) : boardView === "workbench" ? (
-          <div className="mx-auto max-w-400 p-3 sm:p-5">
-            <WorkbenchView key={wsId} onHeaderSync={onHeaderSync} />
-          </div>
         ) : boardView === "delivery" ? (
-          <div className="mx-auto max-w-400 p-5">
+          <div className="@container/board p-5">
             <DeliveryBoardView key={wsId} onHeaderSync={onHeaderSync} />
           </div>
         ) : (

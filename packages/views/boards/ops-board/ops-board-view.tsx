@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Server } from "@multica/ui/icons";
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { useWorkspacePaths } from "@multica/core/paths";
+import { useCurrentMember } from "@multica/core/permissions";
+import { useWorkspaceId } from "@multica/core/hooks";
 import { useT } from "../../i18n";
 import { TeachingEmptyState } from "../../explain";
 import { CollectionPageState } from "../../layout/collection-page";
@@ -32,6 +34,9 @@ export function OpsBoardView({
   const { t } = useBoardsT();
   const { t: tSettings } = useT("settings");
   const paths = useWorkspacePaths();
+  const wsId = useWorkspaceId() ?? "";
+  const { role } = useCurrentMember(wsId);
+  const manage = role === "admin" || role === "owner";
   const board = useOpsBoard();
   const { refetch } = board;
   const clock = useBoardClock();
@@ -133,7 +138,7 @@ export function OpsBoardView({
   const pulseKey = `${board.dataUpdatedAt}`;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <OpsFleetSummary assessed={assessed} total={board.total} />
 
       {board.failures.length > 0 || pending > 0 ? (
@@ -167,9 +172,19 @@ export function OpsBoardView({
         <OpsAlertsSection groups={alertGroups} onOpenServer={openServer} />
       ) : null}
 
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-label font-medium">{t(($) => $.ops.grid_title)}</h2>
-        <p className="text-caption text-muted-foreground">{t(($) => $.ops.snapshot_hint)}</p>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex items-baseline gap-3">
+          <h2 className="text-label font-medium">{t(($) => $.ops.grid_title)}</h2>
+          <p className="text-caption text-muted-foreground">{t(($) => $.ops.snapshot_hint)}</p>
+        </div>
+        {manage ? (
+          <AppLink
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+            href={`${paths.settings()}?tab=servers`}
+          >
+            {tSettings(($) => $.resources.manage_connections)}
+          </AppLink>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-1 gap-3 @xl/board:grid-cols-2 @4xl/board:grid-cols-3">

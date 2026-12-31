@@ -1,9 +1,16 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
 import { cleanup, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../../test/i18n";
 import { PipelineMergeTable } from "./pipeline-merge-table";
+
+vi.mock("@multica/core/paths", () => ({
+  useWorkspacePaths: () => ({
+    boards: () => "/acme/boards",
+    repositoryActivity: (repo: string, sha: string) => `/acme/repositories/${repo}/activity/${sha}`,
+  }),
+}));
 
 afterEach(cleanup);
 

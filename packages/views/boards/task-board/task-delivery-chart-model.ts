@@ -270,6 +270,48 @@ export function buildStageTones(
   return new Map(ranked.map((key, position) => [key, stageTone(position)]));
 }
 
+export type StageCellAllocation = {
+  statusKey: string;
+  cells: number;
+};
+
+/**
+ * Whole cells per stage for the dot-matrix share chart. Fractions are split
+ * by the largest remainder so the cells add up to exactly `totalCells`.
+ */
+export function allocateStageCells(
+  stages: readonly Pick<DeliveryStageSummary, "statusKey" | "durationMs">[],
+  totalCells: number,
+): StageCellAllocation[] {
+  if (!(totalCells > 0)) return [];
+  const total = stages.reduce((sum, stage) => sum + stage.durationMs, 0);
+  if (!(total > 0)) return [];
+  const parts = stages.map((stage, index) => {
+    const exact = (stage.durationMs / total) * totalCells;
+    const floor = Math.floor(exact);
+    return { statusKey: stage.statusKey, index, cells: floor, rest: exact - floor };
+  });
+  let remaining = totalCells - parts.reduce((sum, part) => sum + part.cells, 0);
+  const byRest = [...parts].sort((a, b) => b.rest - a.rest || a.index - b.index);
+  for (let i = 0; i < byRest.length && remaining > 0; i += 1, remaining -= 1) {
+    byRest[i]!.cells += 1;
+  }
+  return parts.map(({ statusKey, cells }) => ({ statusKey, cells }));
+}
+
+/** One status key per dot cell (null for an empty cell), in stage order. */
+export function buildStageCells(
+  stages: readonly Pick<DeliveryStageSummary, "statusKey" | "durationMs">[],
+  totalCells: number,
+): (string | null)[] {
+  const cells: (string | null)[] = [];
+  for (const { statusKey, cells: count } of allocateStageCells(stages, totalCells)) {
+    for (let i = 0; i < count; i += 1) cells.push(statusKey);
+  }
+  while (cells.length < totalCells) cells.push(null);
+  return cells;
+}
+
 /** Display order for the aggregate bar and legend: biggest share first. */
 export function sortStagesByDuration(
   stages: readonly DeliveryStageSummary[],

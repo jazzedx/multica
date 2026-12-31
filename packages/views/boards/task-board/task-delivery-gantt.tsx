@@ -1,13 +1,11 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { ChartGantt } from "@multica/ui/icons";
-import { Badge } from "@multica/ui/components/ui/badge";
+import { ChartGantt, Target } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@multica/ui/components/ui/card";
@@ -36,21 +34,22 @@ import {
   type DeliveryChartData,
 } from "./task-delivery-chart-model";
 import {
+  buildDeliveryGanttAxis,
   buildDeliveryGanttSegments,
-  buildDeliveryGanttTicks,
   deliveryGanttDefaultZoom,
   deliveryGanttRange,
   GANTT_ZOOM_PX_PER_DAY,
   type DeliveryGanttZoom,
 } from "./task-delivery-gantt-model";
+import { TaskDeliveryStageMatrix } from "./task-delivery-stage-matrix";
 import { stageTone } from "./task-stage-data";
 
 const DAY_MS = 86_400_000;
 
 /**
  * Delivery efficiency as one Gantt chart: every task on a calendar axis with
- * its stages where they actually happened. The aggregate stage profile above
- * names the bottleneck; clicking a stage focuses and sorts by it, clicking a
+ * its stages where they actually happened. The dot matrix above shows the
+ * aggregate stage share; clicking a stage focuses and sorts by it, clicking a
  * task opens its detail drawer.
  */
 export function TaskDeliveryGantt({
@@ -74,6 +73,7 @@ export function TaskDeliveryGantt({
   const locale = useLocale();
   const [focusStage, setFocusStage] = useState<string | null>(null);
   const [zoom, setZoom] = useState<DeliveryGanttZoom | null>(null);
+  const [bottleneckMode, setBottleneckMode] = useState(false);
 
   const toneFor = useCallback(
     (statusKey: string) => stageTones.get(statusKey) ?? stageTone(order.length),
@@ -84,10 +84,6 @@ export function TaskDeliveryGantt({
   const summaryStages = useMemo(
     () => sortStagesByDuration(summary.stages, order),
     [order, summary.stages],
-  );
-  const legendStages = useMemo(
-    () => summaryStages.filter((stage) => stage.sharePct > 0 || stage.longestCount > 0),
-    [summaryStages],
   );
   const activeFocus = focusStage && order.includes(focusStage) ? focusStage : null;
   const visibleRows = useMemo(
@@ -100,17 +96,12 @@ export function TaskDeliveryGantt({
   );
   const range = useMemo(() => deliveryGanttRange(data.rows, calendar), [calendar, data.rows]);
   const activeZoom = zoom ?? (range ? deliveryGanttDefaultZoom(range) : "day");
-  const ticks = useMemo(
-    () => (range ? buildDeliveryGanttTicks(range, activeZoom, calendar, locale) : []),
+  const axis = useMemo(
+    () => (range ? buildDeliveryGanttAxis(range, activeZoom, calendar, locale) : { ticks: [], bands: [] }),
     [activeZoom, calendar, locale, range],
   );
   const nowMs = Date.parse(nowIso);
   const today = Number.isFinite(nowMs) ? nowMs : undefined;
-
-  const summaryParts = summaryStages
-    .filter((stage) => stage.durationMs > 0)
-    .map((stage) => t(($) => $.task.delivery.summary_part, { stage: stageLabel(stage.statusKey), pct: stage.sharePct }));
-  const summaryAria = t(($) => $.task.delivery.summary_aria, { parts: summaryParts.join(" · ") });
 
   const ganttRows: GanttRow[] = useMemo(
     () =>
@@ -127,37 +118,43 @@ export function TaskDeliveryGantt({
           total: formatWaitSpan(row.totalMs),
           stage: longestText,
         });
+        const bottleneckKey = row.longest?.statusKey ?? null;
         return {
           id: row.id,
           ariaLabel: rowAria,
           onActivate: () => onOpenIssue(row.issueId),
           label: (
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="shrink-0 font-mono text-caption font-medium tabular-nums text-muted-foreground">
-                  {row.identifier}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-body text-foreground">{row.title}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 font-mono text-caption font-medium tabular-nums text-muted-foreground">
+                {row.identifier}
               </span>
-              <span className="truncate text-caption tabular-nums text-muted-foreground">
-                {t(($) => $.task.delivery.row_meta, {
-                  total: formatWaitSpan(row.totalMs),
-                  stage: longestText,
-                })}
-              </span>
+              <span className="min-w-0 flex-1 truncate text-body text-foreground">{row.title}</span>
+            </span>
+          ),
+          right: (
+            <span className="font-mono text-caption font-medium tabular-nums text-foreground">
+              {formatWaitSpan(row.totalMs)}
             </span>
           ),
           segments: (segmentsByRow.get(row.id) ?? []).map((segment) => {
             const slice = sliceByKey.get(segment.statusKey);
             const sharePct = slice?.sharePct ?? 0;
             const label = stageLabel(segment.statusKey);
+            const dimmed = activeFocus
+              ? activeFocus !== segment.statusKey
+              : bottleneckMode && bottleneckKey != null
+                ? segment.statusKey !== bottleneckKey
+                : false;
+            const highlighted =
+              bottleneckMode && !activeFocus && bottleneckKey != null && segment.statusKey === bottleneckKey;
             return {
               id: segment.id,
               start: segment.startMs,
               end: segment.endMs,
               tone: toneFor(segment.statusKey),
               inProgress: segment.inProgress,
-              dimmed: activeFocus != null && activeFocus !== segment.statusKey,
+              dimmed,
+              highlighted,
               ariaLabel: t(($) => $.task.delivery.tooltip_share, {
                 stage: label,
                 span: formatWaitSpan(segment.durationMs),
@@ -202,7 +199,18 @@ export function TaskDeliveryGantt({
           }),
         };
       }),
-    [activeFocus, clock, nowMs, onOpenIssue, segmentsByRow, stageLabel, t, toneFor, visibleRows],
+    [
+      activeFocus,
+      bottleneckMode,
+      clock,
+      nowMs,
+      onOpenIssue,
+      segmentsByRow,
+      stageLabel,
+      t,
+      toneFor,
+      visibleRows,
+    ],
   );
 
   const emptyState = (
@@ -221,14 +229,9 @@ export function TaskDeliveryGantt({
   return (
     <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0 shadow-none">
       <CardHeader className="flex-none gap-2 border-b border-border px-4 py-3">
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0">
-            <CardTitle>{t(($) => $.task.delivery.title)}</CardTitle>
-            <CardDescription className="text-caption text-muted-foreground">
-              {t(($) => $.task.delivery.cap)}
-            </CardDescription>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <CardTitle>{t(($) => $.task.delivery.title)}</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-caption tabular-nums text-muted-foreground">
               {t(($) => $.task.delivery.meta, {
                 count: summary.taskCount,
@@ -236,6 +239,26 @@ export function TaskDeliveryGantt({
                 median: summary.medianMs == null ? "—" : formatWaitSpan(summary.medianMs),
               })}
             </span>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant={bottleneckMode ? "secondary" : "outline"}
+                    size="sm"
+                    aria-pressed={bottleneckMode}
+                    className="gap-1.5"
+                    onClick={() => setBottleneckMode((value) => !value)}
+                  />
+                }
+              >
+                <Target className="size-3.5" aria-hidden />
+                {t(($) => $.task.delivery.bottleneck_mode)}
+              </TooltipTrigger>
+              <TooltipContent side="top" className="max-w-xs text-caption">
+                {t(($) => $.task.delivery.bottleneck_mode_hint)}
+              </TooltipContent>
+            </Tooltip>
             <SegmentedToggle
               size="board"
               value={activeZoom}
@@ -250,103 +273,17 @@ export function TaskDeliveryGantt({
 
         {summary.totalMs > 0 ? (
           <div className="space-y-2">
-            <p className="text-body text-foreground">
-              {bottleneck
-                ? bottleneck.longestCount > 0 && summary.timedTaskCount > 0
-                  ? t(($) => $.task.delivery.headline, {
-                      stage: stageLabel(bottleneck.statusKey),
-                      longest: bottleneck.longestCount,
-                      tasks: summary.timedTaskCount,
-                      share: bottleneck.sharePct,
-                      avg: formatWaitSpan(bottleneck.avgMs),
-                    })
-                  : t(($) => $.task.delivery.headline_share_only, {
-                      stage: stageLabel(bottleneck.statusKey),
-                      share: bottleneck.sharePct,
-                      avg: formatWaitSpan(bottleneck.avgMs),
-                    })
-                : t(($) => $.task.delivery.stage_empty)}
-            </p>
-            <div
-              className="flex h-3 w-full overflow-hidden rounded-sm bg-muted"
-              role="img"
-              aria-label={summaryAria}
-            >
-              {summaryStages
-                .filter((stage) => stage.durationMs > 0)
-                .map((stage) => (
-                  <span
-                    key={stage.statusKey}
-                    data-stage={stage.statusKey}
-                    className={cn(
-                      "min-w-px transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
-                      toneFor(stage.statusKey),
-                      activeFocus && activeFocus !== stage.statusKey && "opacity-20",
-                    )}
-                    style={{ width: `${(stage.durationMs / summary.totalMs) * 100}%` }}
-                  />
-                ))}
-            </div>
-            <ul className="m-0 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0 text-caption">
-              {legendStages.map((stage) => {
-                const focused = activeFocus === stage.statusKey;
-                const label = stageLabel(stage.statusKey);
-                return (
-                  <li key={stage.statusKey}>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`${label} ${stage.sharePct}%`}
-                            aria-pressed={focused}
-                            className={cn(
-                              "h-6 gap-1.5 px-1.5 text-caption",
-                              focused
-                                ? "bg-surface-selected text-foreground hover:bg-surface-selected"
-                                : "text-muted-foreground",
-                            )}
-                            onClick={() =>
-                              setFocusStage((previous) => (previous === stage.statusKey ? null : stage.statusKey))
-                            }
-                          />
-                        }
-                      >
-                        <span
-                          className={cn("inline-block size-2.5 shrink-0 rounded-xs", toneFor(stage.statusKey))}
-                          aria-hidden
-                        />
-                        <span>{label}</span>
-                        <span className="tabular-nums text-foreground">{stage.sharePct}%</span>
-                        {stage.sharePct > 0 ? (
-                          <span className="tabular-nums">
-                            {t(($) => $.task.delivery.legend_avg, { span: formatWaitSpan(stage.avgMs) })}
-                          </span>
-                        ) : null}
-                        {stage.longestCount > 0 ? (
-                          <span className="tabular-nums">
-                            {t(($) => $.task.delivery.legend_longest, { count: stage.longestCount })}
-                          </span>
-                        ) : null}
-                        {stage.bottleneck ? (
-                          <Badge variant="default">{t(($) => $.task.delivery.bottleneck_tag)}</Badge>
-                        ) : null}
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="max-w-xs text-caption">
-                        {t(($) => $.task.delivery.legend_title, {
-                          stage: label,
-                          share: stage.sharePct,
-                          avg: formatWaitSpan(stage.avgMs),
-                          longest: stage.longestCount,
-                        })}
-                      </TooltipContent>
-                    </Tooltip>
-                  </li>
-                );
-              })}
-            </ul>
+            <TaskDeliveryStageMatrix
+              stages={summaryStages}
+              stageTones={stageTones}
+              stageLabel={stageLabel}
+              focusStage={activeFocus}
+              bottleneckMode={bottleneckMode}
+              bottleneckKey={bottleneck?.statusKey ?? null}
+              onToggleStage={(statusKey) =>
+                setFocusStage((previous) => (previous === statusKey ? null : statusKey))
+              }
+            />
             {activeFocus ? (
               <p className="text-caption text-muted-foreground">
                 {t(($) => $.task.delivery.focus_hint, { stage: stageLabel(activeFocus) })}
@@ -361,17 +298,24 @@ export function TaskDeliveryGantt({
           <GanttChart
             range={range}
             pxPerMs={GANTT_ZOOM_PX_PER_DAY[activeZoom] / DAY_MS}
-            ticks={ticks}
+            ticks={axis.ticks}
+            bands={axis.bands}
+            bandHeight={24}
+            minLabelGap={46}
             rows={ganttRows}
-            leftWidth={320}
-            rowHeight={46}
-            headerHeight={32}
+            leftWidth={300}
+            rightWidth={96}
+            rightHeader={t(($) => $.task.delivery.col_total)}
+            rowHeight={40}
+            headerHeight={28}
             leftHeader={t(($) => $.task.delivery.col_task)}
             today={today}
             ariaLabel={t(($) => $.task.delivery.gantt_aria)}
             empty={emptyState}
             surfaceClassName="bg-card"
             scrollToToday
+            fitWidth
+            segmentGap={2}
           />
         ) : (
           emptyState

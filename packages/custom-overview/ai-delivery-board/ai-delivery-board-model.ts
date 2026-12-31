@@ -198,6 +198,7 @@ export interface AiDeliverySnapshot {
   generatedAt: string;
   workspace?: string;
   workspaces?: AiDeliveryWorkspaceOption[];
+  period?: string;
   summary?: string;
   workspaceTotal: number;
   kpis: AiDeliveryKpi[];

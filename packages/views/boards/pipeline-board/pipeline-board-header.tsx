@@ -1,6 +1,8 @@
 "use client";
 
 import type { Repository } from "@multica/core/resources";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { WatchButton } from "../../resources/repository-watch";
 import { PipelineRangePicker } from "./pipeline-range-picker";
 import { PipelineRepositorySelect } from "./pipeline-repository-select";
 import { useBoardsT } from "../i18n";
@@ -21,9 +23,15 @@ export function PipelineBoardHeader({
   unconfiguredCount: number;
 }) {
   const { t } = useBoardsT();
+  const wsId = useWorkspaceId();
+  const scopedRepo = repositoryId
+    ? readyRepos.find((repo) => repo.id === repositoryId) ?? null
+    : readyRepos.length === 1
+      ? readyRepos[0]!
+      : null;
 
   return (
-    <header className="border-b border-border pb-3">
+    <header>
       <div className="flex flex-wrap items-center gap-2">
         {readyRepos.length !== 1 ? (
           <PipelineRepositorySelect
@@ -42,6 +50,11 @@ export function PipelineBoardHeader({
           <span className="text-caption text-muted-foreground">
             {t(($) => $.pipeline.unconfigured_skip, { count: unconfiguredCount })}
           </span>
+        ) : null}
+        {scopedRepo ? (
+          <div className="ml-auto">
+            <WatchButton key={wsId + scopedRepo.id} ws={wsId} id={scopedRepo.id} />
+          </div>
         ) : null}
       </div>
     </header>

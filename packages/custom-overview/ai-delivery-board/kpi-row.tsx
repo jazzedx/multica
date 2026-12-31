@@ -28,7 +28,7 @@ function KpiCell({ kpi }: { kpi: AiDeliveryKpi }) {
   const ring = kpi.ring;
   return (
     <div
-      className="flex min-w-0 flex-col gap-1.5 border-border p-3 @4xl:border-l @4xl:first:border-l-0"
+      className="kpi-cell flex min-w-0 flex-col gap-1.5 p-3"
       data-kpi={kpi.key}
     >
       <dt className="flex min-w-0 items-center gap-1.5 text-caption font-medium text-muted-foreground">
@@ -68,7 +68,7 @@ function KpiCell({ kpi }: { kpi: AiDeliveryKpi }) {
 export function KpiRow({ kpis, ariaLabel }: { kpis: AiDeliveryKpi[]; ariaLabel: string }) {
   return (
     <dl
-      className="grid grid-cols-1 overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-2 md:grid-cols-3 @4xl:grid-cols-6"
+      className="kpi-band grid overflow-hidden rounded-lg border border-border bg-card"
       aria-label={ariaLabel}
     >
       {kpis.map((kpi) => (

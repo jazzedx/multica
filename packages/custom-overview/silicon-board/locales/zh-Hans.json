@@ -1,5 +1,5 @@
 {
-  "title": "硅基人看板",
+  "title": "硅基人协作看板",
   "live": "实时",
   "scope_line": "全部工作区 · {{n}} 个",
   "permission_hint": "仅平台管理员可见",
@@ -13,19 +13,25 @@
   "forbidden_title": "仅平台管理员可访问",
   "forbidden_description": "该看板只对平台管理员开放。",
   "empty_title": "暂无智能体动态",
-  "empty_description": "当前没有可展示的智能体与任务数据。",
+  "empty_description": "当前工作区或时间段没有智能体数据，可切换工作区或时间段查看。",
   "stages": {
     "requirement": "需求设计",
     "design": "方案设计",
+    "architecture": "架构设计",
     "dev": "代码开发",
+    "frontend": "前端开发",
+    "review": "代码审查",
     "test": "功能测试",
     "fix": "缺陷修复",
+    "quality": "性能与安全",
+    "docs": "文档知识",
+    "ops": "发布运维",
     "delivery": "成果交付"
   },
   "kpi": {
     "working": "在干活",
     "review": "排队等复核",
-    "runs": "今日运行",
+    "runs": "运行",
     "tokens": "token",
     "cost": "折后价",
     "failed": "失败 {{n}} 次",
@@ -82,5 +88,14 @@
     "task_status_cancelled": "已取消",
     "review_badge": "等复核",
     "loading_detail": "正在读取任务详情…"
-  }
+  },
+  "period": {
+    "today": "今日",
+    "d7": "近 7 天",
+    "d30": "近 30 天",
+    "d90": "近 90 天"
+  },
+  "workspace_all": "全部工作区",
+  "workspace_label": "工作区",
+  "period_label": "时间段"
 }

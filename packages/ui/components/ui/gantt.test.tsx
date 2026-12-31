@@ -15,6 +15,7 @@ const rows: GanttRow[] = [
     label: <span>Task A</span>,
     ariaLabel: "Task A",
     onActivate: () => {},
+    right: <span>12h</span>,
     segments: [
       { id: "a-1", start: 100, end: 400, tone: "bg-chart-cat-1", tooltip: "Stage one 3h" },
       { id: "a-2", start: 400, end: 600, tone: "bg-chart-cat-2", inProgress: true },
@@ -40,6 +41,8 @@ function chart(over: Partial<Parameters<typeof GanttChart>[0]> = {}) {
         ]}
         rows={rows}
         leftHeader="Task"
+        rightWidth={64}
+        rightHeader="Total"
         today={500}
         ariaLabel="Delivery timeline"
         {...over}
@@ -52,14 +55,16 @@ describe("GanttChart", () => {
   it("places each segment at its real dates and marks the current one", () => {
     const { container } = render(chart());
     const first = container.querySelector('[data-gantt-segment="a-1"]') as HTMLElement;
-    expect(first.style.left).toBe("10px");
-    expect(first.style.width).toBe("30px");
+    expect(first.style.left).toBe("11px");
+    expect(first.style.width).toBe("28px");
     const second = container.querySelector('[data-gantt-segment="a-2"]') as HTMLElement;
     expect(second).toHaveClass("ring-1");
-    expect(container.querySelector('[data-gantt-segment="b-1"]')).toHaveClass("opacity-20");
+    expect(container.querySelector('[data-gantt-segment="b-1"]')).toHaveClass("opacity-15", "grayscale");
     expect(container.querySelector('[data-gantt-today]')).not.toBeNull();
     expect(screen.getByText("Task A")).toBeInTheDocument();
     expect(screen.getByText("Day 5")).toBeInTheDocument();
+    expect(screen.getByText("Total")).toBeInTheDocument();
+    expect(screen.getByText("12h")).toBeInTheDocument();
   });
 
   it("activates a row by click and by keyboard", async () => {
@@ -87,6 +92,27 @@ describe("GanttChart", () => {
     });
     const popup = document.querySelector("[data-slot='tooltip-content']");
     expect(popup).toHaveTextContent("Stage one 3h");
+  });
+
+  it("renders month bands above the ticks and keeps the last label", () => {
+    const { container } = render(
+      chart({
+        range: { start: 0, end: 1000 },
+        pxPerMs: 0.1,
+        ticks: [
+          { at: 0, label: "1日" },
+          { at: 100, label: "2日" },
+          { at: 900, label: "30日" },
+          { at: 1000, label: "31日" },
+        ],
+        bands: [{ start: 0, end: 1000, label: "2026年12月" }],
+        bandHeight: 24,
+      }),
+    );
+    expect(container.querySelector('[data-gantt-band="2026年12月"]')).not.toBeNull();
+    expect(screen.getByText("2026年12月")).toBeInTheDocument();
+    expect(screen.getByText("31日")).toBeInTheDocument();
+    expect(screen.queryByText("30日")).toBeNull();
   });
 
   it("renders the empty state when there are no rows", () => {

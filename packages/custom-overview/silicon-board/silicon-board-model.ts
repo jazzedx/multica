@@ -1,8 +1,21 @@
 import type { CompanyUsageModel } from "@multica/core/company-usage";
 import { estimateCacheSavings } from "@multica/views/runtimes/utils";
 import { totalModelCost, totalModelTokens } from "../platform-board/platform-board-model";
+import type { AiDeliveryKpi } from "../ai-delivery-board/ai-delivery-board-model";
 
-export type SiliconStageKey = "requirement" | "design" | "dev" | "test" | "fix" | "delivery";
+export type SiliconStageKey =
+  | "requirement"
+  | "design"
+  | "architecture"
+  | "dev"
+  | "frontend"
+  | "review"
+  | "test"
+  | "fix"
+  | "quality"
+  | "docs"
+  | "ops"
+  | "delivery";
 export type SiliconAgentStatus = "working" | "idle" | "offline";
 
 export interface SiliconStage {
@@ -65,19 +78,17 @@ export interface SiliconEdge {
   label?: string;
 }
 
-export interface SiliconKpi {
-  id: "working" | "review" | "runs" | "tokens" | "cost";
-  value: string;
-  of?: string;
-  unit?: string;
-  label: string;
-  sub?: string;
-  danger?: boolean;
-  click?: "review";
+export interface SiliconWorkspaceOption {
+  id: string;
+  name: string;
 }
 
 export interface SiliconBoardViewModel {
   generatedAt: string;
+  workspace: string;
+  workspaceName: string;
+  days: number;
+  workspaces: SiliconWorkspaceOption[];
   workspaceTotal: number;
   workingAgents: number;
   totalAgents: number;
@@ -97,11 +108,15 @@ export interface SiliconBoardViewModel {
   stages: SiliconStage[];
   agents: SiliconAgent[];
   edges: SiliconEdge[];
-  kpis: SiliconKpi[];
+  kpis: AiDeliveryKpi[];
 }
 
 export interface SiliconBoardSnapshot {
   generatedAt: string;
+  workspace: string;
+  workspaceName: string;
+  days: number;
+  workspaces: SiliconWorkspaceOption[];
   workspaceTotal: number;
   workingAgents: number;
   totalAgents: number;
@@ -118,6 +133,8 @@ export interface SiliconBoardSnapshot {
   tokensToday: number;
   modelsToday: CompanyUsageModel[];
   modelsTotal: CompanyUsageModel[];
+  kpis: AiDeliveryKpi[];
+  todayMerged: number;
   stages: Array<{ key: SiliconStageKey; name: string; agentCount: number; workingCount: number }>;
   agents: Array<
     Omit<SiliconAgent, "task"> & {
@@ -156,6 +173,39 @@ export function shortDur(minutes: number): string {
   return h ? `${h}h${r ? `${r}m` : ""}` : `${r}m`;
 }
 
+function formatMoney(value: number): { value: string; unit: string } {
+  if (value >= 10000) return { value: `¥${(value / 10000).toFixed(2)}`, unit: "万元" };
+  return { value: `¥${Math.round(value).toLocaleString("zh-CN")}`, unit: "元" };
+}
+
+function formatMoneyShort(value: number): string {
+  const money = formatMoney(value);
+  return money.unit === "万元" ? `${money.value} 万` : money.value;
+}
+
+/** Prices the real model-usage rows with the same rate table as the platform board. */
+function enrichCostKpis(snapshot: SiliconBoardSnapshot): AiDeliveryKpi[] {
+  const todayCost = totalModelCost(snapshot.modelsToday ?? []);
+  const totalCost = totalModelCost(snapshot.modelsTotal ?? []);
+  const todayMerged = snapshot.todayMerged ?? 0;
+  return (snapshot.kpis ?? []).map((kpi) => {
+    if (kpi.key !== "cost") return kpi;
+    const periodLabel = kpi.side[0]?.label ?? "今日";
+    const todayText = todayCost == null ? "—" : formatMoneyShort(todayCost);
+    const totalMoney = totalCost == null ? { value: "—", unit: "元" } : formatMoney(totalCost);
+    const perMerge = todayCost != null && todayMerged > 0 ? formatMoneyShort(todayCost / todayMerged) : "—";
+    return {
+      ...kpi,
+      value: totalMoney.value,
+      unit: totalMoney.unit,
+      side: [
+        { label: periodLabel, value: todayText },
+        { label: "单次合入", value: perMerge },
+      ],
+    };
+  });
+}
+
 export function buildSiliconBoardView(snapshot: SiliconBoardSnapshot): SiliconBoardViewModel {
   const costToday = totalModelCost(snapshot.modelsToday);
   const savings = snapshot.modelsToday.reduce((sum, model) => sum + estimateCacheSavings(model), 0);
@@ -174,42 +224,14 @@ export function buildSiliconBoardView(snapshot: SiliconBoardSnapshot): SiliconBo
   const agentIds = new Set(agents.map((agent) => agent.id));
   const edges = (snapshot.edges ?? []).filter((edge) => agentIds.has(edge.from) && agentIds.has(edge.to));
 
-  const kpis: SiliconKpi[] = [
-    {
-      id: "working",
-      value: formatInt(snapshot.workingAgents),
-      of: `/ ${formatInt(snapshot.totalAgents)}`,
-      label: "在干活",
-    },
-    {
-      id: "review",
-      value: formatInt(snapshot.reviewIssues),
-      label: "排队等复核",
-      click: "review",
-    },
-    {
-      id: "runs",
-      value: formatInt(snapshot.completedToday),
-      label: "今日运行",
-      sub: `失败 ${formatInt(snapshot.failedToday)} 次`,
-      danger: true,
-    },
-    {
-      id: "tokens",
-      value: formatTokens(tokensToday),
-      label: "token",
-      sub: "今日",
-    },
-    {
-      id: "cost",
-      value: formatUsd(costToday),
-      label: "折后价",
-      sub: `官方价 ${formatUsd(officialCost)}`,
-    },
-  ];
+  const kpis = enrichCostKpis(snapshot);
 
   return {
     generatedAt: snapshot.generatedAt,
+    workspace: snapshot.workspace ?? "all",
+    workspaceName: snapshot.workspaceName ?? "",
+    days: snapshot.days ?? 1,
+    workspaces: snapshot.workspaces ?? [],
     workspaceTotal: snapshot.workspaceTotal,
     workingAgents: snapshot.workingAgents,
     totalAgents: snapshot.totalAgents,

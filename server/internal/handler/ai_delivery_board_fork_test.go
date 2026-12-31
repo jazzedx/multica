@@ -49,6 +49,7 @@ func TestGetAiDeliveryBoardAccess(t *testing.T) {
 		KPIs       []json.RawMessage `json:"kpis"`
 		Pipeline   json.RawMessage   `json:"pipeline"`
 		Workspace  string            `json:"workspace"`
+		Period     string            `json:"period"`
 		Workspaces []struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
@@ -65,6 +66,28 @@ func TestGetAiDeliveryBoardAccess(t *testing.T) {
 	}
 	if body.Workspace != "all" {
 		t.Fatalf("workspace = %q, want all", body.Workspace)
+	}
+	if body.Period != "today" {
+		t.Fatalf("period = %q, want today", body.Period)
+	}
+	for _, period := range []string{"7d", "30d", "90d"} {
+		resp := f.request(t, testHandler.GetAiDeliveryBoard, f.owner, f.adminID, "ai-delivery-board?period="+period)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("period %q status = %d, body = %s", period, resp.Code, resp.Body.String())
+		}
+		var periodBody struct {
+			Period string `json:"period"`
+		}
+		if err := json.Unmarshal(resp.Body.Bytes(), &periodBody); err != nil {
+			t.Fatalf("decode period response: %v", err)
+		}
+		if periodBody.Period != period {
+			t.Fatalf("period = %q, want %q", periodBody.Period, period)
+		}
+	}
+	unknownPeriod := f.request(t, testHandler.GetAiDeliveryBoard, f.owner, f.adminID, "ai-delivery-board?period=1y")
+	if unknownPeriod.Code != http.StatusBadRequest {
+		t.Fatalf("unknown period status = %d, want 400; body = %s", unknownPeriod.Code, unknownPeriod.Body.String())
 	}
 	if len(body.Workspaces) > 0 {
 		id := body.Workspaces[0].ID

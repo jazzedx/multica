@@ -3,14 +3,27 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { prefersReducedMotion } from "@multica/core/appearance";
-import { robotGeo, crowdRobotGeo, bigRobotDefs } from "./silicon-board-models";
+import { robotGeo, crowdRobotGeo, bigRobotDefs, slabGeo } from "./silicon-board-models";
 
 const PITCH = 0.74;
 const SP = Math.sin(PITCH);
 const CP = Math.cos(PITCH);
 const still = prefersReducedMotion();
 
-const STAGE_ORDER = ["requirement", "design", "dev", "test", "fix", "delivery"];
+const STAGE_ORDER = [
+  "requirement",
+  "design",
+  "architecture",
+  "dev",
+  "frontend",
+  "review",
+  "test",
+  "fix",
+  "quality",
+  "docs",
+  "ops",
+  "delivery",
+];
 const ROBOT_VARIANTS = ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"];
 const EDGE_COLORS = { handoff: "#4a67ee", issue: "#0d9488", squad: "#94a3b8" };
 const BOUNDS = { x0: -19.4, x1: 19.4, z0: -0.9, z1: 19.4, h: 2.6 };
@@ -161,79 +174,116 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
     return b;
   };
 
-  /* ---------- layout: every agent in a stage band, ordered by stage ---------- */
+  /* ---------- layout: each work type gets its own territory ---------- */
   const stageMembers = new Map();
   for (const agent of view.agents) {
     if (!stageMembers.has(agent.stage)) stageMembers.set(agent.stage, []);
     stageMembers.get(agent.stage).push(agent);
   }
-  const n = view.agents.length;
   const nonEmpty = STAGE_ORDER.filter((key) => (stageMembers.get(key)?.length ?? 0) > 0);
-  const totalCols = Math.max(6, Math.ceil(Math.sqrt(Math.max(1, n) * 2.05)));
-  const x0 = -18.2;
-  const x1 = 18.2;
-  const z0 = 1.1;
+  const x0 = -18.4;
+  const x1 = 18.4;
+  const z0 = 0.6;
   const z1 = 18.2;
-  const cellW = (x1 - x0) / totalCols;
-  let remainingCols = totalCols;
-  const colAlloc = new Map();
-  nonEmpty.forEach((key, idx) => {
-    const count = stageMembers.get(key).length;
-    let colsK;
-    if (idx === nonEmpty.length - 1) {
-      colsK = remainingCols;
-    } else {
-      colsK = Math.max(1, Math.round((count / Math.max(1, n)) * totalCols));
-      colsK = Math.min(colsK, remainingCols - (nonEmpty.length - idx - 1));
-    }
-    colAlloc.set(key, colsK);
-    remainingCols -= colsK;
-  });
-  let maxRows = 1;
-  for (const key of nonEmpty) {
-    maxRows = Math.max(maxRows, Math.ceil(stageMembers.get(key).length / Math.max(1, colAlloc.get(key))));
-  }
-  const cellH = (z1 - z0) / maxRows;
+  const gap = 0.35;
+  const territoryRows = [];
+  for (let i = 0; i < nonEmpty.length; i += 4) territoryRows.push(nonEmpty.slice(i, i + 4));
+  const rowTotals = territoryRows.map((row) =>
+    row.reduce((sum, key) => sum + stageMembers.get(key).length, 0)
+  );
+  const total = Math.max(1, rowTotals.reduce((sum, value) => sum + value, 0));
+  const usableH = z1 - z0 - gap * Math.max(0, territoryRows.length - 1);
+  let rowHeights = rowTotals.map((value) => Math.max(2.2, (usableH * value) / total));
+  const heightSum = rowHeights.reduce((sum, value) => sum + value, 0);
+  rowHeights = rowHeights.map((value) => (value * usableH) / heightSum);
   const placed = new Map();
-  let colCursor = 0;
-  for (const key of nonEmpty) {
-    const list = [...stageMembers.get(key)].sort((a, b) => {
-      if (a.status !== b.status) return a.status === "working" ? -1 : 1;
-      return hash(a.id) - hash(b.id);
+  const territoryMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.95,
+    metalness: 0,
+  });
+  const dark = document.documentElement.classList.contains("dark");
+  let zCursor = z0;
+  territoryRows.forEach((row, rowIndex) => {
+    const usableW = x1 - x0 - gap * Math.max(0, row.length - 1);
+    const rowTotal = Math.max(1, rowTotals[rowIndex]);
+    let widths = row.map((key) => Math.max(2.6, (usableW * stageMembers.get(key).length) / rowTotal));
+    const widthSum = widths.reduce((sum, value) => sum + value, 0);
+    widths = widths.map((value) => (value * usableW) / widthSum);
+    const rowHeight = rowHeights[rowIndex];
+    let xCursor = x0;
+    row.forEach((key, colIndex) => {
+      const width = widths[colIndex];
+      const territory = { x0: xCursor, x1: xCursor + width, z0: zCursor, z1: zCursor + rowHeight };
+      const slab = new THREE.Mesh(
+        slabGeo(
+          territory.x0 + 0.1,
+          territory.x1 - 0.1,
+          territory.z0 + 0.1,
+          territory.z1 - 0.1,
+          0.7,
+          0.12,
+          dark ? "#1f242c" : "#edf1f6"
+        ),
+        territoryMat
+      );
+      slab.position.y = -0.32;
+      slab.receiveShadow = true;
+      scene.add(slab);
+
+      const list = [...stageMembers.get(key)].sort((a, b) => {
+        if (a.status !== b.status) return a.status === "working" ? -1 : 1;
+        return hash(a.id) - hash(b.id);
+      });
+      const innerX0 = territory.x0 + 0.45;
+      const innerX1 = territory.x1 - 0.45;
+      const innerZ0 = territory.z0 + 1.0;
+      const innerZ1 = territory.z1 - 0.4;
+      const innerW = Math.max(0.8, innerX1 - innerX0);
+      const innerH = Math.max(0.8, innerZ1 - innerZ0);
+      const count = list.length;
+      const colsK = Math.max(1, Math.ceil(Math.sqrt(count * Math.max(0.5, innerW / innerH))));
+      const rowsK = Math.ceil(count / colsK);
+      const cellW = innerW / colsK;
+      const cellH = innerH / rowsK;
+      list.forEach((agent, i) => {
+        const col = i % colsK;
+        const rowK = Math.floor(i / colsK);
+        const jx = ((hash(agent.id) % 100) / 100 - 0.5) * cellW * 0.3;
+        const jz = ((hash(agent.id + "z") % 100) / 100 - 0.5) * cellH * 0.3;
+        const x = innerX0 + (col + 0.5) * cellW + jx;
+        const z = innerZ0 + (rowK + 0.5) * cellH + jz;
+        placed.set(agent.id, { x, z });
+        agentPos.set(agent.id, { x, z, agent, working: agent.status === "working" });
+      });
+      stageBands.set(key, {
+        minX: innerX0,
+        maxX: innerX1,
+        minZ: innerZ0,
+        maxZ: innerZ1,
+        centerX: (territory.x0 + territory.x1) / 2,
+        labelX: territory.x0 + 0.35,
+        labelZ: territory.z0 + 0.45,
+      });
+      xCursor += width + gap;
     });
-    const colsK = Math.max(1, colAlloc.get(key));
-    const rowsK = Math.ceil(list.length / colsK);
-    const zStart = z0 + ((maxRows - rowsK) / 2) * cellH;
-    list.forEach((agent, i) => {
-      const col = colCursor + (i % colsK);
-      const row = Math.floor(i / colsK);
-      const jx = ((hash(agent.id) % 100) / 100 - 0.5) * cellW * 0.3;
-      const jz = ((hash(agent.id + "z") % 100) / 100 - 0.5) * cellH * 0.3;
-      const x = x0 + (col + 0.5) * cellW + jx;
-      const z = zStart + (row + 0.5) * cellH + jz;
-      placed.set(agent.id, { x, z });
-      agentPos.set(agent.id, { x, z, agent, working: agent.status === "working" });
-    });
-    stageBands.set(key, {
-      minX: x0 + colCursor * cellW,
-      maxX: x0 + (colCursor + colsK) * cellW,
-      minZ: zStart,
-      maxZ: zStart + rowsK * cellH,
-      centerX: x0 + (colCursor + colsK / 2) * cellW,
-    });
-    colCursor += colsK;
-  }
+    zCursor += rowHeight + gap;
+  });
 
   /* ---------- stage labels ---------- */
   for (const stage of view.stages) {
     const band = stageBands.get(stage.key);
     if (!band) continue;
+    const widthPx = Math.max(64, (band.x1 - band.x0) * 36);
+    const narrow = widthPx < 140;
     const el = btn(
       "silicon-stage",
-      `<b>${safe(stage.name)}</b><span>${stage.agentCount} 位 · ${stage.workingCount} 在岗</span>`,
+      `<b>${safe(stage.name)}</b>${narrow ? "" : `<span>${stage.agentCount} 位 · ${stage.workingCount} 在岗</span>`}`,
       () => onStage(stage.key)
     );
-    tag(el, band.centerX, 0.2, band.maxZ + 0.9, -0.5, 0, 10);
+    el.style.maxWidth = `${widthPx}px`;
+    el.title = `${stage.name} · ${stage.agentCount} 位 · ${stage.workingCount} 在岗`;
+    tag(el, band.labelX, 0.2, band.labelZ, 0, 0, 10);
   }
 
   /* ---------- crowd robots (sitting idle) + working leads (standing) ---------- */

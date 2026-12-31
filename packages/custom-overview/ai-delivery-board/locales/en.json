@@ -44,5 +44,10 @@
   "workspace_label": "Workspace",
   "workspace_all": "All workspaces",
   "workspace_scope_line": "Workspace · {{name}}",
-  "test_agents_label": "Agents · top 2"
+  "test_agents_label": "Agents · top 2",
+  "period_label": "Period",
+  "period_today": "Today",
+  "period_7": "7 days",
+  "period_30": "30 days",
+  "period_90": "90 days"
 }

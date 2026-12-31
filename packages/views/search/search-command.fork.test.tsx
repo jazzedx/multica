@@ -218,27 +218,26 @@ describe("palette Go to group", () => {
 
   it("lists a destination the Pages group already has once, under Pages, with the registry's keywords", () => {
     renderPalette();
-    // "Repositories" is the old name of Code activity, a Pages row.
+    // "Repositories" and "Code activity" are old names of the pipeline board.
     type("repos");
     expect(allRows().filter((row) => row.startsWith("Code activity"))).toHaveLength(1);
-    expect(groupRows("Pages")).toContain("Code activity");
-    expect(groupRows(GO_TO).some((row) => row.startsWith("Code activity"))).toBe(false);
-    // A legacy name that only the registry knows still finds the Pages row.
+    expect(groupRows(GO_TO).some((row) => row.startsWith("Code activity"))).toBe(true);
+    // A legacy name that only the registry knows still finds the board row.
     type("流水线看板");
-    expect(allRows().filter((row) => row.startsWith("Code pipeline"))).toHaveLength(1);
-    type("任务看板");
-    expect(groupRows("Pages")).toContain("Delivery efficiency");
-    expect(groupRows(GO_TO).some((row) => row.startsWith("Delivery efficiency"))).toBe(false);
+    expect(allRows().filter((row) => row.startsWith("Code activity"))).toHaveLength(1);
+    type("项目交付");
+    expect(groupRows("Pages").some((row) => row.startsWith("Project delivery"))).toBe(true);
+    expect(groupRows(GO_TO).some((row) => row.startsWith("Project delivery"))).toBe(false);
   });
 
   it("gives a Pages row the registry's icon for the same destination", () => {
     renderPalette();
-    type("delivery efficiency");
-    const row = screen.getAllByRole("option").find((node) => node.textContent === "Delivery efficiency");
+    type("project delivery");
+    const row = screen.getAllByRole("option").find((node) => node.textContent === "Project delivery");
     const icon = row?.querySelector("svg")?.getAttribute("class") ?? "";
-    // The Boards panel and feature map draw /boards with ChartGantt, not
-    // the Overview's LayoutDashboard.
-    expect(icon).toMatch(/chart-gantt/);
+    // The Boards panel and feature map draw Project delivery with Package,
+    // not the Overview's LayoutDashboard.
+    expect(icon).toMatch(/icon-package/);
     expect(icon).not.toMatch(/layout-dashboard/);
   });
 
@@ -248,10 +247,10 @@ describe("palette Go to group", () => {
     const rows = groupRows("前往");
     // Boards whose own names do not contain the word still show.
     expect(rows.some((row) => row.startsWith("运维看板"))).toBe(true);
-    expect(rows.some((row) => row.startsWith("个人工作台"))).toBe(true);
+    expect(rows.some((row) => /^(平台管理|项目交付|交付效率|任务拆解|智能体协作|小队动态|任务时间线|代码活动|用量与成本)/.test(row))).toBe(true);
     expect(rows.length).toBeGreaterThan(1);
     // A row that matched on its own name stays ahead of place matches.
-    expect(rows[0]).toMatch(/^运维看板/);
+    expect(rows[0]).toMatch(/^(AI 协同交付看板|硅基人看板|运维看板)/);
     type("基础设施");
     expect(groupRows("前往").some((row) => row.startsWith("中转站"))).toBe(true);
   });

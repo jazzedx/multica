@@ -47,11 +47,9 @@
     }
   },
   "sections": {
-    "boards_overview": "概览",
     "boards_delivery": "交付",
     "boards_collaboration": "协作",
     "boards_engineering": "研发与运维",
-    "boards_usage": "用量",
     "boards_platform": "平台"
   },
   "entries": {
@@ -75,14 +73,6 @@
       "purpose": "把任务归到项目里，跟踪每个项目的进展。",
       "keywords": "项目"
     },
-    "boards_overview": {
-      "purpose": "一页看清智能体和成员现在在做什么。",
-      "keywords": "总览, 概况, 仪表盘, 工作区总览"
-    },
-    "boards_workbench": {
-      "purpose": "你自己的待办：等你处理的任务，以及你的智能体正在做的事。",
-      "keywords": "个人工作台, 工作台, 我的待办"
-    },
     "boards_delivery": {
       "purpose": "看每个项目离交付还有多远，有哪些风险和阻塞。",
       "keywords": "项目交付, 交付, 工作量, 进度"
@@ -95,33 +85,13 @@
       "purpose": "自上而下查看工作区所有任务的拆解树：X 轴为拆解层级，默认以点展示分叉结构，放大查看任务详情，悬停高亮整条关联链路。",
       "keywords": "任务拆解, 主任务, 子任务, 负责人分布, 拆解深度, 层级, 关联链路"
     },
-    "boards_agents": {
-      "purpose": "看哪些智能体之间在互相交接工作，交接得有多频繁。",
-      "keywords": "智能体协作, 智能体关系协同, 交接"
-    },
-    "boards_squads": {
-      "purpose": "按运行记录查看每个小队最近在做什么。",
-      "keywords": "小队动态, 小队视角, 小队"
-    },
-    "boards_tasks": {
-      "purpose": "按时间线查看任务的运行，知道什么时候发生了什么。",
-      "keywords": "任务时间线, 任务视角, 时间线"
-    },
     "boards_pipeline": {
-      "purpose": "查看提交记录、构建部署信息。",
-      "keywords": "代码流水线, 流水线看板, 流水线, 构建, 合并请求"
-    },
-    "boards_code_activity": {
-      "purpose": "每个代码仓库的提交量、贡献者和每日活跃度。代码仓库在\"设置 → 代码仓库\"里连接。",
-      "keywords": "代码活动, 代码仓, 代码仓库, 提交, 合并"
+      "purpose": "查看提交记录、贡献者、代码活动与构建部署信息。代码仓库在\"设置 → 代码仓库\"里连接。",
+      "keywords": "代码活动, 代码流水线, 流水线看板, 流水线, 构建, 合并请求, 代码仓, 代码仓库, 提交, 合并"
     },
     "boards_ops": {
-      "purpose": "哪些服务器或服务出了问题、需要先处理什么：告警与健康评分。",
-      "keywords": "运维看板, 运维, 监控, 健康"
-    },
-    "boards_servers": {
-      "purpose": "逐台看服务器的 CPU、内存、磁盘和服务明细。服务器在\"设置 → 服务器连接\"里接入。",
-      "keywords": "服务器, 主机"
+      "purpose": "哪些服务器或服务出了问题、需要先处理什么：告警、健康评分与服务器 CPU、内存、磁盘和服务明细。服务器在\"设置 → 服务器连接\"里接入。",
+      "keywords": "运维看板, 运维, 监控, 健康, 服务器, 主机"
     },
     "boards_usage": {
       "purpose": "智能体用了多少 token、花了多少钱，可按智能体和时间查看。",
@@ -268,8 +238,8 @@
       "keywords": "AI 协同交付看板, AI 流水线, 协同交付, 多智能体, 平台管理员, 跨工作区, AI delivery board"
     },
     "boards_silicon": {
-      "purpose": "跨工作区的硅基人实时 3D 看板：小队 × 工作流阶段、在岗智能体、运行任务、复核队列、token 与费用。",
-      "keywords": "硅基人看板, 硅基人, 小队, 智能体, 3D, 等复核, token, silicon board"
+      "purpose": "跨工作区的硅基人协作看板：全部智能体、研发阶段、在岗与休眠、协作连线、任务详情与执行轨迹；支持工作区与时间段筛选。",
+      "keywords": "硅基人协作看板, 硅基人, 智能体协作, 小队动态, 任务时间线, 协作看板, 硅基人看板, silicon collaboration board"
     }
   }
 }

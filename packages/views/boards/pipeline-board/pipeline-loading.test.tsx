@@ -6,6 +6,14 @@ import { renderWithI18n } from "../../test/i18n";
 import en from "../locales/en.json";
 import zhHans from "../locales/zh-Hans.json";
 import { PipelineBoardView } from "./pipeline-board-view";
+
+vi.mock("../../navigation", () => ({
+  AppLink: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 import { repositoryLoadState } from "./pipeline-loading";
 
 vi.mock("@multica/core/permissions", () => ({
@@ -14,7 +22,12 @@ vi.mock("@multica/core/permissions", () => ({
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ issue_prefix: "VTX" }),
-  useWorkspacePaths: () => ({ settings: () => "/acme/settings" }),
+  useWorkspacePaths: () => ({
+    settings: () => "/acme/settings",
+    boards: () => "/acme/boards",
+    repositoryActivity: (repo: string, sha: string) => `/acme/repositories/${repo}/activity/${sha}`,
+    repositoryDetail: (repo: string) => `/acme/repositories/${repo}`,
+  }),
 }));
 vi.mock("../use-board-clock", () => ({ useBoardClock: () => ({ long: () => "" }) }));
 vi.mock("./pipeline-filters", () => ({

@@ -15,9 +15,8 @@ const OVERVIEW_SCOPE_PARAM = "scope";
 
 /**
  * The Boards panel's labelled sections, rendered from the feature registry
- * in its order: overview boards, collaboration boards, Code activity and
- * Servers. Detail pages (`/repositories/<id>`, `/servers/<id>`) light their
- * row.
+ * in its order. Repository and server detail pages (`/repositories/<id>`,
+ * `/servers/<id>`) light the pipeline and ops rows they belong to.
  */
 export function BoardsPanelSections() {
   const sections = useFeatureSections("boards");
@@ -36,21 +35,21 @@ export function BoardsPanelSections() {
     return `${p.overview()}?${params.toString()}`;
   };
 
-  // The default board drops `?view=`, keeping the task board's own filters;
-  // from the workbench it starts clean. It pushes like every other row so
-  // Back returns to the board it came from.
+  // The task board keeps its own filters when opened from another board
+  // view; it is not the default view, so name it explicitly. A legacy
+  // workbench link starts clean. It pushes like every other row so Back
+  // returns to the board it came from.
   const openTaskBoard = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!navigation.searchParams.has(BOARD_VIEW_PARAM)) return;
     event.preventDefault();
     const boardsPath = p.boards();
-    const params = new URLSearchParams(navigation.searchParams);
-    if (params.get(BOARD_VIEW_PARAM) === "workbench") {
-      navigation.push(boardsPath);
+    if (navigation.searchParams.get(BOARD_VIEW_PARAM) === "workbench") {
+      navigation.push(`${boardsPath}?${BOARD_VIEW_PARAM}=task`);
       return;
     }
-    params.delete(BOARD_VIEW_PARAM);
-    const search = params.toString();
-    navigation.push(search ? `${boardsPath}?${search}` : boardsPath);
+    const params = new URLSearchParams(navigation.searchParams);
+    params.set(BOARD_VIEW_PARAM, "task");
+    navigation.push(`${boardsPath}?${params.toString()}`);
   };
 
   return (

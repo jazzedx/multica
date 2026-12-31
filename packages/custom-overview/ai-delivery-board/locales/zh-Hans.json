@@ -44,5 +44,10 @@
   "workspace_label": "工作区",
   "workspace_all": "全部工作区",
   "workspace_scope_line": "当前工作区 · {{name}}",
-  "test_agents_label": "智能体 · 前 2"
+  "test_agents_label": "智能体 · 前 2",
+  "period_label": "时间段",
+  "period_today": "今日",
+  "period_7": "7天",
+  "period_30": "30天",
+  "period_90": "90天"
 }

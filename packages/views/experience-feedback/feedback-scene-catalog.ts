@@ -72,14 +72,6 @@ export function useFeedbackSceneCatalog(): {
         ],
       },
       {
-        id: "boards-overview",
-        label: boardsSection(tFeatureMap(($) => $.sections.boards_overview)),
-        items: [
-          { key: "boards.overview", label: tOverview(($) => $.nav_overview) },
-          { key: "boards.collab.workbench", label: tBoards(($) => $.nav.workbench) },
-        ],
-      },
-      {
         id: "boards-delivery",
         label: boardsSection(tFeatureMap(($) => $.sections.boards_delivery)),
         items: [
@@ -104,15 +96,9 @@ export function useFeedbackSceneCatalog(): {
         label: boardsSection(tFeatureMap(($) => $.sections.boards_engineering)),
         items: [
           { key: "boards.collab.pipeline", label: tBoards(($) => $.nav.pipeline) },
-          { key: "repositories.hub", label: t(($) => $.nav.repositories) },
           { key: "boards.collab.ops", label: tBoards(($) => $.nav.ops) },
-          { key: "servers.hub", label: t(($) => $.nav.servers) },
+          { key: "boards.overview.usage", label: tOverview(($) => $.board_tab_usage) },
         ],
-      },
-      {
-        id: "boards-usage",
-        label: boardsSection(tFeatureMap(($) => $.sections.boards_usage)),
-        items: [{ key: "boards.overview.usage", label: tOverview(($) => $.board_tab_usage) }],
       },
       {
         id: "team",
@@ -172,10 +158,11 @@ function sceneKeyFromLocation(
   if (pathname.startsWith(p.views())) return "work.views";
   if (pathname === p.overview() || pathname.startsWith(`${p.overview()}?`)) {
     const board = searchParams.get("board");
-    if (board && board !== "overview") {
+    if (board === "agents" || board === "squads" || board === "tasks" || board === "usage" || board === "missions") {
       return `boards.overview.${board}`;
     }
-    return "boards.overview";
+    // A bare /overview now lands on the default Project delivery board.
+    return "boards.collab.delivery";
   }
   if (pathname.startsWith(p.boards())) {
     const view = boardViewFromParam(searchParams.get(BOARD_VIEW_PARAM));
@@ -188,8 +175,8 @@ function sceneKeyFromLocation(
   if (pathname.startsWith(p.usage())) return "team.usage";
   if (pathname.startsWith(p.docs())) return "docs.hub";
   if (pathname.startsWith(p.chat())) return "chat.hub";
-  if (pathname.startsWith(p.repositories())) return "repositories.hub";
-  if (pathname.startsWith(p.servers())) return "servers.hub";
+  if (pathname.startsWith(p.repositories())) return "boards.collab.pipeline";
+  if (pathname.startsWith(p.servers())) return "boards.collab.ops";
   if (pathname.startsWith(p.autopilots())) return "autopilots.hub";
   if (pathname.startsWith(p.settings())) return "settings.hub";
   return null;

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -83,27 +84,38 @@ type SiliconBoardEdge struct {
 	Label string `json:"label,omitempty"`
 }
 
+type SiliconBoardWorkspaceOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type SiliconBoardSnapshot struct {
-	GeneratedAt    string                  `json:"generatedAt"`
-	WorkspaceTotal int64                   `json:"workspaceTotal"`
-	WorkingAgents  int64                   `json:"workingAgents"`
-	TotalAgents    int64                   `json:"totalAgents"`
-	IdleAgents     int64                   `json:"idleAgents"`
-	OfflineAgents  int64                   `json:"offlineAgents"`
-	ReviewIssues   int64                   `json:"reviewIssues"`
-	InReviewIssues int64                   `json:"inReviewIssues"`
-	DevIssues      int64                   `json:"devIssues"`
-	DoneToday      int64                   `json:"doneToday"`
-	RunningTasks   int64                   `json:"runningTasks"`
-	QueuedTasks    int64                   `json:"queuedTasks"`
-	CompletedToday int64                   `json:"completedToday"`
-	FailedToday    int64                   `json:"failedToday"`
-	TokensToday    int64                   `json:"tokensToday"`
-	ModelsToday    []CompanyModelUsage     `json:"modelsToday"`
-	ModelsTotal    []CompanyModelUsage     `json:"modelsTotal"`
-	Stages         []SiliconBoardStage     `json:"stages"`
-	Agents         []SiliconBoardAgentCard `json:"agents"`
-	Edges          []SiliconBoardEdge      `json:"edges"`
+	GeneratedAt    string                        `json:"generatedAt"`
+	Workspace      string                        `json:"workspace"`
+	WorkspaceName  string                        `json:"workspaceName"`
+	Days           int                           `json:"days"`
+	Workspaces     []SiliconBoardWorkspaceOption `json:"workspaces"`
+	WorkspaceTotal int64                         `json:"workspaceTotal"`
+	WorkingAgents  int64                         `json:"workingAgents"`
+	TotalAgents    int64                         `json:"totalAgents"`
+	IdleAgents     int64                         `json:"idleAgents"`
+	OfflineAgents  int64                         `json:"offlineAgents"`
+	ReviewIssues   int64                         `json:"reviewIssues"`
+	InReviewIssues int64                         `json:"inReviewIssues"`
+	DevIssues      int64                         `json:"devIssues"`
+	DoneToday      int64                         `json:"doneToday"`
+	RunningTasks   int64                         `json:"runningTasks"`
+	QueuedTasks    int64                         `json:"queuedTasks"`
+	CompletedToday int64                         `json:"completedToday"`
+	FailedToday    int64                         `json:"failedToday"`
+	TokensToday    int64                         `json:"tokensToday"`
+	ModelsToday    []CompanyModelUsage           `json:"modelsToday"`
+	ModelsTotal    []CompanyModelUsage           `json:"modelsTotal"`
+	KPIs           []AiDeliveryKpi               `json:"kpis"`
+	TodayMerged    int64                         `json:"todayMerged"`
+	Stages         []SiliconBoardStage           `json:"stages"`
+	Agents         []SiliconBoardAgentCard       `json:"agents"`
+	Edges          []SiliconBoardEdge            `json:"edges"`
 }
 
 type siliconIssueCounts struct {
@@ -169,9 +181,15 @@ var siliconStages = []struct {
 }{
 	{"requirement", "需求设计"},
 	{"design", "方案设计"},
+	{"architecture", "架构设计"},
 	{"dev", "代码开发"},
+	{"frontend", "前端开发"},
+	{"review", "代码审查"},
 	{"test", "功能测试"},
 	{"fix", "缺陷修复"},
+	{"quality", "性能与安全"},
+	{"docs", "文档知识"},
+	{"ops", "发布运维"},
 	{"delivery", "成果交付"},
 }
 
@@ -196,17 +214,29 @@ func siliconContainsAny(text string, words []string) bool {
 func siliconStageFromText(text string) string {
 	text = strings.ToLower(text)
 	switch {
-	case siliconContainsAny(text, []string{"修复", "缺陷", "排查", "bug", "审查", "审计", "规范", "安全", "重构", "review", "fix", "blocker", "阻塞"}):
+	case siliconContainsAny(text, []string{"审查", "审计", "评审", "规范", "双审", "review", "audit"}):
+		return "review"
+	case siliconContainsAny(text, []string{"修复", "缺陷", "排查", "bug", "故障", "fix", "blocker", "阻塞"}):
 		return "fix"
+	case siliconContainsAny(text, []string{"安全", "漏洞", "合规", "性能", "优化", "调优", "重构", "perf", "optimize", "security", "风险"}):
+		return "quality"
 	case siliconContainsAny(text, []string{"测试", "验证", "验收", "用例", "qa", "tester", "verify", "test"}):
 		return "test"
-	case siliconContainsAny(text, []string{"方案", "架构", "设计", "原型", "ux", "ui", "design"}):
+	case siliconContainsAny(text, []string{"前端", "界面", "交互", "页面", "ui ", "ui开发", "web前端"}):
+		return "frontend"
+	case siliconContainsAny(text, []string{"架构", "技术选型", "技术方案", "系统设计"}):
+		return "architecture"
+	case siliconContainsAny(text, []string{"方案", "设计", "原型", "ux", "ui", "design"}):
 		return "design"
 	case siliconContainsAny(text, []string{"需求", "产品", "规划", "拆解", "分析", "ba", "requirement", "prd"}):
 		return "requirement"
-	case siliconContainsAny(text, []string{"交付", "发布", "合并", "部署", "运维", "文档", "知识库", "调度", "队长", "总调度", "release", "deploy", "merge", "ops", "delivery"}):
+	case siliconContainsAny(text, []string{"文档", "知识库", "手册", "wiki", "docs", "文案"}):
+		return "docs"
+	case siliconContainsAny(text, []string{"发布", "运维", "部署", "合并", "服务器", "release", "deploy", "merge", "ops"}):
+		return "ops"
+	case siliconContainsAny(text, []string{"交付", "队长", "总调度", "调度", "管理", "delivery", "负责人"}):
 		return "delivery"
-	case siliconContainsAny(text, []string{"开发", "编码", "前端", "后端", "全栈", "实现", "代码", "研发", "工程", "dev", "developer", "coding", "engineer"}):
+	case siliconContainsAny(text, []string{"开发", "编码", "后端", "全栈", "实现", "代码", "研发", "工程", "接口", "服务", "数据库", "dev", "developer", "coding", "engineer"}):
 		return "dev"
 	default:
 		return ""
@@ -228,7 +258,7 @@ func siliconAgentStage(agent siliconAgentRow, task *siliconTaskRow) string {
 	return "dev"
 }
 
-func (h *Handler) readSiliconIssueCounts(ctx context.Context, today, until time.Time) (siliconIssueCounts, error) {
+func (h *Handler) readSiliconIssueCounts(ctx context.Context, since, until time.Time, workspaceIDs []pgtype.UUID) (siliconIssueCounts, error) {
 	var c siliconIssueCounts
 	err := h.DB.QueryRow(ctx, `
 SELECT count(*) FILTER (WHERE status IN ('in_review', 'started_5', 'verify'))::bigint,
@@ -236,22 +266,25 @@ SELECT count(*) FILTER (WHERE status IN ('in_review', 'started_5', 'verify'))::b
        count(*) FILTER (WHERE status IN ('in_progress', 'started_4'))::bigint,
        count(*) FILTER (WHERE status = 'done' AND status_changed_at >= $1 AND status_changed_at < $2)::bigint,
        count(*) FILTER (WHERE status NOT IN ('done', 'cancelled'))::bigint
-FROM issue`, today, until).Scan(&c.Review, &c.InReview, &c.Dev, &c.DoneDay, &c.Open)
+FROM issue
+WHERE ($3::uuid[] IS NULL OR workspace_id = ANY($3))`, since, until, workspaceIDs).Scan(&c.Review, &c.InReview, &c.Dev, &c.DoneDay, &c.Open)
 	return c, err
 }
 
-func (h *Handler) readSiliconTaskCounts(ctx context.Context, today, until time.Time) (siliconTaskCounts, error) {
+func (h *Handler) readSiliconTaskCounts(ctx context.Context, since, until time.Time, workspaceIDs []pgtype.UUID) (siliconTaskCounts, error) {
 	var c siliconTaskCounts
 	err := h.DB.QueryRow(ctx, `
-SELECT count(*) FILTER (WHERE status = 'running')::bigint,
-       count(*) FILTER (WHERE status = 'queued')::bigint,
-       count(*) FILTER (WHERE status = 'completed' AND completed_at >= $1 AND completed_at < $2)::bigint,
-       count(*) FILTER (WHERE status = 'failed' AND completed_at >= $1 AND completed_at < $2)::bigint
-FROM agent_task_queue`, today, until).Scan(&c.Running, &c.Queued, &c.Completed, &c.Failed)
+SELECT count(*) FILTER (WHERE t.status = 'running')::bigint,
+       count(*) FILTER (WHERE t.status = 'queued')::bigint,
+       count(*) FILTER (WHERE t.status = 'completed' AND t.completed_at >= $1 AND t.completed_at < $2)::bigint,
+       count(*) FILTER (WHERE t.status = 'failed' AND t.completed_at >= $1 AND t.completed_at < $2)::bigint
+FROM agent_task_queue t
+JOIN agent a ON a.id = t.agent_id
+WHERE ($3::uuid[] IS NULL OR a.workspace_id = ANY($3))`, since, until, workspaceIDs).Scan(&c.Running, &c.Queued, &c.Completed, &c.Failed)
 	return c, err
 }
 
-func (h *Handler) readSiliconAgentPool(ctx context.Context) ([]siliconAgentRow, error) {
+func (h *Handler) readSiliconAgentPool(ctx context.Context, workspaceIDs []pgtype.UUID) ([]siliconAgentRow, error) {
 	rows, err := h.DB.Query(ctx, `
 SELECT a.id::text, a.name, COALESCE(a.avatar_url, ''), a.status, a.description, COALESCE(a.model, ''),
        w.name, w.slug, COALESCE(s.id::text, ''), COALESCE(s.name, '')
@@ -266,7 +299,8 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) s ON true
 WHERE a.kind = 'user' AND a.archived_at IS NULL
-ORDER BY (a.status = 'working') DESC, a.name`)
+  AND ($1::uuid[] IS NULL OR a.workspace_id = ANY($1))
+ORDER BY (a.status = 'working') DESC, a.name`, workspaceIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +355,7 @@ t.created_at, t.started_at, t.completed_at, t.attempt, COALESCE(t.error, ''),
 COALESCE(t.parent_task_id::text, ''), COALESCE(t.delegated_from_task_id::text, ''),
 w.name, w.slug`
 
-func (h *Handler) readSiliconActiveTasks(ctx context.Context) ([]siliconTaskRow, error) {
+func (h *Handler) readSiliconActiveTasks(ctx context.Context, workspaceIDs []pgtype.UUID) ([]siliconTaskRow, error) {
 	rows, err := h.DB.Query(ctx, `
 SELECT `+siliconTaskColumns+`
 FROM agent_task_queue t
@@ -329,8 +363,9 @@ JOIN agent a ON a.id = t.agent_id
 JOIN workspace w ON w.id = a.workspace_id
 LEFT JOIN issue i ON i.id = t.issue_id
 WHERE t.status IN ('running', 'queued')
+  AND ($1::uuid[] IS NULL OR a.workspace_id = ANY($1))
 ORDER BY t.created_at DESC
-LIMIT 120`)
+LIMIT 120`, workspaceIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +373,28 @@ LIMIT 120`)
 	return scanSiliconTasks(rows)
 }
 
-func (h *Handler) readSiliconRecentTasks(ctx context.Context, since time.Time) ([]siliconTaskRow, error) {
+func (h *Handler) readSiliconActiveTaskForAgent(ctx context.Context, agentID string) (*siliconTaskRow, error) {
+	rows, err := h.DB.Query(ctx, `
+SELECT `+siliconTaskColumns+`
+FROM agent_task_queue t
+JOIN agent a ON a.id = t.agent_id
+JOIN workspace w ON w.id = a.workspace_id
+LEFT JOIN issue i ON i.id = t.issue_id
+WHERE t.agent_id::text = $1 AND t.status IN ('running', 'queued')
+ORDER BY t.created_at DESC
+LIMIT 1`, agentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list, err := scanSiliconTasks(rows)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &list[0], nil
+}
+
+func (h *Handler) readSiliconRecentTasks(ctx context.Context, since time.Time, workspaceIDs []pgtype.UUID) ([]siliconTaskRow, error) {
 	rows, err := h.DB.Query(ctx, `
 SELECT `+siliconTaskColumns+`
 FROM agent_task_queue t
@@ -346,8 +402,9 @@ JOIN agent a ON a.id = t.agent_id
 JOIN workspace w ON w.id = a.workspace_id
 LEFT JOIN issue i ON i.id = t.issue_id
 WHERE t.created_at >= $1
+  AND ($2::uuid[] IS NULL OR a.workspace_id = ANY($2))
 ORDER BY t.created_at DESC
-LIMIT 600`, since)
+LIMIT 600`, since, workspaceIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -374,16 +431,18 @@ ORDER BY t.agent_id, t.created_at DESC`, agentIDs)
 	return scanSiliconTasks(rows)
 }
 
-func (h *Handler) readSiliconRunStats(ctx context.Context, since time.Time) (map[string]siliconAgentRunStat, error) {
+func (h *Handler) readSiliconRunStats(ctx context.Context, since time.Time, workspaceIDs []pgtype.UUID) (map[string]siliconAgentRunStat, error) {
 	rows, err := h.DB.Query(ctx, `
-SELECT agent_id::text,
+SELECT t.agent_id::text,
        count(*)::bigint,
-       count(*) FILTER (WHERE status = 'completed')::bigint,
-       count(*) FILTER (WHERE status = 'failed')::bigint,
-       max(COALESCE(completed_at, started_at, created_at))
-FROM agent_task_queue
-WHERE created_at >= $1
-GROUP BY 1`, since)
+       count(*) FILTER (WHERE t.status = 'completed')::bigint,
+       count(*) FILTER (WHERE t.status = 'failed')::bigint,
+       max(COALESCE(t.completed_at, t.started_at, t.created_at))
+FROM agent_task_queue t
+JOIN agent a ON a.id = t.agent_id
+WHERE t.created_at >= $1
+  AND ($2::uuid[] IS NULL OR a.workspace_id = ANY($2))
+GROUP BY 1`, since, workspaceIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -438,14 +497,16 @@ ORDER BY task_id, seq`, taskIDs)
 	return out, rows.Err()
 }
 
-func (h *Handler) readSiliconHandoffEdges(ctx context.Context, since time.Time) ([]SiliconBoardEdge, error) {
+func (h *Handler) readSiliconHandoffEdges(ctx context.Context, since time.Time, workspaceIDs []pgtype.UUID) ([]SiliconBoardEdge, error) {
 	rows, err := h.DB.Query(ctx, `
 SELECT child.agent_id::text, parent.agent_id::text, COALESCE(child.handoff_note, '')
 FROM agent_task_queue child
+JOIN agent ca ON ca.id = child.agent_id
 JOIN agent_task_queue parent ON parent.id = COALESCE(child.delegated_from_task_id, child.parent_task_id)
 WHERE child.created_at >= $1 AND child.agent_id <> parent.agent_id
+  AND ($2::uuid[] IS NULL OR ca.workspace_id = ANY($2))
 ORDER BY child.created_at DESC
-LIMIT 80`, since)
+LIMIT 120`, since, workspaceIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -461,13 +522,15 @@ LIMIT 80`, since)
 	return out, rows.Err()
 }
 
-func (h *Handler) readSiliconSameIssueEdges(ctx context.Context, since time.Time) ([]SiliconBoardEdge, error) {
+func (h *Handler) readSiliconSameIssueEdges(ctx context.Context, since time.Time, workspaceIDs []pgtype.UUID) ([]SiliconBoardEdge, error) {
 	rows, err := h.DB.Query(ctx, `
 SELECT DISTINCT a1.agent_id::text, a2.agent_id::text
 FROM agent_task_queue a1
+JOIN agent ag1 ON ag1.id = a1.agent_id
 JOIN agent_task_queue a2 ON a2.issue_id = a1.issue_id AND a2.agent_id <> a1.agent_id
 WHERE a1.issue_id IS NOT NULL AND a1.created_at >= $1 AND a2.created_at >= $1
-LIMIT 120`, since)
+  AND ($2::uuid[] IS NULL OR ag1.workspace_id = ANY($2))
+LIMIT 160`, since, workspaceIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -549,6 +612,21 @@ func siliconEdgeKey(edge SiliconBoardEdge) string {
 	return edge.From + ">" + edge.To + ":" + edge.Kind
 }
 
+func parseSiliconDays(raw string) (int, bool) {
+	switch strings.TrimSpace(raw) {
+	case "", "1":
+		return 1, true
+	case "7":
+		return 7, true
+	case "30":
+		return 30, true
+	case "90":
+		return 90, true
+	default:
+		return 0, false
+	}
+}
+
 func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	_, _, available, err := h.platformAdminViewer(r)
 	if err != nil {
@@ -566,8 +644,12 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	tz := h.resolveViewingTZ(r)
 	loc := loadViewingLocation(tz)
 	now := dayWindowNow()
-	today := sinceFromDays(now, 0, loc)
-	since24 := now.Add(-24 * time.Hour)
+	days, ok := parseSiliconDays(r.URL.Query().Get("days"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "days must be 1, 7, 30 or 90")
+		return
+	}
+	since := sinceFromDays(now, days-1, loc)
 	allTime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	workspaces, err := h.Queries.ListCompanyWorkspaces(ctx)
@@ -576,65 +658,89 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	workspaceIDs := make([]pgtype.UUID, len(workspaces))
-	for i, ws := range workspaces {
-		workspaceIDs[i] = ws.ID
+	workspaceOptions := make([]SiliconBoardWorkspaceOption, 0, len(workspaces))
+	for _, ws := range workspaces {
+		workspaceOptions = append(workspaceOptions, SiliconBoardWorkspaceOption{ID: uuidToString(ws.ID), Name: ws.Name})
 	}
-	totalAgents, workingAgents, idleAgents, offlineAgents, err := h.readAiDeliveryAgentStatusCounts(ctx, nil)
-	if err != nil {
-		slog.Warn("silicon board agents unavailable", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+	sort.SliceStable(workspaceOptions, func(i, j int) bool { return workspaceOptions[i].Name < workspaceOptions[j].Name })
+	workspaceParam := strings.TrimSpace(r.URL.Query().Get("workspace"))
+	filter, filterErr := h.buildAiDeliveryFilter(ctx, workspaceParam, workspaces)
+	if filterErr != nil {
+		if strings.HasPrefix(filterErr.Error(), "unknown workspace") {
+			writeError(w, http.StatusBadRequest, "unknown workspace")
+		} else {
+			slog.Warn("silicon board workspace filter unavailable", append(logger.RequestAttrs(r), "error", filterErr)...)
+			writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		}
 		return
 	}
-	issues, err := h.readSiliconIssueCounts(ctx, today, now)
+	workspaceFilter := filter.Workspace
+	workspaceName := filter.WorkspaceName
+	workspaceIDs := filter.WorkspaceIDs
+	issueIDs := filter.IssueIDs
+	allWorkspaceIDs := make([]pgtype.UUID, len(workspaces))
+	for i, ws := range workspaces {
+		allWorkspaceIDs[i] = ws.ID
+	}
+	codeWorkspaceIDs := allWorkspaceIDs
+	if workspaceIDs != nil {
+		codeWorkspaceIDs = workspaceIDs
+	}
+	issues, err := h.readSiliconIssueCounts(ctx, since, now, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board issues unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	tasks, err := h.readSiliconTaskCounts(ctx, today, now)
+	tasks, err := h.readSiliconTaskCounts(ctx, since, now, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	pool, err := h.readSiliconAgentPool(ctx)
+	pool, err := h.readSiliconAgentPool(ctx, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board agent pool unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	activeTasks, err := h.readSiliconActiveTasks(ctx)
+	totalAgents, workingAgents, idleAgents, offlineAgents, err := h.readAiDeliveryAgentStatusCounts(ctx, issueIDs)
+	if err != nil {
+		slog.Warn("silicon board agent counts unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	activeTasks, err := h.readSiliconActiveTasks(ctx, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board active tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	recentTasks, err := h.readSiliconRecentTasks(ctx, since24)
+	recentTasks, err := h.readSiliconRecentTasks(ctx, since, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board recent tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	runStats, err := h.readSiliconRunStats(ctx, today)
+	runStats, err := h.readSiliconRunStats(ctx, since, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board run stats unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	handoffEdges, err := h.readSiliconHandoffEdges(ctx, since24)
+	handoffEdges, err := h.readSiliconHandoffEdges(ctx, since, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board handoff edges unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	sameIssueEdges, err := h.readSiliconSameIssueEdges(ctx, since24)
+	sameIssueEdges, err := h.readSiliconSameIssueEdges(ctx, since, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board issue edges unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	modelsToday, err := h.readAiDeliveryModels(ctx, today, now, workspaceIDs)
+	modelsToday, err := h.readAiDeliveryModels(ctx, since, now, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board models today unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
@@ -650,6 +756,74 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	for _, model := range modelsToday {
 		tokensToday += model.InputTokens + model.OutputTokens + model.CacheReadTokens + model.CacheWriteTokens
 	}
+	aiIssues, err := h.readAiDeliveryIssueCounts(ctx, since, now, issueIDs)
+	if err != nil {
+		slog.Warn("silicon board kpi issues unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	aiTasks, err := h.readAiDeliveryTaskCounts(ctx, since, now, issueIDs)
+	if err != nil {
+		slog.Warn("silicon board kpi tasks unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	todayLines, todayCommits, totalLines, _, err := h.readAiDeliveryCodeStats(ctx, codeWorkspaceIDs, since, now)
+	if err != nil {
+		slog.Warn("silicon board kpi code unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	todayMerged, totalMerged, spark, err := h.readAiDeliveryMergedPRs(ctx, since, now, tz, workspaceIDs, days)
+	if err != nil {
+		slog.Warn("silicon board kpi merges unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
+		return
+	}
+	periodLabel := "今日"
+	sparkLabel := "近 7 日趋势"
+	switch days {
+	case 7:
+		periodLabel, sparkLabel = "7天", "近 7 日趋势"
+	case 30:
+		periodLabel, sparkLabel = "30天", "近 30 日趋势"
+	case 90:
+		periodLabel, sparkLabel = "90天", "近 90 日趋势"
+	}
+	progress := 0
+	if denom := aiIssues.Total - aiIssues.Cancelled; denom > 0 {
+		progress = int(float64(aiIssues.Done) / float64(denom) * 100)
+	}
+	todayValue, todayUnit := formatLineCount(todayLines)
+	totalValue, totalUnit := formatLineCount(totalLines)
+	ring := progress
+	kpis := []AiDeliveryKpi{
+		{
+			Key: "agents", Label: "智能体", Value: formatInt(totalAgents), Unit: "个", Icon: "agents", Tone: "blue",
+			Side: []AiDeliveryKpiSide{{Label: "运行中", Value: strconv.FormatInt(workingAgents, 10), Tone: "green"}, {Label: "空闲", Value: strconv.FormatInt(idleAgents, 10)}},
+		},
+		{
+			Key: "today-output", Label: fmt.Sprintf("%s代码", periodLabel), Value: todayValue, Unit: todayUnit, Icon: "code", Tone: "green",
+			Side: []AiDeliveryKpiSide{{Label: "提交", Value: fmt.Sprintf("%d 次", todayCommits)}, {Label: "完成", Value: fmt.Sprintf("%d 个", aiIssues.DoneToday)}},
+		},
+		{
+			Key: "total-output", Label: "累计代码", Value: totalValue, Unit: totalUnit, Icon: "layers", Tone: "amber",
+			Side: []AiDeliveryKpiSide{{Label: "合并请求", Value: fmt.Sprintf("%d 个", totalMerged)}, {Label: "任务", Value: fmt.Sprintf("%d 个", aiIssues.Total)}},
+		},
+		{
+			Key: "today-merge", Label: fmt.Sprintf("%s合入", periodLabel), Value: formatInt(todayMerged), Unit: "个", Icon: "merge", Tone: "teal",
+			Side: []AiDeliveryKpiSide{{Label: sparkLabel, Tone: "spark"}}, Spark: spark,
+		},
+		{
+			Key: "cost", Label: "成本费用", Value: "—", Unit: "元", Icon: "cost", Tone: "red",
+			Side: []AiDeliveryKpiSide{{Label: periodLabel, Value: "—"}, {Label: "单次合入", Value: "—"}},
+		},
+		{
+			Key: "progress", Label: "交付进度", Value: strconv.Itoa(progress), Unit: "%", Icon: "target", Tone: "purple", Ring: &ring,
+			Side: []AiDeliveryKpiSide{{Label: "已交付", Value: fmt.Sprintf("%d / %d 项", aiIssues.Done, aiIssues.Total-aiIssues.Cancelled)}},
+		},
+	}
+	_ = aiTasks
 
 	agentByID := make(map[string]siliconAgentRow, len(pool))
 	for _, agent := range pool {
@@ -805,6 +979,10 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 
 	snapshot := SiliconBoardSnapshot{
 		GeneratedAt:    now.In(loc).Format(time.RFC3339),
+		Workspace:      workspaceFilter,
+		WorkspaceName:  workspaceName,
+		Days:           days,
+		Workspaces:     workspaceOptions,
 		WorkspaceTotal: int64(len(workspaces)),
 		WorkingAgents:  workingAgents,
 		TotalAgents:    totalAgents,
@@ -821,6 +999,8 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		TokensToday:    tokensToday,
 		ModelsToday:    modelsToday,
 		ModelsTotal:    modelsTotal,
+		KPIs:           kpis,
+		TodayMerged:    todayMerged,
 		Stages:         stageList,
 		Agents:         agents,
 		Edges:          edges,
@@ -877,7 +1057,12 @@ func (h *Handler) GetSiliconBoardAgent(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	loc := loadViewingLocation(h.resolveViewingTZ(r))
 	now := dayWindowNow()
-	today := sinceFromDays(now, 0, loc)
+	days, ok := parseSiliconDays(r.URL.Query().Get("days"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "days must be 1, 7, 30 or 90")
+		return
+	}
+	since := sinceFromDays(now, days-1, loc)
 
 	agent, err := h.readSiliconAgentByID(ctx, agentID)
 	if err != nil {
@@ -895,18 +1080,11 @@ func (h *Handler) GetSiliconBoardAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")
 		return
 	}
-	activeRows, err := h.readSiliconActiveTasks(ctx)
+	taskRow, err := h.readSiliconActiveTaskForAgent(ctx, agentID)
 	if err != nil {
 		slog.Warn("silicon board agent active task unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")
 		return
-	}
-	var taskRow *siliconTaskRow
-	for i := range activeRows {
-		if activeRows[i].AgentID == agentID {
-			taskRow = &activeRows[i]
-			break
-		}
 	}
 	if taskRow == nil && len(latestRows) > 0 {
 		taskRow = &latestRows[0]
@@ -920,7 +1098,7 @@ func (h *Handler) GetSiliconBoardAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	runStats, err := h.readSiliconRunStats(ctx, today)
+	runStats, err := h.readSiliconRunStats(ctx, since, nil)
 	if err != nil {
 		slog.Warn("silicon board agent run stats unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")

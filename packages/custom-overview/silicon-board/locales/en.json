@@ -1,5 +1,5 @@
 {
-  "title": "Silicon board",
+  "title": "Silicon collaboration board",
   "live": "Live",
   "scope_line": "All workspaces · {{n}}",
   "permission_hint": "Platform admins only",
@@ -13,19 +13,25 @@
   "forbidden_title": "Platform admins only",
   "forbidden_description": "This board is only available to platform administrators.",
   "empty_title": "No agent activity yet",
-  "empty_description": "No agent has recent activity in the selected workspaces.",
+  "empty_description": "No agents in the selected workspace or period. Try another workspace or time range.",
   "stages": {
     "requirement": "Requirements",
     "design": "Solution design",
+    "architecture": "Architecture",
     "dev": "Development",
+    "frontend": "Frontend",
+    "review": "Code review",
     "test": "Testing",
     "fix": "Defect fixing",
+    "quality": "Performance & security",
+    "docs": "Docs & knowledge",
+    "ops": "Release & ops",
     "delivery": "Delivery"
   },
   "kpi": {
     "working": "Working",
     "review": "Awaiting review",
-    "runs": "Runs today",
+    "runs": "Runs",
     "tokens": "tokens",
     "cost": "Discounted",
     "failed": "{{n}} failed",
@@ -82,5 +88,14 @@
     "task_status_cancelled": "Cancelled",
     "review_badge": "Awaiting review",
     "loading_detail": "Loading task details…"
-  }
+  },
+  "period": {
+    "today": "Today",
+    "d7": "Last 7 days",
+    "d30": "Last 30 days",
+    "d90": "Last 90 days"
+  },
+  "workspace_all": "All workspaces",
+  "workspace_label": "Workspace",
+  "period_label": "Period"
 }

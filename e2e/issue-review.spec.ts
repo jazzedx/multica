@@ -3,14 +3,13 @@ import { test, expect, type Page } from "@playwright/test";
 import pg from "pg";
 import { TestApiClient } from "./fixtures";
 
-async function openReview(page: Page, api: TestApiClient, slug: string, title: string) {
+async function openReview(page: Page, api: TestApiClient, slug: string, issue: { id: string; title: string }) {
   await page.addInitScript((token) => {
     localStorage.setItem("multica_token", token!);
     localStorage.setItem("multica:chat:isOpen", "false");
   }, api.getToken());
-  await page.goto("/" + slug + "/boards?view=workbench&scope=review");
-  await page.getByRole("button", { name: title, exact: true }).click({ timeout: 20000 });
-  await expect(page.getByRole("dialog")).toContainText(title);
+  await page.goto("/" + slug + "/boards?view=task&issue=" + issue.id);
+  await expect(page.getByRole("dialog")).toContainText(issue.title, { timeout: 20000 });
 }
 
 test("a return needs a reason, a resubmission needs new evidence, and approval is recorded", async ({
@@ -53,7 +52,7 @@ test("a return needs a reason, a resubmission needs new evidence, and approval i
       ).rows[0].id;
     const first = await reply("10 of 12 examples matched.");
     const button = (name: string) => page.getByRole("button", { name, exact: true });
-    await openReview(page, api, workspace.slug, issue.title);
+    await openReview(page, api, workspace.slug, issue);
     await expect(page.getByText("10 of 12 examples matched.")).toBeVisible();
     await expect(page.getByRole("link", { name: "View original" })).toHaveAttribute(
       "href",
@@ -73,12 +72,12 @@ test("a return needs a reason, a resubmission needs new evidence, and approval i
     expect(await api.getIssue(issue.id)).toMatchObject({ status: "in_progress" });
     await page.keyboard.press("Escape");
     await api.updateIssue(issue.id, { status: "in_review" });
-    await button(issue.title).click();
+    await openReview(page, api, workspace.slug, issue);
     await expect(page.getByText(/No new agent reply/)).toBeVisible();
     await expect(page.getByText("10 of 12 examples matched.")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await reply("All 12 samples now match.");
-    await button(issue.title).click();
+    await openReview(page, api, workspace.slug, issue);
     await expect(page.getByText("All 12 samples now match.")).toBeVisible();
     await button("Approve").click();
     await button("Confirm").click();
@@ -90,8 +89,6 @@ test("a return needs a reason, a resubmission needs new evidence, and approval i
       timeout: 15000,
     });
     await expect(page.getByText("approved it in review", { exact: false }).first()).toBeVisible();
-    await page.goto("/" + workspace.slug + "/boards?view=workbench&scope=review");
-    await expect(button("My reviews 0")).toBeVisible();
     const log = await db.query(
       "SELECT details->>'decision' AS decision FROM activity_log WHERE issue_id=$1 AND action='issue_reviewed' ORDER BY created_at",
       [issue.id],
@@ -123,7 +120,7 @@ test("stale confirmation cannot overwrite another person's update", async ({ pag
       (route) => route.fulfill({ status: 503, json: { error: "Preview unavailable" } }),
       { times: 1 },
     );
-    await openReview(page, api, workspace.slug, issue.title);
+    await openReview(page, api, workspace.slug, issue);
     await expect(page.getByText("Could not load the review")).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
     await page

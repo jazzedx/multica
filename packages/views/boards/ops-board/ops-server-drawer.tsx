@@ -3,8 +3,9 @@
 import { boardDrawerBodyClass, boardDrawerClass, boardDrawerHeaderClass } from "../board-drawer";
 import { useBoardClock } from "../use-board-clock";
 
-import { Network, Server, X } from "@multica/ui/icons";
+import { Box, Network, Server, X } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { cn } from "@multica/ui/lib/utils";
@@ -13,6 +14,7 @@ import { useCurrentMember } from "@multica/core/permissions";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { serverOptions } from "@multica/core/resources";
 import { ConnectionModeName } from "../../settings/components/relay-access";
+import { ServerAgentAccessLabel } from "../../resources/server-agent-access";
 import { AppLink } from "../../navigation";
 import { useBoardsT } from "../i18n";
 import type { AssessedOpsServer } from "./ops-board-model";
@@ -78,8 +80,11 @@ export function OpsServerDrawer({
   const portGroups = groupSamplePortRows(sp);
   const bizPortGroups = opsBusinessPortGroups(sp, portGroups);
   const portsKnown = sp.ports_available ?? portGroups.length > 0;
+  const servicesKnown = sp.services_available ?? (sp.services ?? []).length > 0;
+  const containersKnown = sp.containers_available ?? (sp.containers ?? []).length > 0;
 
   const sampledTime = sp.sampled_at && clock.long(sp.sampled_at);
+  const lastSuccessTime = sp.last_success_at && clock.long(sp.last_success_at);
 
   const conn = connection.data;
 
@@ -92,17 +97,17 @@ export function OpsServerDrawer({
       >
         <SheetHeader className={boardDrawerHeaderClass}>
           <div className="flex items-start">
-            <span
-              className={cn(
-                "inline-flex items-center rounded-full px-2.5 py-0.5 text-caption font-medium",
-                server.severity === "bad" && "bg-destructive/10 text-destructive",
-                server.severity === "lost" && "bg-warning/10 text-warning",
-                server.severity === "warn" && "bg-warning/10 text-warning",
-                server.severity === "ok" && "bg-surface text-muted-foreground",
-              )}
+            <Badge
+              variant={
+                server.severity === "bad"
+                  ? "destructive"
+                  : server.severity === "lost" || server.severity === "warn"
+                    ? "warning"
+                    : "neutral"
+              }
             >
               {statusLabel}
-            </span>
+            </Badge>
             <Button
               variant="ghost"
               size="icon-sm"
@@ -122,10 +127,16 @@ export function OpsServerDrawer({
           </AppLink>
           <div className="space-y-1 text-caption text-muted-foreground">
             {conn ? (
-              <p className="break-all">
-                {conn.protocol.toUpperCase()} · {conn.host}:{conn.port}
-                {manage && <> · <ConnectionModeName mode={conn.connection_mode ?? (conn.relay_id ? "relay" : "direct")} /></>}
-              </p>
+              <>
+                <p className="break-all">
+                  {conn.protocol.toUpperCase()} · {conn.host}:{conn.port}
+                  {manage && <> · <ConnectionModeName mode={conn.connection_mode ?? (conn.relay_id ? "relay" : "direct")} /></>}
+                </p>
+                <p>
+                  {t(($) => $.ops.drawer_agent_access)}:{" "}
+                  <ServerAgentAccessLabel ws={wsId} server={conn} />
+                </p>
+              </>
             ) : manage && server.relay ? (
               <p>{t(($) => $.ops.drawer_ssh_relay)}</p>
             ) : (
@@ -135,6 +146,9 @@ export function OpsServerDrawer({
               <Server aria-hidden="true" className="size-3.5 shrink-0" />
               {sampledTime ? t(($) => $.ops.drawer_sampled_at, { time: sampledTime }) : t(($) => $.ops.drawer_no_sample)}
             </p>
+            {lastSuccessTime ? (
+              <p>{t(($) => $.ops.drawer_last_success, { time: lastSuccessTime })}</p>
+            ) : null}
           </div>
         </SheetHeader>
 
@@ -174,6 +188,68 @@ export function OpsServerDrawer({
                   <OpsBizServiceRow key={svc.name} service={svc} />
                 ))}
               </div>
+            </OpsDrawerSection>
+          ) : null}
+
+          {containersKnown ? (
+            <OpsDrawerSection title={t(($) => $.ops.drawer_containers)}>
+              {(sp.containers ?? []).length > 0 ? (
+                <div className="divide-y divide-border rounded-md border border-border">
+                  {(sp.containers ?? []).map((container) => (
+                    <div
+                      key={container.id || container.name}
+                      className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 text-caption"
+                    >
+                      <Box aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                        {container.name}
+                      </span>
+                      <code className="min-w-0 max-w-40 truncate text-muted-foreground">
+                        {container.image}
+                      </code>
+                      <span className="shrink-0 text-muted-foreground">
+                        {container.state === "running"
+                          ? t(($) => $.ops.service_active)
+                          : container.state === "exited"
+                            ? t(($) => $.ops.service_inactive)
+                            : container.state}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-caption text-muted-foreground">
+                  {t(($) => $.ops.drawer_containers_empty)}
+                </p>
+              )}
+            </OpsDrawerSection>
+          ) : sp.containers_available === false ? (
+            <OpsDrawerSection title={t(($) => $.ops.drawer_containers)}>
+              <p className="text-caption text-muted-foreground">
+                {t(($) => $.ops.drawer_containers_unavailable)}
+              </p>
+            </OpsDrawerSection>
+          ) : null}
+
+          {servicesKnown && (sp.services ?? []).length > 0 ? (
+            <OpsDrawerSection title={t(($) => $.ops.drawer_all_services, { count: (sp.services ?? []).length })}>
+              <div className="max-h-64 divide-y divide-border overflow-y-auto rounded-md border border-border">
+                {(sp.services ?? []).map((svc) => (
+                  <OpsBizServiceRow key={svc.name} service={svc} />
+                ))}
+              </div>
+            </OpsDrawerSection>
+          ) : servicesKnown ? (
+            <OpsDrawerSection title={t(($) => $.ops.drawer_all_services, { count: 0 })}>
+              <p className="text-caption text-muted-foreground">
+                {t(($) => $.ops.drawer_services_empty)}
+              </p>
+            </OpsDrawerSection>
+          ) : sp.services_available === false ? (
+            <OpsDrawerSection title={t(($) => $.ops.drawer_all_services, { count: 0 })}>
+              <p className="text-caption text-muted-foreground">
+                {t(($) => $.ops.drawer_services_unavailable)}
+              </p>
             </OpsDrawerSection>
           ) : null}
 

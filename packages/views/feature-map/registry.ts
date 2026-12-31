@@ -24,14 +24,12 @@ import {
   FileText,
   FolderGit2,
   FolderKanban,
-  GitBranch,
   GitMerge,
   History,
   Inbox,
   Keyboard,
   Layers,
   LayoutDashboard,
-  ListChecks,
   ListTodo,
   Lock,
   Megaphone,
@@ -39,7 +37,6 @@ import {
   MessagesSquare,
   Mic,
   Monitor,
-  Network,
   Package,
   Palette,
   Plug,
@@ -55,7 +52,7 @@ import {
   Zap,
   type IconComponent,
 } from "@multica/ui/icons";
-import { BOARD_VIEW_PARAM, boardViewFromParam, type BoardView } from "../boards/board-views";
+import { BOARD_VIEW_PARAM, boardViewFromParam, boardViewSearch, type BoardView } from "../boards/board-views";
 import { resolveSettingsLocation } from "../settings/components/settings-navigation";
 
 /**
@@ -135,11 +132,8 @@ export const FEATURE_SPACES: readonly FeatureSpace[] = [
 export type FeatureSectionId =
   | "work"
   | "boards_platform"
-  | "boards_overview"
   | "boards_delivery"
-  | "boards_collaboration"
   | "boards_engineering"
-  | "boards_usage"
   | "docs"
   | "team_agents"
   | "team_squads"
@@ -164,19 +158,12 @@ export interface FeatureSection {
 export const FEATURE_SECTIONS: readonly FeatureSection[] = [
   { id: "work", space: "work", label: label("layout", ($) => $.spaces.work) },
   { id: "boards_platform", space: "boards", label: label("feature-map", ($) => $.sections.boards_platform) },
-  { id: "boards_overview", space: "boards", label: label("feature-map", ($) => $.sections.boards_overview) },
   { id: "boards_delivery", space: "boards", label: label("feature-map", ($) => $.sections.boards_delivery) },
-  {
-    id: "boards_collaboration",
-    space: "boards",
-    label: label("feature-map", ($) => $.sections.boards_collaboration),
-  },
   {
     id: "boards_engineering",
     space: "boards",
     label: label("feature-map", ($) => $.sections.boards_engineering),
   },
-  { id: "boards_usage", space: "boards", label: label("feature-map", ($) => $.sections.boards_usage) },
   { id: "docs", space: "docs", label: label("layout", ($) => $.nav.docs) },
   { id: "team_agents", space: "team", label: label("layout", ($) => $.nav.agents) },
   { id: "team_squads", space: "team", label: label("layout", ($) => $.panels.team.squads_and_members) },
@@ -218,8 +205,11 @@ export type FeatureTarget =
   | { kind: "page"; path: (paths: WorkspacePaths) => string; nested: boolean }
   /** `/overview` or `/overview?board=<key>`. */
   | { kind: "overview"; board: OverviewBoardKey | null }
-  /** `/boards` or `/boards?view=<view>`. */
-  | { kind: "board-view"; view: BoardView }
+  /**
+   * `/boards` or `/boards?view=<view>`; `nestedPaths` are detail routes that
+   * belong to the board and keep its row active (e.g. a repository page).
+   */
+  | { kind: "board-view"; view: BoardView; nestedPaths?: Array<(paths: WorkspacePaths) => string> }
   /** `/settings?tab=<tab>`; the value is the Settings page's tab value. */
   | { kind: "settings"; tab: string };
 
@@ -251,18 +241,11 @@ export type FeatureId =
   | "boards_platform_admin"
   | "boards_ai_delivery"
   | "boards_silicon"
-  | "boards_overview"
-  | "boards_workbench"
   | "boards_delivery"
   | "boards_efficiency"
   | "boards_missions"
-  | "boards_agents"
-  | "boards_squads"
-  | "boards_tasks"
   | "boards_pipeline"
-  | "boards_code_activity"
   | "boards_ops"
-  | "boards_servers"
   | "boards_usage"
   | "docs"
   | "team_agents"
@@ -353,7 +336,10 @@ const page = (path: (paths: WorkspacePaths) => string, nested = true): FeatureTa
   nested,
 });
 const overview = (board: OverviewBoardKey | null): FeatureTarget => ({ kind: "overview", board });
-const boardView = (view: BoardView): FeatureTarget => ({ kind: "board-view", view });
+const boardView = (
+  view: BoardView,
+  nestedPaths?: Array<(paths: WorkspacePaths) => string>,
+): FeatureTarget => ({ kind: "board-view", view, nestedPaths });
 const settingsTab = (tab: string): FeatureTarget => ({ kind: "settings", tab });
 
 const BOARDS = { requires: "boards" } as const;
@@ -403,25 +389,26 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     label("boards", ($) => $.nav.silicon),
     { ...BOARDS, platformAdmin: true },
   ),
-  entry("boards_overview", "boards_overview", overview(null), LayoutDashboard, label("overview", ($) => $.nav_overview), BOARDS),
-  entry("boards_workbench", "boards_overview", boardView("workbench"), ListChecks, label("boards", ($) => $.nav.workbench), BOARDS),
   entry("boards_delivery", "boards_delivery", boardView("delivery"), Package, label("boards", ($) => $.nav.delivery), BOARDS),
   entry("boards_efficiency", "boards_delivery", boardView("task"), ChartGantt, label("boards", ($) => $.nav.task), BOARDS),
   entry("boards_missions", "boards_delivery", overview("missions"), Workflow, label("overview", ($) => $.view_missions), BOARDS),
-  entry("boards_agents", "boards_collaboration", overview("agents"), Network, label("overview", ($) => $.board_tab_agents), BOARDS),
-  entry("boards_squads", "boards_collaboration", overview("squads"), Users, label("overview", ($) => $.board_tab_squads), BOARDS),
-  entry("boards_tasks", "boards_collaboration", overview("tasks"), GitBranch, label("overview", ($) => $.board_tab_tasks), BOARDS),
-  entry("boards_pipeline", "boards_engineering", boardView("pipeline"), GitMerge, label("boards", ($) => $.nav.pipeline), BOARDS),
   entry(
-    "boards_code_activity",
+    "boards_pipeline",
     "boards_engineering",
-    page((p) => p.repositories()),
-    FolderGit2,
-    label("layout", ($) => $.nav.repositories),
+    boardView("pipeline", [(p) => p.repositories()]),
+    GitMerge,
+    label("boards", ($) => $.nav.pipeline),
+    BOARDS,
   ),
-  entry("boards_ops", "boards_engineering", boardView("ops"), Activity, label("boards", ($) => $.nav.ops), BOARDS),
-  entry("boards_servers", "boards_engineering", page((p) => p.servers()), Server, label("layout", ($) => $.nav.servers)),
-  entry("boards_usage", "boards_usage", overview("usage"), Coins, label("overview", ($) => $.board_tab_usage), BOARDS),
+  entry(
+    "boards_ops",
+    "boards_engineering",
+    boardView("ops", [(p) => p.servers()]),
+    Activity,
+    label("boards", ($) => $.nav.ops),
+    BOARDS,
+  ),
+  entry("boards_usage", "boards_engineering", overview("usage"), Coins, label("overview", ($) => $.board_tab_usage), BOARDS),
 
   // Docs
   entry("docs", "docs", page((p) => p.docs()), FileText, label("layout", ($) => $.nav.docs)),
@@ -679,8 +666,7 @@ export function featureHref(item: FeatureEntry, paths: WorkspacePaths): string {
     case "overview":
       return target.board ? `${paths.overview()}?${OVERVIEW_BOARD_PARAM}=${target.board}` : paths.overview();
     case "board-view":
-      // Bare `/boards` opens the default (task) board.
-      return target.view === "task" ? paths.boards() : `${paths.boards()}?${BOARD_VIEW_PARAM}=${target.view}`;
+      return `${paths.boards()}${boardViewSearch(target.view)}`;
     case "settings":
       return `${paths.settings()}?tab=${encodeURIComponent(target.tab)}`;
   }
@@ -718,8 +704,9 @@ export function isFeatureActive(
       );
     case "board-view":
       return (
-        isPathWithin(pathname, paths.boards()) &&
-        boardViewFromParam(searchParams.get(BOARD_VIEW_PARAM)) === target.view
+        (isPathWithin(pathname, paths.boards()) &&
+          boardViewFromParam(searchParams.get(BOARD_VIEW_PARAM)) === target.view) ||
+        (target.nestedPaths?.some((path) => isPathWithin(pathname, path(paths))) ?? false)
       );
     case "settings":
       return (

@@ -47,11 +47,9 @@
     }
   },
   "sections": {
-    "boards_overview": "Overview",
     "boards_delivery": "Delivery",
     "boards_collaboration": "Collaboration",
     "boards_engineering": "Engineering & ops",
-    "boards_usage": "Usage",
     "boards_platform": "Platform"
   },
   "entries": {
@@ -75,14 +73,6 @@
       "purpose": "Group issues into projects and follow how each project is going.",
       "keywords": "projects"
     },
-    "boards_overview": {
-      "purpose": "A one-page summary of what agents and people are working on right now.",
-      "keywords": "overview, dashboard, summary, Workspace overview"
-    },
-    "boards_workbench": {
-      "purpose": "Your own queue: issues waiting on you and what your agents are doing.",
-      "keywords": "my workbench, workbench, personal, to do"
-    },
     "boards_delivery": {
       "purpose": "How close each project is to delivery, and what puts it at risk.",
       "keywords": "project delivery, delivery, workload, progress"
@@ -95,33 +85,13 @@
       "purpose": "See every task in the workspace top to bottom on a shared level axis: branches run left to right by level, dots show the structure at a glance, zoom in for task details, and hover to highlight a chain.",
       "keywords": "task breakdown, parent tasks, missions, sub-tasks, owner distribution, breakdown depth, level axis, chain highlight"
     },
-    "boards_agents": {
-      "purpose": "Which agents hand work to each other, and how often.",
-      "keywords": "agent collaboration, agent relationships, handoffs"
-    },
-    "boards_squads": {
-      "purpose": "What each squad has been doing lately, run by run.",
-      "keywords": "squad activity, squad view, squads"
-    },
-    "boards_tasks": {
-      "purpose": "A timeline of task runs, so you can see what happened and when.",
-      "keywords": "task timeline, task view, timeline"
-    },
     "boards_pipeline": {
-      "purpose": "Where each merge request is stuck, and whether builds and deployments succeeded.",
-      "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests"
-    },
-    "boards_code_activity": {
-      "purpose": "Commits, contributors and daily activity of each repository. Repositories are connected in Settings → Code repositories.",
-      "keywords": "code activity, repositories, repos, git, commits"
+      "purpose": "View commit history, contributors and build / deployment information. Repositories are connected in Settings → Code repositories.",
+      "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests, code activity, repositories, repos, commits"
     },
     "boards_ops": {
-      "purpose": "Which servers or services have a problem and what to handle first: alerts and health scores.",
-      "keywords": "ops board, operations, monitoring, health"
-    },
-    "boards_servers": {
-      "purpose": "Each server's CPU, memory, disk and services, one by one. Servers are connected in Settings → Server connections.",
-      "keywords": "servers, hosts, machines"
+      "purpose": "Which servers or services have a problem and what to handle first: alerts, health scores and each server's CPU, memory, disk and services. Servers are connected in Settings → Server connections.",
+      "keywords": "ops board, operations, monitoring, health, servers, hosts, machines"
     },
     "boards_usage": {
       "purpose": "How many tokens agents used and what that cost, by agent and over time.",
@@ -268,8 +238,8 @@
       "keywords": "AI delivery board, AI pipeline, collaborative delivery, multi-agent, platform admin, cross-workspace, AI 协同交付看板"
     },
     "boards_silicon": {
-      "purpose": "Live 3D view of squads and workflow stages: agents, running tasks, review queue, tokens and cost.",
-      "keywords": "silicon board, squads, agents, 3D, review queue, tokens, 硅基人看板"
+      "purpose": "Cross-workspace silicon collaboration board: all agents, R&D stages, working and resting states, collaboration links, task details and execution trajectories, with workspace and time-range filters.",
+      "keywords": "silicon collaboration board, silicon board, agents, collaboration, squads, task timeline, 硅基人协作看板"
     }
   }
 }

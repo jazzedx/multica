@@ -33,7 +33,8 @@ export function ProgressRing({
           cx="50"
           cy="50"
           r={radius}
-          strokeDasharray={`${dash} ${circumference}`}
+          strokeDasharray={`${clamped === 0 ? 0 : dash} ${circumference}`}
+          style={{ strokeLinecap: clamped === 0 ? "butt" : "round" }}
           transform="rotate(-90 50 50)"
         />
       </svg>

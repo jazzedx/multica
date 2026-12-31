@@ -47,11 +47,9 @@
     }
   },
   "sections": {
-    "boards_overview": "Overview",
     "boards_delivery": "Delivery",
     "boards_collaboration": "Collaboration",
     "boards_engineering": "Engineering & ops",
-    "boards_usage": "Usage",
     "boards_platform": "Platform"
   },
   "entries": {
@@ -75,14 +73,6 @@
       "purpose": "Group issues into projects and follow how each project is going.",
       "keywords": "projects"
     },
-    "boards_overview": {
-      "purpose": "A one-page summary of what agents and people are working on right now.",
-      "keywords": "overview, dashboard, summary, Workspace overview"
-    },
-    "boards_workbench": {
-      "purpose": "Your own queue: issues waiting on you and what your agents are doing.",
-      "keywords": "my workbench, workbench, personal, to do"
-    },
     "boards_delivery": {
       "purpose": "How close each project is to delivery, and what puts it at risk.",
       "keywords": "project delivery, delivery, workload, progress"
@@ -95,33 +85,13 @@
       "purpose": "由上而下查看工作區所有任務的拆解樹：X 軸為拆解層級，預設以點展示分叉結構，放大查看任務詳情，懸停高亮整條關聯鏈路。",
       "keywords": "任務拆解, 主任務, 子任務, 負責人分布, 拆解深度, 層級, 關聯鏈路"
     },
-    "boards_agents": {
-      "purpose": "Which agents hand work to each other, and how often.",
-      "keywords": "agent collaboration, agent relationships, handoffs"
-    },
-    "boards_squads": {
-      "purpose": "What each squad has been doing lately, run by run.",
-      "keywords": "squad activity, squad view, squads"
-    },
-    "boards_tasks": {
-      "purpose": "A timeline of task runs, so you can see what happened and when.",
-      "keywords": "task timeline, task view, timeline"
-    },
     "boards_pipeline": {
-      "purpose": "Where each merge request is stuck, and whether builds and deployments succeeded.",
-      "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests"
-    },
-    "boards_code_activity": {
-      "purpose": "Commits, contributors and daily activity of each repository. Repositories are connected in Settings → Code repositories.",
-      "keywords": "code activity, repositories, repos, git, commits"
+      "purpose": "查看提交記錄、貢獻者、程式碼活動與建置部署資訊。程式碼倉庫在「設定 → 程式碼倉庫」裡連接。",
+      "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests, code activity, repositories, repos, commits"
     },
     "boards_ops": {
-      "purpose": "Which servers or services have a problem and what to handle first: alerts and health scores.",
-      "keywords": "ops board, operations, monitoring, health"
-    },
-    "boards_servers": {
-      "purpose": "Each server's CPU, memory, disk and services, one by one. Servers are connected in Settings → Server connections.",
-      "keywords": "servers, hosts, machines"
+      "purpose": "哪些伺服器或服務出了問題、需要先處理什麼：告警、健康評分與伺服器 CPU、記憶體、磁碟和服務明細。伺服器在「設定 → 伺服器連線」裡接入。",
+      "keywords": "ops board, operations, monitoring, health, servers, hosts, machines"
     },
     "boards_usage": {
       "purpose": "How many tokens agents used and what that cost, by agent and over time.",
@@ -268,8 +238,8 @@
       "keywords": "AI 協同交付看板, AI 流水線, 協同交付, 多智慧體, 平台管理員, 跨工作區, AI delivery board"
     },
     "boards_silicon": {
-      "purpose": "跨工作区的硅基人实时 3D 看板：小队 × 工作流阶段、在岗智能体、运行任务、复核队列、token 与费用。",
-      "keywords": "硅基人看板, 硅基人, 小队, 智能体, 3D, 等复核, token, silicon board"
+      "purpose": "跨工作區的矽基人協作看板：全部智慧體、研發階段、在崗與休眠、協作連線、任務詳情與執行軌跡；支援工作區與時間段篩選。",
+      "keywords": "矽基人協作看板, 矽基人, 智慧體協作, 小隊動態, 任務時間線, 協作看板, silicon collaboration board"
     }
   }
 }

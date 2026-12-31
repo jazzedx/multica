@@ -18,8 +18,10 @@ export function boardViewFeature(view: BoardView): FeatureId {
   return entry.id;
 }
 
-/** `null` is the overview itself (no `?board=`). */
+/** `null` was the retired workspace overview dashboard; every live overview board has an entry. */
 export function overviewBoardFeature(board: OverviewBoardKey | null): FeatureId {
+  // The agent/squad/task collaboration views moved into the silicon board.
+  if (board === "agents" || board === "squads" || board === "tasks") return "boards_silicon";
   const entry = FEATURE_ENTRIES.find(
     (item) => item.target.kind === "overview" && item.target.board === board,
   );

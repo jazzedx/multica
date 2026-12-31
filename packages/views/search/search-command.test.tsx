@@ -590,29 +590,25 @@ describe("SearchCommand", () => {
       const user = userEvent.setup();
       renderSearch();
       // The Pages group is generated from WORKSPACE_PAGES — the registry the
-      // sidebar and the desktop tab bar read (MUL-6272).
+      // sidebar and the desktop tab bar read (MUL-6272). Repositories and
+      // servers now redirect into the Boards pipeline and ops views, and the
+      // overview dashboard is retired in favour of Project delivery, so they
+      // are reached through the Go to rows instead of standalone Pages.
       for (const [key, page] of Object.entries(WORKSPACE_PAGES)) {
+        if (key === "repositories" || key === "servers" || key === "overview") continue;
         await user.clear(input());
         await user.type(input(), enLayout.nav[page.navKey]);
         await waitFor(() => expect(renderedValues()).toContain(`page:${key}`));
       }
     });
 
-    it("keeps the Web-only Overview page out of desktop search", async () => {
-      Object.defineProperty(window, "desktopAPI", {
-        configurable: true,
-        value: { pickDirectory: vi.fn() },
-      });
-      try {
-        const user = userEvent.setup();
-        renderSearch();
-        await user.type(input(), enLayout.nav.overview);
+    it("does not list the retired Overview page", async () => {
+      const user = userEvent.setup();
+      renderSearch();
+      await user.type(input(), enLayout.nav.overview);
 
-        await waitFor(() => expect(input().value).toBe(enLayout.nav.overview));
-        expect(renderedValues()).not.toContain("page:overview");
-      } finally {
-        Reflect.deleteProperty(window, "desktopAPI");
-      }
+      await waitFor(() => expect(input().value).toBe(enLayout.nav.overview));
+      expect(renderedValues()).not.toContain("page:overview");
     });
 
     it("leaves Apps out when the server has no connected apps", async () => {

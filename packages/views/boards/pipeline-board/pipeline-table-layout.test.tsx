@@ -12,12 +12,19 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ReactElement } from "react";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BuildDeployment } from "@multica/core/resources";
 import { renderWithI18n } from "../../test/i18n";
 import { PipelineCicdPanel } from "./pipeline-cicd-panel";
 import { PipelineCommitTable } from "./pipeline-commit-table";
 import { PipelineMergeTable } from "./pipeline-merge-table";
+
+vi.mock("@multica/core/paths", () => ({
+  useWorkspacePaths: () => ({
+    boards: () => "/acme/boards",
+    repositoryActivity: (repo: string, sha: string) => `/acme/repositories/${repo}/activity/${sha}`,
+  }),
+}));
 
 // jsdom has no layout, so class assertions cannot tell whether a column width
 // binds or whether a title truncates. These cases render the real components to
