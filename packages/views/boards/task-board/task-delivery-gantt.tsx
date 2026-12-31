@@ -24,6 +24,7 @@ import { GanttChart, type GanttRow, type GanttTick } from "@multica/ui/component
 import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
 import { useBoardClock } from "../use-board-clock";
+import { SegmentedToggle } from "../../common/segmented-toggle";
 import { formatWaitSpan } from "./task-board-format";
 import {
   sortDeliveryRowsByStage,
@@ -32,6 +33,7 @@ import {
 } from "./task-delivery-chart-model";
 import { buildNormalizedDeliveryGanttSegments } from "./task-delivery-gantt-model";
 import { TaskDeliveryStageMatrix } from "./task-delivery-stage-matrix";
+import { TaskDeliveryStageTable } from "./task-delivery-stage-table";
 import { stageTone } from "./task-stage-data";
 
 const PERCENT_TICKS: GanttTick[] = [0, 20, 40, 60, 80, 100].map((percent) => ({
@@ -66,6 +68,7 @@ export function TaskDeliveryGantt({
   const [focusStage, setFocusStage] = useState<string | null>(null);
   const [bottleneckMode, setBottleneckMode] = useState(false);
   const [hoverStage, setHoverStage] = useState<string | null>(null);
+  const [view, setView] = useState<"timeline" | "matrix">("timeline");
 
   const toneFor = useCallback(
     (statusKey: string) => stageTones.get(statusKey) ?? stageTone(order.length),
@@ -232,6 +235,19 @@ export function TaskDeliveryGantt({
                 median: summary.medianMs == null ? "—" : formatWaitSpan(summary.medianMs),
               })}
             </span>
+            <SegmentedToggle
+              size="board"
+              value={view}
+              options={[
+                ["timeline", t(($) => $.task.delivery.view_timeline)],
+                ["matrix", t(($) => $.task.delivery.view_matrix)],
+              ]}
+              onChange={(next) => {
+                setView(next);
+                setHoverStage(null);
+              }}
+              aria-label={t(($) => $.task.delivery.view_label)}
+            />
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -268,6 +284,7 @@ export function TaskDeliveryGantt({
               onToggleStage={(statusKey) =>
                 setFocusStage((previous) => (previous === statusKey ? null : statusKey))
               }
+              onHoverStage={setHoverStage}
             />
             {activeFocus ? (
               <p className="text-caption text-muted-foreground">
@@ -279,7 +296,24 @@ export function TaskDeliveryGantt({
       </CardHeader>
 
       <CardContent className="flex min-h-0 flex-1 flex-col p-0">
-        {summary.totalMs > 0 ? (
+        {summary.totalMs > 0 && view === "matrix" ? (
+          <TaskDeliveryStageTable
+            data={data}
+            nowIso={nowIso}
+            order={order}
+            stages={summaryStages}
+            stageTones={stageTones}
+            stageLabel={stageLabel}
+            focusStage={activeFocus}
+            hoverStage={activeHover}
+            bottleneckMode={bottleneckMode}
+            onHoverStage={setHoverStage}
+            onToggleStage={(statusKey) =>
+              setFocusStage((previous) => (previous === statusKey ? null : statusKey))
+            }
+            onOpenIssue={onOpenIssue}
+          />
+        ) : summary.totalMs > 0 ? (
           <GanttChart
             range={{ start: 0, end: 100 }}
             pxPerMs={1}
@@ -289,7 +323,7 @@ export function TaskDeliveryGantt({
             leftWidth={300}
             rightWidth={96}
             rightHeader={t(($) => $.task.delivery.col_total)}
-            rowHeight={40}
+            rowHeight={36}
             headerHeight={32}
             leftHeader={t(($) => $.task.delivery.col_task)}
             ariaLabel={t(($) => $.task.delivery.gantt_aria)}

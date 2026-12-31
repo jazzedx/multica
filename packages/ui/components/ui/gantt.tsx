@@ -399,15 +399,11 @@ function GanttSegmentBar({
   const left = rawLeft + inset / 2;
   const width = Math.max(1, rawWidth - inset);
   const className = cn(
-    "absolute top-1/2 h-5 -translate-y-1/2 rounded-xs transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
+    "absolute top-1/2 h-2.5 -translate-y-1/2 rounded-xs transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
     segment.tone,
-    segment.inProgress && "ring-1 ring-foreground/30",
     segment.dimmed && "opacity-15 grayscale",
-    segment.highlighted && "ring-2 ring-foreground/40",
+    segment.highlighted && "ring-1 ring-foreground/50",
   );
-  const marker = segment.inProgress ? (
-    <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground/70" />
-  ) : null;
 
   if (!segment.tooltip) {
     return (
@@ -417,9 +413,7 @@ function GanttSegmentBar({
         style={{ left, width }}
         onMouseEnter={() => onHover?.(segment)}
         onMouseLeave={() => onHover?.(null)}
-      >
-        {marker}
-      </span>
+      />
     );
   }
   return (
@@ -436,9 +430,7 @@ function GanttSegmentBar({
             onMouseLeave={() => onHover?.(null)}
           />
         }
-      >
-        {marker}
-      </TooltipTrigger>
+      />
       <TooltipContent side="top" align="center" className="max-w-xs text-caption">
         {segment.tooltip}
       </TooltipContent>
