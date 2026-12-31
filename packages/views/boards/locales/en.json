@@ -353,6 +353,7 @@
       "col_task": "Task",
       "col_bottleneck": "Bottleneck",
       "col_total": "Total",
+      "tooltip_total_bar": "{{total}} total; bar length is {{pct}}% of the longest task's total",
       "summary_aria": "Share of time by stage: {{parts}}",
       "summary_part": "{{stage}} {{pct}}%",
       "legend_avg": "avg {{span}}",

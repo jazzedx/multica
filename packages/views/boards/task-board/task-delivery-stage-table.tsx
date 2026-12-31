@@ -20,8 +20,8 @@ import { stageTone } from "./task-stage-data";
 const TASK_MIN = 120;
 const TASK_MAX = "15rem";
 const STAGE_MIN = 28;
-const TOTAL_COL = "4.75rem";
-const TOTAL_MIN = 76;
+const TOTAL_COL = "7.5rem";
+const TOTAL_MIN = 120;
 const ROW_HEIGHT = 32;
 const HEADER_HEIGHT = 44;
 
@@ -269,16 +269,30 @@ export function TaskDeliveryStageTable({
                     );
                   })}
 
-                  <div className="sticky right-0 z-sticky flex min-w-0 items-center justify-end gap-2 border-l border-border bg-card px-2 group-hover:bg-surface-hover">
-                    <span className="hidden h-1 w-9 shrink-0 overflow-hidden rounded-full bg-muted @5xl:block">
-                      <span
-                        className="block h-full rounded-full bg-foreground/30"
-                        style={{ width: `${(row.totalMs / maxTotal) * 100}%` }}
-                      />
-                    </span>
-                    <span className="shrink-0 font-mono text-caption font-medium tabular-nums text-foreground">
-                      {formatWaitSpan(row.totalMs)}
-                    </span>
+                  <div className="sticky right-0 z-sticky flex min-w-0 items-center justify-end border-l border-border bg-card px-2 group-hover:bg-surface-hover">
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <span className="flex min-w-0 flex-1 items-center justify-end gap-2" />
+                        }
+                      >
+                        <span className="hidden h-1 min-w-0 max-w-9 flex-1 overflow-hidden rounded-full bg-muted @5xl:block">
+                          <span
+                            className="block h-full rounded-full bg-foreground/30"
+                            style={{ width: `${(row.totalMs / maxTotal) * 100}%` }}
+                          />
+                        </span>
+                        <span className="shrink-0 font-mono text-caption font-medium tabular-nums text-foreground">
+                          {formatWaitSpan(row.totalMs)}
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="max-w-xs text-caption">
+                        {t(($) => $.task.delivery.tooltip_total_bar, {
+                          total: formatWaitSpan(row.totalMs),
+                          pct: Math.round((row.totalMs / maxTotal) * 100),
+                        })}
+                      </TooltipContent>
+                    </Tooltip>
                   </div>
                 </div>
               </div>
