@@ -122,7 +122,7 @@ export function IssueAppsSection({ issueId }: { issueId: string }) {
                               render={
                                 <span
                                   tabIndex={0}
-                                  className="rounded-xs outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                  className="rounded-xs outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring"
                                   data-testid="welink-delivery-accepted"
                                 />
                               }
