@@ -143,6 +143,8 @@
       "queued": "Queued",
       "sent": "Sent",
       "simulated": "Simulated",
+      "accepted": "Accepted (not read)",
+      "sent_unknown": "Sent (mode unknown)",
       "failed": "Failed",
       "expired": "Expired"
     },
@@ -210,7 +212,38 @@
     "personal_account": "Personal account",
     "connect_card": "Connect",
     "tab_scan": "Scan to bind",
-    "tab_employee": "Bind with employee number"
+    "tab_employee": "Bind with employee number",
+    "unbind_title": "Unbind WeLink account",
+    "unbind_description": "Unbinding removes your WeLink identity from every workspace that uses WeLink. Agents in all workspaces must wait until you bind again. Removing an agent's WeLink authorization only affects that agent.",
+    "unbind_confirm": "Unbind",
+    "unbind_cancel": "Cancel",
+    "unbind_scope_warning": "Affects all workspaces",
+    "account_hint": "Your WeLink identity is shared by every workspace; binding once is enough.",
+    "team_coming_soon_hint": "WeLink uses your personal identity, so there is no team account.",
+    "connect_dialog_loading": "Preparing the QR code…",
+    "connect_dialog_retry": "Retry",
+    "connect_dialog_unavailable": "The WeLink app is not configured yet. Ask a platform administrator to configure it.",
+    "auth_source_oauth": "Bound by scan",
+    "auth_source_employee_no": "Bound by employee number",
+    "auth_source_lightapp": "Bound in WeLink",
+    "delivery_status_title": "Delivery"
+  },
+  "delivery_status": {
+    "queued": "Queued",
+    "retrying": "Retrying",
+    "simulated": "Simulated",
+    "accepted": "Accepted (not read)",
+    "sent_unknown": "Sent (mode unknown)",
+    "failed": "Failed",
+    "expired": "Expired",
+    "unknown": "Unknown"
+  },
+  "app_access_level": {
+    "read": "Read-only",
+    "write": "Allow sending",
+    "needs_reauthorization": "Needs re-authorization",
+    "hint": "Read-only lets agents query delivery state; sending needs explicit authorization.",
+    "legacy_hint": "The old confirmation setting no longer grants sending. Choose “Allow sending” to re-authorize."
   },
   "triggers": {
     "critical": "Critical alert",

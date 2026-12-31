@@ -26,6 +26,7 @@ import { appAccountStatus } from "../../common/app-status";
 import { ComposioToolkitLogo } from "../../common/composio-toolkit-logo";
 import { useT } from "../../i18n";
 import { isCLIApp } from "../../common/native-app";
+import { defaultAppLevel } from "../../apps/lib/agent-apps";
 import { useTeamAppAccess } from "../../common/use-team-app-access";
 import { scopeForNewApp } from "./agent-app-status";
 import { useAppCategoryLabel } from "../../apps/hooks/use-app-category-label";
@@ -104,7 +105,7 @@ export function AddAgentAppDialog({
               app.recommended_scope,
               teamAccess.canAdd && app.provider !== "multica_cli" && app.provider !== "multica_native" && !isCLIApp(app.slug, app, overview.data),
             ),
-            level: "write",
+            level: defaultAppLevel(app.slug),
           },
         ],
       })

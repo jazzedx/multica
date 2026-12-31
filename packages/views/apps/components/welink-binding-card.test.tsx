@@ -104,6 +104,10 @@ it("shows the bound account and unbinds it", async () => {
   expect(unbindButton.getAttribute("data-size")).toBe("xs");
   expect(unbindButton.className).toContain("text-destructive");
   await userEvent.click(unbindButton);
+  // Unbinding affects every workspace, so the confirmation explains it first.
+  await waitFor(() => expect(screen.getByTestId("welink-bind-unbind-confirm")).toBeTruthy());
+  expect(screen.getByText(/every workspace/i)).toBeTruthy();
+  await userEvent.click(screen.getByTestId("welink-bind-unbind-confirm"));
   await waitFor(() => expect(request).toHaveBeenCalledWith("/api/welink/bind", expect.objectContaining({ method: "DELETE" })));
   await waitFor(() => expect(screen.getByTestId("welink-bind-status").textContent).toContain("Not bound"));
 });

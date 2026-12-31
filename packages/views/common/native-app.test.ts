@@ -20,9 +20,10 @@ describe("native apps", () => {
     }
   });
 
-  it("run through a CLI only for Lark and DingTalk", () => {
+  it("treat native personal apps (Lark, DingTalk, WeLink) as CLI/native, site apps separately", () => {
     const entry = (provider?: string) => ({ slug: "x", name: "x", curated: false, provider });
     expect(isCLIApp("dingtalk", entry("multica_native"), overview(["dingtalk"]))).toBe(true);
+    expect(isCLIApp("welink", entry("multica_native"), overview(["welink"]))).toBe(true);
     expect(isCLIApp("ones", entry("multica_native"), overview(["ones"]))).toBe(false);
     expect(isCLIApp("feishu", entry(), overview([]))).toBe(false);
   });

@@ -85,6 +85,10 @@ var curatedApps = []CuratedApp{
 		"MCP__GETVERSION":        ClassRead,
 	}},
 	{Slug: "feishu", Name: "Feishu / Lark", Scope: ScopePersonal},
+	{Slug: "welink", Name: "WeLink", Scope: ScopePersonal, Overrides: map[string]string{
+		"WELINK_SEND_NOTIFICATION": ClassSend,
+		"WELINK_GET_DELIVERY":      ClassRead,
+	}},
 	{Slug: "sentry", Name: "Sentry", Scope: ScopeTeam},
 	{Slug: "posthog", Name: "PostHog", Scope: ScopeTeam},
 	{Slug: "hubspot", Name: "HubSpot", Scope: ScopeTeam},
@@ -130,6 +134,15 @@ func ValidScope(scope string) bool {
 // DefaultLevel lets newly attached apps run directly for every agent.
 func DefaultLevel(_ string) string {
 	return LevelWrite
+}
+
+// DefaultLevelFor is DefaultLevel with the app's own default. WeLink starts
+// read-only: sending is an explicit grant (VTX-577).
+func DefaultLevelFor(slug, permissionMode string) string {
+	if NormalizeSlug(slug) == "welink" {
+		return LevelRead
+	}
+	return DefaultLevel(permissionMode)
 }
 
 // ValidLevel reports whether level is an agent permission level.

@@ -15,6 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
+	"github.com/multica-ai/multica/server/internal/custom/welinkmcp"
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
 	"github.com/multica-ai/multica/server/internal/util"
 	sdk "github.com/multica-ai/multica/server/pkg/composio"
@@ -411,6 +413,9 @@ func (s *Service) toolListApps(ctx context.Context, rn *run) map[string]any {
 		Account string `json:"account"`
 		Level   string `json:"level"`
 		Status  string `json:"status"`
+		// NeedsReauthorization marks a legacy confirm_writes grant that no
+		// longer authorizes sending and must be re-saved explicitly.
+		NeedsReauthorization bool `json:"needs_reauthorization,omitempty"`
 		// Server is set for an app whose tools are called directly on its
 		// own MCP server rather than through apps_run_tool.
 		Server string `json:"server,omitempty"`
@@ -418,16 +423,30 @@ func (s *Service) toolListApps(ctx context.Context, rn *run) map[string]any {
 	out := []appView{}
 	for slug, app := range rn.apps {
 		level := app.Level
-		if level == LevelConfirmWrites {
+		needsReauthorization := false
+		if s.IsWeLinkApp(slug) {
+			// WeLink has no per-call confirmation: a legacy confirm_writes
+			// grant is shown as needing re-authorization rather than as write.
+			if level == LevelConfirmWrites {
+				needsReauthorization = true
+			}
+		} else if level == LevelConfirmWrites {
 			level = LevelWrite
 		}
 		status := "connected"
-		if _, err := s.resolveAccount(ctx, rn.workspaceID, rn.triggeredBy, slug, app.AccountScope); err != nil {
+		if s.IsWeLinkApp(slug) {
+			if rn.triggeredBy.Valid && s.weLink.AccountStatus(ctx, util.UUIDToString(rn.triggeredBy)) == "connected" {
+				status = "connected"
+			} else {
+				status = "not_connected"
+			}
+		} else if _, err := s.resolveAccount(ctx, rn.workspaceID, rn.triggeredBy, slug, app.AccountScope); err != nil {
 			status = "not_connected"
 		}
 		view := appView{
 			App: slug, Name: runtimeapps.DisplayNameForToolkitSlug(slug),
 			Account: app.AccountScope, Level: level, Status: status,
+			NeedsReauthorization: needsReauthorization,
 		}
 		if remote, ok := s.RemoteApp(slug); ok {
 			view.Name, view.Server = remote.Name, remote.Slug
@@ -437,6 +456,8 @@ func (s *Service) toolListApps(ctx context.Context, rn *run) map[string]any {
 			view.Name = DingTalkAppName
 		} else if s.IsSiteApp(slug) {
 			view.Name = s.SiteAppName(slug)
+		} else if s.IsWeLinkApp(slug) {
+			view.Name = welinkapp.Name
 		}
 		out = append(out, view)
 	}
@@ -469,6 +490,10 @@ func (s *Service) policyFor(ctx context.Context, rn *run, app db.AgentApp, class
 	if err != nil {
 		return "", acct, err
 	}
+	if s.IsWeLinkApp(slug) {
+		policy, _ := welinkapp.Decide(app.Level, class, rule)
+		return policy, acct, nil
+	}
 	return Decide(slug, app.Level, class, rule), acct, nil
 }
 
@@ -486,7 +511,9 @@ func (s *Service) toolSearch(ctx context.Context, rn *run, slug, query string) m
 	}
 	var tools []sdk.Tool
 	var err error
-	if s.IsDingTalkApp(slug) {
+	if s.IsWeLinkApp(slug) {
+		tools = s.weLink.Tools()
+	} else if s.IsDingTalkApp(slug) {
 		tools, err = s.ListDingTalkTools(ctx, rn.workspaceID, rn.triggeredBy, app.AccountScope)
 		if err != nil && errors.Is(err, ErrAccountMissing) {
 			return textResult(fmt.Sprintf("the %s account for %s is not connected. Call %s to ask for it, then end your turn.", app.AccountScope, slug, toolRequestConnection), true)
@@ -529,6 +556,9 @@ func (s *Service) toolSearch(ctx context.Context, rn *run, slug, query string) m
 		if !ok {
 			class = Classify(slug, t.Slug, t.Tags)
 		}
+		if s.IsWeLinkApp(slug) {
+			class = welinkapp.ClassForTool(t.Slug)
+		}
 		policy, ok := policies[class]
 		if !ok {
 			policy, _, err = s.policyFor(ctx, rn, app, class)
@@ -562,7 +592,13 @@ func (s *Service) toolGet(ctx context.Context, rn *run, toolSlug string) map[str
 	}
 	var tool *sdk.Tool
 	var err error
-	if s.IsDingTalkApp(app.ToolkitSlug) {
+	if s.IsWeLinkApp(app.ToolkitSlug) {
+		if wt, ok := s.weLink.Tool(toolSlug); ok {
+			tool = &wt
+		} else {
+			err = fmt.Errorf("tool not found")
+		}
+	} else if s.IsDingTalkApp(app.ToolkitSlug) {
 		var dt sdk.Tool
 		dt, err = s.DingTalkTool(ctx, rn.workspaceID, rn.triggeredBy, app.AccountScope, toolSlug)
 		tool = &dt
@@ -583,6 +619,9 @@ func (s *Service) toolGet(ctx context.Context, rn *run, toolSlug string) map[str
 		return textResult("tool not found", true)
 	}
 	class := s.classify(ctx, rn.workspaceID, app.ToolkitSlug, tool)
+	if s.IsWeLinkApp(app.ToolkitSlug) {
+		class = welinkapp.ClassForTool(tool.Slug)
+	}
 	policy, _, err := s.policyFor(ctx, rn, app, class)
 	if err != nil {
 		policy = "account_not_connected"
@@ -607,6 +646,9 @@ func (s *Service) toolRun(ctx context.Context, rn *run, toolSlug string, args ma
 	}
 	if s.IsCLIApp(slug) {
 		return cliAppHint()
+	}
+	if s.IsWeLinkApp(slug) {
+		return s.runWeLinkTool(ctx, rn, app, toolSlug, args)
 	}
 	var tool *sdk.Tool
 	var err error
@@ -706,6 +748,100 @@ func (s *Service) toolRun(ctx context.Context, rn *run, toolSlug string, args ma
 	return jsonResult(resp.Data)
 }
 
+// runWeLinkTool executes one WeLink tool call. Authorization is decided before
+// the shared normalisation so legacy confirm values cannot silently grant send;
+// every call re-resolves the trusted initiator and the binding.
+func (s *Service) runWeLinkTool(ctx context.Context, rn *run, app db.AgentApp, toolSlug string, args map[string]any) map[string]any {
+	slug := NormalizeSlug(app.ToolkitSlug)
+	tool, ok := s.weLink.Tool(toolSlug)
+	if !ok {
+		return textResult("tool not found", true)
+	}
+	class := welinkapp.ClassForTool(tool.Slug)
+	call := toolCall{
+		workspaceID: rn.workspaceID, taskID: rn.task.ID, agentID: rn.agent.ID,
+		issueID: rn.task.IssueID, chatSessionID: rn.task.ChatSessionID, triggeredBy: rn.triggeredBy,
+		toolkit: slug, tool: tool.Slug, class: class,
+	}
+	acct, err := s.resolveAccount(ctx, rn.workspaceID, rn.triggeredBy, slug, app.AccountScope)
+	call.acct = acct
+	if err != nil {
+		if !rn.triggeredBy.Valid {
+			call.outcome, call.err = "error", "initiator_unverified"
+			s.recordCall(ctx, call)
+			return textResult("initiator_unverified: this run has no trusted initiating member; nothing was queued.", true)
+		}
+		return textResult("could not resolve the account for this app", true)
+	}
+	rule, err := s.accountRule(ctx, rn.workspaceID, slug, acct, class)
+	if err != nil {
+		return textResult("could not resolve the app policy", true)
+	}
+	policy, reason := welinkapp.Decide(app.Level, class, rule)
+	call.reason = reason
+	if refusal := s.refuseCall(ctx, rn, app, &call, policy); refusal != nil {
+		return refusal
+	}
+	if exceeded := s.overQuota(ctx, &call); exceeded != nil {
+		return textResult(exceeded.Message(), true)
+	}
+	in := welinkapp.CallInput{
+		WorkspaceID:      util.UUIDToString(rn.workspaceID),
+		UserID:           util.UUIDToString(rn.triggeredBy),
+		AgentID:          util.UUIDToString(rn.agent.ID),
+		TaskID:           util.UUIDToString(rn.task.ID),
+		OriginatorSource: rn.task.OriginatorSource.String,
+	}
+	rawArgs, err := json.Marshal(args)
+	if err != nil {
+		rawArgs = []byte("{}")
+	}
+	var result map[string]any
+	var deliveryID string
+	var callErr error
+	switch tool.Slug {
+	case welinkapp.ToolSend:
+		sendArgs, parseErr := welinkmcp.ParseSendArgs(rawArgs)
+		if parseErr != nil {
+			callErr = &welinkmcp.ToolError{Code: "invalid_arguments", Message: parseErr.Error()}
+		} else {
+			result, deliveryID, callErr = s.weLink.Send(ctx, in, sendArgs)
+		}
+	case welinkapp.ToolGetDelivery:
+		getArgs, parseErr := welinkmcp.ParseGetDeliveryArgs(rawArgs)
+		if parseErr != nil {
+			callErr = &welinkmcp.ToolError{Code: "invalid_arguments", Message: parseErr.Error()}
+		} else {
+			result, callErr = s.weLink.Get(ctx, in, getArgs.DeliveryID)
+		}
+	default:
+		callErr = &welinkmcp.ToolError{Code: "unknown_tool", Message: "unknown tool: " + tool.Slug}
+	}
+	if callErr != nil {
+		var toolErr *welinkmcp.ToolError
+		if errors.As(callErr, &toolErr) {
+			call.outcome = "error"
+			if toolErr.Code == "rate_limited" {
+				call.outcome = "rate_limited"
+			}
+			call.err = truncate(toolErr.Message, 500)
+			s.recordCall(ctx, call)
+			return textResult(toolErr.Code+": "+toolErr.Message, true)
+		}
+		call.outcome, call.err = "error", truncate(callErr.Error(), 500)
+		logExecutionFailure(ctx, call, "request_failed")
+		s.recordCall(ctx, call)
+		return textResult("the WeLink call failed: "+truncate(callErr.Error(), 500), true)
+	}
+	call.outcome = "ok"
+	call.resultRef = deliveryID
+	callID := s.recordCall(ctx, call)
+	if deliveryID != "" {
+		s.linkWeLinkDelivery(ctx, callID, rn.workspaceID, deliveryID)
+	}
+	return jsonResult(result)
+}
+
 // refuseCall applies what stands between an allowed policy and executing a
 // call: a blocking rule, the run losing access and the account's rate limit.
 // Composio calls then check the workspace's monthly app call allowance.
@@ -723,7 +859,14 @@ func (s *Service) refuseCall(ctx context.Context, rn *run, app db.AgentApp, call
 				ToolkitSlug: call.toolkit, ToolSlug: call.tool, ActionClass: call.class,
 			}, NotifActionResult)
 		}
-		return textResult(fmt.Sprintf("blocked: %s calls (%s) are not allowed for you on %s. Do not work around this; tell the person what you would have done.", call.class, call.tool, call.toolkit), true)
+		msg := fmt.Sprintf("blocked: %s calls (%s) are not allowed for you on %s. Do not work around this; tell the person what you would have done.", call.class, call.tool, call.toolkit)
+		switch call.reason {
+		case "read_only":
+			msg = "blocked: this agent has read-only access to WeLink; ask the person to allow sending."
+		case "reauthorize":
+			msg = "blocked: WeLink sending is not explicitly authorized for this agent (a legacy confirmation setting no longer grants send); ask the person to re-authorize WeLink with allow-send."
+		}
+		return textResult(msg, true)
 	}
 	// Tool lookup may involve a network call, and one gateway request may
 	// contain a batch. Check again immediately before allowing execution.
@@ -856,7 +999,7 @@ func (s *Service) knownToolkit(ctx context.Context, slug string) (bool, error) {
 	if s.IsDisabledBuiltinApp(slug) {
 		return false, nil
 	}
-	if s.IsCLIApp(slug) || s.IsDingTalkApp(slug) || s.IsSiteApp(slug) {
+	if s.IsCLIApp(slug) || s.IsDingTalkApp(slug) || s.IsSiteApp(slug) || s.IsWeLinkApp(slug) {
 		return true, nil
 	}
 	if _, ok := s.RemoteApp(slug); ok {

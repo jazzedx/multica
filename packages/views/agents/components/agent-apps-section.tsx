@@ -18,6 +18,7 @@ import {
   ObjectSectionEmpty,
 } from "../../layout/object-page";
 import { useT } from "../../i18n";
+import { useWelinkNotifyT } from "../../welink-notify/i18n";
 import { AddAgentAppDialog } from "./add-agent-app-dialog";
 import { agentAppsSectionId } from "./agent-app-status";
 import { useAgentApps, type AgentAppRow } from "./use-agent-apps";
@@ -40,6 +41,7 @@ export function AgentAppsSection({
   onManage: () => void;
 }) {
   const { t } = useT("agents");
+  const { t: tw } = useWelinkNotifyT();
   const wsId = useWorkspaceId();
   const { rows, overview, isLoading, isError } = useAgentApps(agent.id);
   const hasFeishu = rows.some((r) => r.app.toolkit_slug === "feishu");
@@ -110,6 +112,13 @@ export function AgentAppsSection({
                       <AccountOwner
                         scope={scope}
                         label={scope === "team" ? t(($) => $.apps_section.acts_as_team) : t(($) => $.apps_section.acts_as_starter)}
+                        detail={row.app.toolkit_slug === "welink"
+                          ? row.app.level === "write"
+                            ? tw(($) => $.app_access_level.write)
+                            : row.app.level === "confirm_writes"
+                              ? tw(($) => $.app_access_level.needs_reauthorization)
+                              : tw(($) => $.app_access_level.read)
+                          : undefined}
                       />
                     }
                     on={{

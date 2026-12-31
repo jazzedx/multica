@@ -18,10 +18,11 @@ import { useUpdateAgentApps } from "@multica/core/connected-apps";
 import { refreshFeaturesOnLockedError } from "@multica/core/billing";
 import { CLI_TOOL_LARK_CLI, resolveRuntimeCLIToolStatus, runtimeListOptions } from "@multica/core/runtimes";
 import { agentListOptions } from "@multica/core/workspace/queries";
-import type { Agent, AgentRuntime, AppAccountScope, AppCatalogEntry, AppsOverview } from "@multica/core/types";
+import type { Agent, AgentRuntime, AppAccessLevel, AppAccountScope, AppCatalogEntry, AppsOverview } from "@multica/core/types";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
-import { agentAppsWith } from "../lib/agent-apps";
+import { useWelinkNotifyT } from "../../welink-notify/i18n";
+import { agentAppsWith, defaultAppLevel } from "../lib/agent-apps";
 import { scopeForNewApp } from "../../agents/components/agent-app-status";
 import { useTeamAppAccess } from "../../common/use-team-app-access";
 import { usePaidFeatureErrorMessage } from "../../billing";
@@ -111,12 +112,19 @@ function AgentAppRow({
   canEdit: boolean;
 }) {
   const { t } = useT("settings");
+  const { t: tw } = useWelinkNotifyT();
   const wsId = useWorkspaceId();
   const qc = useQueryClient();
   const update = useUpdateAgentApps(agent.id);
   const teamAccess = useTeamAppAccess(overview);
   const paidFeatureError = usePaidFeatureErrorMessage();
   const isCLI = isCLIApp(slug, entry, overview);
+  const isWelink = slug === "welink";
+  const levelItems = {
+    read: tw(($) => $.app_access_level.read),
+    write: tw(($) => $.app_access_level.write),
+    confirm_writes: tw(($) => $.app_access_level.needs_reauthorization),
+  };
   const current = overview.agent_apps.find((a) => a.agent_id === agent.id && a.toolkit_slug === slug);
   const disabled = !canEdit || update.isPending;
   // A member may give an agent the team account only when the workspace
@@ -140,8 +148,8 @@ function AgentAppRow({
   // The switch and source show the new value at once (the mutation writes it
   // into the overview); the row stays disabled until the save lands so two
   // saves of the same agent's list cannot race.
-  const save = (scope: AppAccountScope | null) => {
-    update.mutate(agentAppsWith(overview, agent.id, slug, scope), {
+  const save = (scope: AppAccountScope | null, level?: AppAccessLevel) => {
+    update.mutate(agentAppsWith(overview, agent.id, slug, scope, level), {
       onError: (e: unknown) => {
         refreshFeaturesOnLockedError(qc, wsId, e);
         toast.error(paidFeatureError(e, e instanceof Error && e.message ? e.message : t(($) => $.connected_apps.app_page.save_failed)));
@@ -189,6 +197,31 @@ function AgentAppRow({
           )}
         </div>
       </div>
+      {current && isWelink && (
+        <Select
+          items={levelItems}
+          value={current.level}
+          onValueChange={(value) => value && value !== current.level && save(current.account_scope, value as AppAccessLevel)}
+          disabled={disabled}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-32 shrink-0"
+            aria-label={tw(($) => $.app_access_level.hint)}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="read">{levelItems.read}</SelectItem>
+            <SelectItem value="write">{levelItems.write}</SelectItem>
+            {current.level === "confirm_writes" && (
+              <SelectItem value="confirm_writes" disabled>
+                {levelItems.confirm_writes}
+              </SelectItem>
+            )}
+          </SelectContent>
+        </Select>
+      )}
       {status && readiness && (
         (() => {
           const tool = isCLI && runtime?.runtime_mode === "local"
@@ -226,7 +259,7 @@ function AgentAppRow({
       <Switch
         checked={!!current}
         disabled={disabled}
-        onCheckedChange={(on) => save(on ? scopeForNewApp(overview, slug, entry?.recommended_scope, teamAccess.canAdd && !isCLI) : null)}
+        onCheckedChange={(on) => save(on ? scopeForNewApp(overview, slug, entry?.recommended_scope, teamAccess.canAdd && !isCLI) : null, on ? defaultAppLevel(slug) : undefined)}
         aria-label={t(($) => $.connected_apps.app_page.enable, { agent: agent.name, app: appName })}
       />
     </div>

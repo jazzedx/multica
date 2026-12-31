@@ -246,6 +246,15 @@ export interface IssueAppCall {
   request_id: string | null;
   /** Present only for the account's owner. */
   error: string | null;
+  /** WeLink delivery state, joined through the custom relation table. */
+  delivery_id?: string | null;
+  delivery_status?: string;
+  upstream_mode?: string;
+  delivery_attempts?: number;
+  delivered_at?: string | null;
+  next_attempt_at?: string | null;
+  delivery_reason?: string;
+  delivery_reason_code?: string;
   created_at: string;
 }
 

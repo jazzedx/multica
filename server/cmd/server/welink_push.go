@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	"github.com/multica-ai/multica/server/internal/handler"
 	"github.com/multica-ai/multica/server/internal/integrations/welink"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
@@ -34,6 +35,7 @@ func startWelinkPush(ctx context.Context, pool *pgxpool.Pool, h *handler.Handler
 	if err != nil {
 		slog.Error("weLink push consumer disabled: invalid configuration", "error", err)
 		h.WelinkConfig = welink.Config{UpstreamMode: "disabled"}
+		attachWeLinkApp(pool, h)
 		return
 	}
 
@@ -74,6 +76,7 @@ func startWelinkPush(ctx context.Context, pool *pgxpool.Pool, h *handler.Handler
 		if h.WelinkBox == nil || pool == nil {
 			slog.Warn("weLink push consumer disabled by the upstream gate", "mode", cfg.UpstreamMode, "error", welink.ErrRealUpstreamNotConfigured)
 			h.WelinkConfig = welink.Config{UpstreamMode: "disabled"}
+			attachWeLinkApp(pool, h)
 			return
 		}
 		real = welink.NewRealUpstream(welink.RealConfig{
@@ -95,9 +98,11 @@ func startWelinkPush(ctx context.Context, pool *pgxpool.Pool, h *handler.Handler
 	if err != nil {
 		slog.Warn("weLink push consumer disabled by the upstream gate", "mode", cfg.UpstreamMode, "error", err)
 		h.WelinkConfig = welink.Config{UpstreamMode: "disabled"}
+		attachWeLinkApp(pool, h)
 		return
 	}
 	h.WelinkConfig = cfg
+	attachWeLinkApp(pool, h)
 	worker := &welink.Worker{DB: pool, Sender: sender}
 	slog.Info("weLink push consumer started",
 		"upstream", cfg.UpstreamMode,
@@ -112,4 +117,21 @@ func startWelinkPush(ctx context.Context, pool *pgxpool.Pool, h *handler.Handler
 func stateSigningSecret(key []byte) []byte {
 	sum := sha256.Sum256(append([]byte("multica-welink-state:"), key...))
 	return sum[:]
+}
+
+// attachWeLinkApp wires the native WeLink Connected App (VTX-577) to the
+// Connected Apps service once the push consumer has read its configuration.
+// Without Connected Apps it stays off; the binding endpoints keep working.
+func attachWeLinkApp(pool *pgxpool.Pool, h *handler.Handler) {
+	if h == nil || h.ConnectedApps == nil || pool == nil {
+		return
+	}
+	h.ConnectedApps.SetWeLink(welinkapp.New(welinkapp.Config{
+		DB:           pool,
+		Tx:           pool,
+		Box:          h.WelinkBox,
+		SenderConfig: h.WelinkConfig,
+		Issues:       h,
+		AppURL:       appURLFromEnv(),
+	}))
 }

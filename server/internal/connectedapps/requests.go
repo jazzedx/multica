@@ -552,7 +552,7 @@ func (s *Service) addPersonalApp(ctx context.Context, req db.AppActionRequest, a
 	if !has {
 		if _, err := qtx.UpsertAgentApp(ctx, db.UpsertAgentAppParams{
 			WorkspaceID: agent.WorkspaceID, AgentID: agent.ID, ToolkitSlug: slug,
-			AccountScope: ScopePersonal, Level: DefaultLevel(agent.PermissionMode), CreatedBy: actorID,
+			AccountScope: ScopePersonal, Level: DefaultLevelFor(slug, agent.PermissionMode), CreatedBy: actorID,
 		}); err != nil {
 			return err
 		}

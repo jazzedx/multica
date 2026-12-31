@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	composiointeg "github.com/multica-ai/multica/server/internal/integrations/composio"
 	"github.com/multica-ai/multica/server/internal/util"
 	sdk "github.com/multica-ai/multica/server/pkg/composio"
@@ -591,6 +592,14 @@ func (s *Service) NativeApps() []NativeApp {
 			Slug:     DingTalkAppSlug,
 			Name:     DingTalkAppName,
 			Category: DingTalkAppCategory,
+			Provider: NativeProvider,
+		}}, out...)
+	}
+	if s.IsWeLinkApp(welinkapp.Slug) {
+		out = append([]NativeApp{{
+			Slug:     welinkapp.Slug,
+			Name:     welinkapp.Name,
+			Category: welinkapp.Category,
 			Provider: NativeProvider,
 		}}, out...)
 	}

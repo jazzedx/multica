@@ -1,11 +1,12 @@
 import type { AppCatalogEntry, AppsOverview } from "@multica/core/types";
 
 /** The apps Multica connects with its own dialog instead of the app backend's page. */
-export type NativeAppKind = "lark" | "dingtalk" | "site";
+export type NativeAppKind = "lark" | "dingtalk" | "site" | "welink";
 
 const KINDS: ReadonlyMap<string, NativeAppKind> = new Map([
   ["feishu", "lark"],
   ["dingtalk", "dingtalk"],
+  ["welink", "welink"],
   ...["ones", "confluence", "sonarqube", "devops", "rbt", "nexus"].map((slug) => [slug, "site"] as const),
 ]);
 

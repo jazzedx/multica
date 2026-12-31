@@ -2124,3 +2124,23 @@ Run the package tests and handler tests matching `TestFeedback(Hub|BindPasted)`.
 - `packages/core/welink-notify/queries.ts` — `roster` and `at_accounts` on recipient groups and inputs.
 - `packages/views/welink-notify/roster.ts`, `roster.test.ts` — parses the uploaded Excel roster (`read-excel-file`) by the 账号 column and extracts member info.
 - `packages/views/welink-notify/components/groups-tab.tsx`, `welink-notify-page.tsx`, `welink-notify-page.test.tsx`, `locales/{en,zh-Hans}.json` — group robot dialog uploads the roster, lists members, and selects up to 10 accounts to @.
+
+## WeLink 原生 Connected App（VTX-577）
+
+把 WeLink 作为原生个人身份应用（slug `welink`，provider `multica_native`）接入 Connected Apps：复用实例级 `welink_installation`、用户级 `welink_user_binding`、`welink_push_queue` / `welink_delivery_log` 与 `EnqueueAgentNotification` / `GetAgentNotification`；智能体经 `multica_apps` 网关发现与调用 `welink_send_notification`（写操作）和 `welink_get_delivery`（读操作）。首版仅只读与允许发送，新授权默认只读；旧 `confirm_writes` / `confirm` 值在归一化前被识别为需重新授权，不静默提权。收件人始终是可信运行发起人本人（`trigger_owner` 为自动化触发器创建人并提示；`rule_owner` / `owner_fallback` / 无可信发起人拒发拒查），每次调用重验任务、成员、授权、目录策略与绑定。目录禁用时禁止发现与调用；应用网关关闭时保留个人绑定/解绑入口。投递侧持久化实际 `upstream_mode`，旧数据无模式时显示未知；`app_tool_call` 通过定制关联表 `welink_app_call_delivery` 精确关联 `delivery_id`，不向通用审计表堆叠 WeLink 字段。旧 `{"type":"welink"}` 条目在智能体改用 Connected App 后不再注入，避免同时暴露两条发送路径；独立端点暂留兼容历史条目。
+
+| 路径 | 用途 | 风险 |
+| --- | --- | --- |
+| `server/internal/custom/welinkapp/*` | WeLink 原生应用适配：工具定义（复用 `custom/welinkmcp` 契约）、授权判定 `Decide`、可信发起人 `IsTrustedInitiator`、发送/查询、投递状态与脱敏原因、`LookupCallDeliveries` | Low. 新 fork-owned 包，依赖既有 WeLink 业务包与 `util`，不依赖 handler。 |
+| `server/internal/connectedapps/catalog.go`、`dingtalk.go`、`service.go`、`gateway.go`、`requests.go` | curated 登记与 `DefaultLevelFor`；`NativeApps` / `IsWeLinkApp` / overlay / `resolveAccount`；网关 `apps_list` / `apps_search_tools` / `apps_get_tool` / `apps_run_tool` 分支与 WeLink 授权/审计；`recordCall` 返回调用 id 并关联投递 | Medium. 上游包内薄分支，逐处登记；不改其他应用的 `Decide` 语义。 |
+| `server/internal/handler/connected_apps.go`、`welink_app_test.go` | 目录常见应用加 `welink`；overview 合成个人连接；`UpdateAgentApps` 拒绝 team scope 与默认只读；`ListIssueAppCalls` 附带 WeLink 投递状态；集成测试 | Medium. 上游 handler 薄分支。 |
+| `server/internal/handler/welink_mcp_fork.go`、`welink_mcp_fork_test.go` | 旧 MCP 复用 `welinkapp` 状态/原因；智能体已绑定 Connected App 时从 claim 配置移除旧 `{"type":"welink"}` 条目；`ResolveWeLinkIssue` / `WeLinkIssueURL` 适配 | Medium. 仅追加兼容分支。 |
+| `server/internal/integrations/welink/installation.go`、`store.go` | `UserBinding.ID`；队列与投递日志持久化 `upstream_mode`；`AgentDelivery.Mode` 读取最新投递模式并回退队列模式；worker 写入实际模式 | Low. 仅追加列与字段，既有策略/告警链路不变。 |
+| `server/internal/custom/welinklog/log.go`、`packages/core/welink-notify/queries.ts`、`packages/custom-overview/welink-log/log-tab.tsx` | 投递日志返回并展示持久化 `upstream_mode`：模拟 / 真实受理 / 模式未知，不按当前配置反推历史 | Low. 追加字段与展示分支。 |
+| `server/cmd/server/welink_push.go`、`server/cmd/migrate/index_cleanups_fork.go` | 启动后把 WeLink 适配器挂到 `ConnectedApps`；登记并发索引清理 | Low. 启动装配与清理登记。 |
+| `server/migrations/20261231063729_welink_connected_app{.up,.down}.sql`、`20261231063731_welink_connected_app_delivery_idx{.up,.down}.sql` | `welink_push_queue.upstream_mode`、`welink_delivery_log.upstream_mode`、`welink_app_call_delivery` 关联表与索引 | Low. 可空列 + 新表，无外键；索引独立 CONCURRENTLY 文件。 |
+| `server/pkg/db/queries/connected_apps.sql`、`workspace_delete.sql` 及生成文件、`server/internal/handler/workspace_delete_manifest_test.go` | `InsertAppToolCall` 返回 id；工作区删除清理 `welink_app_call_delivery` 并登记清单 | Low. 查询签名与清理登记。 |
+| `packages/views/apps/components/welink-bind-dialog.tsx`、`welink-binding-card.tsx`、`connect-app-dialog.tsx`、`app-accounts-card.tsx`、`disconnect-account-dialog.tsx`、`apps-page.tsx` | 合并为一张目录卡：抽取扫码/工号绑定弹窗、解绑确认提示影响所有工作区、Connected Apps 关闭或目录不含 WeLink 时保留绑定卡片、正常时只渲染目录卡 | Medium. Fork-owned 组件 + 上游 `connect-app-dialog` / `app-accounts-card` / `disconnect-account-dialog` / `apps-page` 薄分支。 |
+| `packages/views/common/native-app.ts`、`packages/views/apps/components/app-agents-card.tsx`、`app-capabilities-card.tsx`、`packages/views/agents/components/*`、`packages/views/apps/lib/agent-apps.ts` | 原生应用类型；WeLink 只读/允许发送选择、默认只读、旧确认值提示重新授权 | Medium. 上游组件薄分支，复用现有选择器与令牌。 |
+| `packages/core/types/connected-apps.ts`、`packages/core/api/schemas.ts`、`packages/views/issues/components/issue-apps-section.tsx` | 任务「应用」展示 WeLink 投递状态（入队/重试/模拟/真实受理/失败/过期/未知）与 delivery_id 关联 | Low. 可选字段与展示分支。 |
+| `packages/views/welink-notify/locales/{en,zh-Hans}.json` | WeLink 绑定/解绑提示、授权级别、投递状态文案 | Low. Copy only. |

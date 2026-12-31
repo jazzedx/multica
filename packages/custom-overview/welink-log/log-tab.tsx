@@ -43,6 +43,16 @@ function statusKey(status: string): LogStatus {
   return "queued";
 }
 
+/** The displayed status uses the mode persisted on the delivery, never the
+ * server's current configuration; rows written before it was recorded show
+ * "mode unknown". */
+function displayStatusKey(delivery: WelinkNotifyDelivery): LogStatus | "simulated" | "accepted" | "sent_unknown" {
+  if (delivery.status !== "sent") return statusKey(delivery.status);
+  if (delivery.upstream_mode === "mock") return "simulated";
+  if (delivery.upstream_mode === "real") return "accepted";
+  return "sent_unknown";
+}
+
 function agentNameOf(delivery: WelinkNotifyDelivery): string {
   return delivery.agent_name?.trim() || "";
 }
@@ -170,9 +180,7 @@ export function WelinkLogTab({
             : eventLabel(delivery.event),
           groupsFor(delivery).join("、"),
           primaryContent(delivery),
-          delivery.source === "agent" && simulated && statusKey(delivery.status) === "sent"
-            ? t(($) => $.log.status.simulated)
-            : t(($) => $.log.status[statusKey(delivery.status)]),
+          t(($) => $.log.status[displayStatusKey(delivery)]),
         ]
           .map(csvCell)
           .join(","),
@@ -441,9 +449,7 @@ export function WelinkLogTab({
                         data-testid={`welink-log-status-${delivery.id}`}
                       >
                         <StatusDot tone={STATUS_TONE[status]} />
-                        {simulated && status === "sent"
-                          ? t(($) => $.log.status.simulated)
-                          : t(($) => $.log.status[status])}
+                        {t(($) => $.log.status[displayStatusKey(delivery)])}
                       </span>
                       <p className="text-caption text-muted-foreground">
                         {status === "queued"

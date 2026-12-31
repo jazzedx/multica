@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	"github.com/multica-ai/multica/server/internal/events"
 	composiointeg "github.com/multica-ai/multica/server/internal/integrations/composio"
 	"github.com/multica-ai/multica/server/internal/relay"
@@ -129,6 +130,8 @@ type Config struct {
 	// order; bound is the connection's station, used as the single-station
 	// pool's primary while the workspace pool is unsaved.
 	RelayPool func(ctx context.Context, workspaceID, bound pgtype.UUID) ([]string, error)
+	// WeLink is the native WeLink Connected App (VTX-577). Nil keeps it off.
+	WeLink *welinkapp.Service
 }
 
 // Service is the connected-apps runtime: overlay, gateway, and confirmations.
@@ -147,6 +150,7 @@ type Service struct {
 	lark       *larkSupport
 	dingtalk   *dingtalkSupport
 	site       *siteAppSupport
+	weLink     *welinkapp.Service
 }
 
 // New returns a Service, or an error when a required dependency is missing.
@@ -183,11 +187,21 @@ func New(cfg Config) (*Service, error) {
 		lark:       newLarkSupport(cfg, base),
 		dingtalk:   newDingTalkSupport(cfg, base),
 		site:       newSiteAppSupport(cfg),
+		weLink:     cfg.WeLink,
 	}, nil
 }
 
 // SetResumer installs how agents are resumed after a decision.
 func (s *Service) SetResumer(r Resumer) { s.resumer = r }
+
+// SetWeLink attaches the native WeLink Connected App after the WeLink push
+// consumer has read its configuration at startup.
+func (s *Service) SetWeLink(app *welinkapp.Service) { s.weLink = app }
+
+// IsWeLinkApp reports whether slug is the built-in WeLink Connected App.
+func (s *Service) IsWeLinkApp(slug string) bool {
+	return s != nil && s.weLink != nil && s.weLink.Enabled() && NormalizeSlug(slug) == welinkapp.Slug
+}
 
 // IsDisabledBuiltinApp reports whether slug names a built-in native app (such
 // as Feishu / Lark or Mobbin) that is currently off because this server does
@@ -408,6 +422,11 @@ func (s *Service) BuildTaskOverlay(ctx context.Context, originatorUserID pgtype.
 		} else if s.IsSiteApp(slug) {
 			name = s.SiteAppName(slug)
 			if _, _, err := s.resolveSiteAppConnection(ctx, agent.WorkspaceID, originatorUserID, slug, app.AccountScope); err == nil {
+				status = "connected"
+			}
+		} else if s.IsWeLinkApp(slug) {
+			name = welinkapp.Name
+			if originatorUserID.Valid && s.weLink.AccountStatus(ctx, util.UUIDToString(originatorUserID)) == "connected" {
 				status = "connected"
 			}
 		} else if app.AccountScope == ScopeTeam {
@@ -638,6 +657,8 @@ type account struct {
 	dingtalk bool
 	// site marks a native site app account (site_app_connection).
 	site bool
+	// weLink marks the native WeLink identity binding (welink_user_binding).
+	weLink bool
 }
 
 // resolveAccount finds the account an app acts as for a run: the workspace's
@@ -657,6 +678,15 @@ func (s *Service) resolveAccount(ctx context.Context, workspaceID, triggeredBy p
 	if s.IsSiteApp(slug) {
 		acct, _, err := s.resolveSiteAppConnection(ctx, workspaceID, triggeredBy, NormalizeSlug(slug), scope)
 		return acct, err
+	}
+	if s.IsWeLinkApp(slug) {
+		// WeLink acts as the initiating member's own identity binding. The
+		// binding is checked at call time so an unbound member gets a clear
+		// welink_not_bound refusal rather than a generic missing-account one.
+		if !triggeredBy.Valid {
+			return account{}, ErrAccountMissing
+		}
+		return account{scope: ScopePersonal, owner: triggeredBy, weLink: true}, nil
 	}
 	if scope == ScopeTeam {
 		team, err := s.activeTeamAccounts(ctx, workspaceID)
@@ -718,6 +748,9 @@ func (s *Service) touch(ctx context.Context, workspaceID pgtype.UUID, acct accou
 		_ = s.q.TouchSiteAppConnection(ctx, acct.connectionID)
 		return
 	}
+	if acct.weLink {
+		return
+	}
 	if acct.scope == ScopeTeam {
 		_ = s.q.TouchWorkspaceComposioConnection(ctx, db.TouchWorkspaceComposioConnectionParams{ID: acct.connectionID, WorkspaceID: workspaceID})
 		return
@@ -729,8 +762,12 @@ type toolCall struct {
 	workspaceID, taskID, agentID, issueID, chatSessionID, triggeredBy pgtype.UUID
 	acct                                                              account
 	toolkit, tool, class, outcome                                     string
-	requestID                                                         pgtype.UUID
-	err                                                               string
+	// reason explains a WeLink block (read_only / reauthorize / blocked).
+	reason string
+	// resultRef links a successful call to the delivery it created.
+	resultRef string
+	requestID pgtype.UUID
+	err       string
 	// meteredPeriod is the start of the period the monthly app call allowance
 	// counted the call in; zero when it was not counted.
 	meteredPeriod time.Time
@@ -747,12 +784,12 @@ func logExecutionFailure(ctx context.Context, c toolCall, errorClass string) {
 		"account_scope", c.acct.scope, "error_class", errorClass)
 }
 
-func (s *Service) recordCall(ctx context.Context, c toolCall) {
+func (s *Service) recordCall(ctx context.Context, c toolCall) pgtype.UUID {
 	scope := c.acct.scope
 	if scope == "" {
 		scope = ScopePersonal
 	}
-	_ = s.q.InsertAppToolCall(ctx, db.InsertAppToolCallParams{
+	id, err := s.q.InsertAppToolCall(ctx, db.InsertAppToolCallParams{
 		WorkspaceID:        c.workspaceID,
 		TaskID:             c.taskID,
 		AgentID:            c.agentID,
@@ -769,6 +806,9 @@ func (s *Service) recordCall(ctx context.Context, c toolCall) {
 		Error:              pgtype.Text{String: c.err, Valid: c.err != ""},
 		MeteredPeriodStart: pgtype.Timestamptz{Time: c.meteredPeriod, Valid: !c.meteredPeriod.IsZero()},
 	})
+	if err != nil {
+		slog.WarnContext(ctx, "connectedapps: record tool call failed", "workspace_id", util.UUIDToString(c.workspaceID), "toolkit", c.toolkit, "tool", c.tool, "error", err)
+	}
 	if s.bus != nil && c.issueID.Valid {
 		s.bus.Publish(events.Event{
 			Type:        EventCallCreated,
@@ -777,6 +817,35 @@ func (s *Service) recordCall(ctx context.Context, c toolCall) {
 			ActorID:     util.UUIDToString(c.agentID),
 			Payload:     map[string]any{"issue_id": util.UUIDToString(c.issueID)},
 		})
+	}
+	return id
+}
+
+// linkWeLinkDelivery records the custom relation between one app_tool_call and
+// the WeLink delivery it created, so the task's Apps section can show the
+// delivery state without adding WeLink-specific columns to app_tool_call.
+func (s *Service) linkWeLinkDelivery(ctx context.Context, callID, workspaceID pgtype.UUID, deliveryID string) {
+	if s.tx == nil || !callID.Valid || !workspaceID.Valid {
+		return
+	}
+	if _, err := util.ParseUUID(deliveryID); err != nil {
+		return
+	}
+	tx, err := s.tx.Begin(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "connectedapps: begin weLink call link failed", "error", err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO welink_app_call_delivery (app_tool_call_id, workspace_id, delivery_id)
+		VALUES ($1, $2, $3::uuid)
+		ON CONFLICT (app_tool_call_id) DO NOTHING`, callID, workspaceID, deliveryID); err != nil {
+		slog.WarnContext(ctx, "connectedapps: link weLink delivery failed", "error", err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		slog.WarnContext(ctx, "connectedapps: commit weLink call link failed", "error", err)
 	}
 }
 

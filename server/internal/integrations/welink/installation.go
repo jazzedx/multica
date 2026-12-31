@@ -31,6 +31,7 @@ const (
 
 // UserBinding is one member's WeLink identity binding.
 type UserBinding struct {
+	ID           string
 	UserID       string
 	WelinkUserID string
 	Source       string
@@ -112,9 +113,9 @@ func LoadBinding(ctx context.Context, db DBTX, userID string) (*UserBinding, err
 	var welinkUserID *string
 	var boundAt *time.Time
 	err := db.QueryRow(ctx, `
-		SELECT user_id::text, welink_user_id, source, status, bound_at
+		SELECT id::text, user_id::text, welink_user_id, source, status, bound_at
 		FROM welink_user_binding
-		WHERE user_id = $1`, userID).Scan(&b.UserID, &welinkUserID, &b.Source, &b.Status, &boundAt)
+		WHERE user_id = $1`, userID).Scan(&b.ID, &b.UserID, &welinkUserID, &b.Source, &b.Status, &boundAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

@@ -5,6 +5,7 @@ import type { AppsOverview } from "@multica/core/types";
 import { nativeAppKind } from "../../common/native-app";
 import { useT } from "../../i18n";
 import { useForkAppsT } from "../i18n";
+import { useWelinkNotifyT } from "../../welink-notify/i18n";
 import { ObjectPanelSection } from "../../layout/object-page";
 
 const CLASSES = ["read", "write", "send", "delete", "share"] as const;
@@ -13,6 +14,7 @@ const CLASSES = ["read", "write", "send", "delete", "share"] as const;
 export function AppCapabilitiesCard({ slug, overview }: { slug?: string; overview?: AppsOverview }) {
   const { t } = useT("settings");
   const { t: tf } = useForkAppsT();
+  const { t: tw } = useWelinkNotifyT();
   const nativeKind = nativeAppKind(slug, overview);
   return (
     <ObjectPanelSection title={t(($) => $.connected_apps.app_page.capabilities_title)}>
@@ -34,7 +36,9 @@ export function AppCapabilitiesCard({ slug, overview }: { slug?: string; overvie
             ? t(($) => $.connected_apps.dingtalk_connect.capabilities_note)
             : nativeKind === "site"
               ? tf(($) => $.site.capabilities_note, { app: slug ?? "" })
-              : t(($) => $.connected_apps.app_page.capabilities_note)}
+              : nativeKind === "welink"
+                ? tw(($) => $.app_access_level.hint)
+                : t(($) => $.connected_apps.app_page.capabilities_note)}
       </p>
     </ObjectPanelSection>
   );

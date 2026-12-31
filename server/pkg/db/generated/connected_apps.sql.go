@@ -977,7 +977,7 @@ func (q *Queries) HasBlockedAppToolCall(ctx context.Context, arg HasBlockedAppTo
 	return exists, err
 }
 
-const insertAppToolCall = `-- name: InsertAppToolCall :exec
+const insertAppToolCall = `-- name: InsertAppToolCall :one
 INSERT INTO app_tool_call (
     workspace_id, task_id, agent_id, issue_id, chat_session_id, triggered_by,
     account_scope, account_owner_user_id, toolkit_slug, tool_slug, action_class,
@@ -985,6 +985,7 @@ INSERT INTO app_tool_call (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
 )
+RETURNING id
 `
 
 type InsertAppToolCallParams struct {
@@ -1005,8 +1006,8 @@ type InsertAppToolCallParams struct {
 	MeteredPeriodStart pgtype.Timestamptz `json:"metered_period_start"`
 }
 
-func (q *Queries) InsertAppToolCall(ctx context.Context, arg InsertAppToolCallParams) error {
-	_, err := q.db.Exec(ctx, insertAppToolCall,
+func (q *Queries) InsertAppToolCall(ctx context.Context, arg InsertAppToolCallParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, insertAppToolCall,
 		arg.WorkspaceID,
 		arg.TaskID,
 		arg.AgentID,
@@ -1023,7 +1024,9 @@ func (q *Queries) InsertAppToolCall(ctx context.Context, arg InsertAppToolCallPa
 		arg.Error,
 		arg.MeteredPeriodStart,
 	)
-	return err
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listAgentApps = `-- name: ListAgentApps :many

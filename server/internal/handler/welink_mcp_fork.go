@@ -19,6 +19,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/connectedapps"
+	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	"github.com/multica-ai/multica/server/internal/custom/welinkmcp"
 	"github.com/multica-ai/multica/server/internal/integrations/welink"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -119,6 +121,20 @@ func (h *Handler) addWelinkMCPForClaim(ctx context.Context, task db.AgentTaskQue
 	if len(names) == 0 {
 		return base
 	}
+	// Once the agent uses the native WeLink Connected App, the legacy shared
+	// MCP entry is not injected too: one agent never exposes two send paths.
+	if h.ConnectedApps != nil && h.ConnectedApps.IsWeLinkApp(welinkapp.Slug) {
+		if agent, err := h.Queries.GetAgent(ctx, task.AgentID); err == nil &&
+			h.ConnectedApps.Catalog(ctx, agent.WorkspaceID).Allows(welinkapp.Slug) {
+			if apps, err := h.Queries.ListAgentApps(ctx, task.AgentID); err == nil {
+				for _, app := range apps {
+					if connectedapps.NormalizeSlug(app.ToolkitSlug) == welinkapp.Slug {
+						return removeMCPServers(base, names)
+					}
+				}
+			}
+		}
+	}
 	token := ""
 	if run, ok := h.relayMCPTask(ctx, uuidToString(task.ID)); ok && relayClaimBoundToTask(task, run) {
 		if principal, ok := h.relayTaskPrincipalForClaim(ctx, task, run); ok && relayPersonalPrincipalMatches(task, run, principal) {
@@ -155,6 +171,32 @@ func (h *Handler) addWelinkMCPForClaim(ctx context.Context, task db.AgentTaskQue
 		return base
 	}
 	return merged
+}
+
+// removeMCPServers drops the named legacy WeLink entries from an agent's MCP
+// config so the Connected App path is the only one mounted for that run.
+func removeMCPServers(base json.RawMessage, names []string) json.RawMessage {
+	var cfg map[string]json.RawMessage
+	if err := json.Unmarshal(base, &cfg); err != nil {
+		return base
+	}
+	var servers map[string]json.RawMessage
+	if err := json.Unmarshal(cfg["mcpServers"], &servers); err != nil {
+		return base
+	}
+	for _, name := range names {
+		delete(servers, name)
+	}
+	rawServers, err := json.Marshal(servers)
+	if err != nil {
+		return base
+	}
+	cfg["mcpServers"] = rawServers
+	out, err := json.Marshal(cfg)
+	if err != nil {
+		return base
+	}
+	return out
 }
 
 func welinkMCPAuthorize(bearer string) (welinkMCPClaims, bool) {
@@ -272,13 +314,12 @@ func (b *welinkMCPBackend) SendNotification(ctx context.Context, args welinkmcp.
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	simulated := h.welinkSenderMode() == "mock"
-	return map[string]any{
-		"delivery_id": result.ID,
-		"status":      welinkMCPDeliveryStatus(result.Status, 0, "", simulated),
-		"duplicate":   result.Duplicate,
-		"simulated":   simulated,
-	}, nil
+	view := map[string]any{"delivery_id": result.ID, "status": "queued"}
+	if row, rowErr := welink.GetAgentNotification(ctx, h.DB, b.run.Workspace, b.run.User, result.ID); rowErr == nil && row != nil {
+		view = welinkapp.DeliveryView(row)
+	}
+	view["duplicate"] = result.Duplicate
+	return view, nil
 }
 
 func (b *welinkMCPBackend) GetDelivery(ctx context.Context, deliveryID string) (map[string]any, error) {
@@ -292,104 +333,26 @@ func (b *welinkMCPBackend) GetDelivery(ctx context.Context, deliveryID string) (
 	if row == nil {
 		return nil, &welinkmcp.ToolError{Code: "delivery_not_found", Message: "No delivery with this id belongs to the initiating member in this workspace."}
 	}
-	simulated := b.h.welinkSenderMode() == "mock"
-	out := map[string]any{
-		"delivery_id": row.ID,
-		"status":      welinkMCPDeliveryStatus(row.Status, row.Attempts, row.LastError, simulated),
-		"attempts":    row.Attempts,
-		"simulated":   simulated,
-		"created_at":  row.CreatedAt.UTC().Format(time.RFC3339),
-		"updated_at":  row.UpdatedAt.UTC().Format(time.RFC3339),
-	}
-	if simulated && row.Status == welink.QueueStatusSent {
-		out["note"] = "Mock upstream: the card was recorded locally and was not sent to WeLink."
-	}
-	if reason, code := welinkMCPReason(row); reason != "" {
-		out["reason"] = reason
-		if code != "" {
-			out["reason_code"] = code
-		}
-	}
-	if row.DeliveredAt != nil {
-		if simulated {
-			out["simulated_at"] = row.DeliveredAt.UTC().Format(time.RFC3339)
-		} else {
-			out["accepted_at"] = row.DeliveredAt.UTC().Format(time.RFC3339)
-		}
-	}
-	if row.NextAttemptAt != nil && row.Status == welink.QueueStatusPending {
-		out["next_attempt_at"] = row.NextAttemptAt.UTC().Format(time.RFC3339)
-	}
-	return out, nil
+	return welinkapp.DeliveryView(row), nil
 }
 
-// welinkMCPDeliveryStatus maps queue status to the MCP-facing lifecycle:
-// queued/retrying (waiting), accepted (WeLink accepted; not read), failed,
-// expired.
+// welinkMCPDeliveryStatus maps queue status to the MCP-facing lifecycle. It
+// delegates to the shared WeLink app view so both paths agree; the mode comes
+// from the persisted delivery, never from the current configuration.
 func welinkMCPDeliveryStatus(status string, attempts int, lastError string, simulated bool) string {
-	switch status {
-	case welink.QueueStatusPending:
-		if attempts > 0 || strings.TrimSpace(lastError) != "" {
-			return "retrying"
-		}
-		return "queued"
-	case welink.QueueStatusSent:
-		if simulated {
-			return "simulated"
-		}
-		return "accepted"
-	case welink.QueueStatusFailed:
-		return "failed"
-	case welink.QueueStatusExpired:
-		return "expired"
-	default:
-		return "unknown"
+	mode := welinkapp.ModeReal
+	if simulated {
+		mode = welinkapp.ModeMock
 	}
+	return welinkapp.DeliveryStatus(status, attempts, lastError, mode)
 }
 
-// welinkMCPReason returns a sanitized reason for a non-accepted delivery. Raw
-// upstream error text is never returned: it may carry URLs or internal detail.
+// welinkMCPReason returns a sanitized reason for a non-accepted delivery.
 func welinkMCPReason(row *welink.AgentDelivery) (reason, code string) {
-	switch row.Status {
-	case welink.QueueStatusPending:
-		if row.Attempts == 0 && strings.TrimSpace(row.LastError) == "" {
-			return "", ""
-		}
-		if safe := welinkMCPSafeCode(row.Code); safe == "48503" {
-			return "WeLink frequency limit; retry scheduled", safe
-		}
-		return "upstream temporarily unavailable; retry scheduled", welinkMCPSafeCode(row.Code)
-	case welink.QueueStatusSent:
+	if row.Status == welink.QueueStatusPending && row.Attempts == 0 && strings.TrimSpace(row.LastError) == "" {
 		return "", ""
-	case welink.QueueStatusExpired:
-		return "delivery expired before WeLink accepted it", welinkMCPSafeCode(row.Code)
-	case welink.QueueStatusFailed:
-		safe := welinkMCPSafeCode(row.Code)
-		switch safe {
-		case "51019", "not_followed":
-			return "recipient has not followed the WeLink app", safe
-		case "unbound":
-			return "recipient has not bound a WeLink account", safe
-		case "":
-			return "WeLink refused the message", ""
-		default:
-			return "WeLink refused the message", safe
-		}
 	}
-	return "", ""
-}
-
-func welinkMCPSafeCode(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" || len(raw) > 24 {
-		return ""
-	}
-	for _, r := range raw {
-		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-' {
-			return ""
-		}
-	}
-	return raw
+	return welinkapp.Reason(row.Status, row.Code)
 }
 
 type welinkMCPIssue struct {
@@ -460,4 +423,19 @@ func (h *Handler) welinkMCPIssueURL(ctx context.Context, workspaceID string, iss
 func welinkMCPDefaultKey(taskID string, args welinkmcp.SendArgs) string {
 	sum := sha256.Sum256([]byte(taskID + "\x00" + args.Issue + "\x00" + args.Title + "\x00" + args.Content))
 	return "run:" + hex.EncodeToString(sum[:20])
+}
+
+// ResolveWeLinkIssue adapts the existing issue-reference check for the native
+// Connected App adapter.
+func (h *Handler) ResolveWeLinkIssue(ctx context.Context, workspaceID, userID, ref string) (welinkapp.IssueRef, bool, error) {
+	issue, ok, err := h.welinkMCPIssueRef(ctx, poissonRun{Workspace: workspaceID, User: userID}, ref)
+	if err != nil || !ok {
+		return welinkapp.IssueRef{}, ok, err
+	}
+	return welinkapp.IssueRef{ID: issue.ID, Number: issue.Number, ProjectID: issue.ProjectID}, true, nil
+}
+
+// WeLinkIssueURL adapts the canonical WeLink issue link builder.
+func (h *Handler) WeLinkIssueURL(ctx context.Context, workspaceID, issueID string, number int32) string {
+	return h.welinkMCPIssueURL(ctx, workspaceID, welinkMCPIssue{ID: issueID, Number: number})
 }

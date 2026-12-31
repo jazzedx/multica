@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { AppAccountScope, IssueAppCall } from "@multica/core/types";
 import { ComposioToolkitLogo } from "../../common/composio-toolkit-logo";
 import { useT } from "../../i18n";
+import { useWelinkNotifyT } from "../../welink-notify/i18n";
 import { OutcomeIcon, outcomeLabel, toolLabel, useIssueAppCalls } from "./app-call-chips";
 import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "./issue-sidebar-section";
 
@@ -25,6 +26,7 @@ const NOTABLE = ["pending", "blocked", "rejected", "error", "rate_limited", "quo
  */
 export function IssueAppsSection({ issueId }: { issueId: string }) {
   const { t } = useT("issues");
+  const { t: tw } = useWelinkNotifyT();
   const [open, setOpen] = useState(true);
   const { calls, appName } = useIssueAppCalls(issueId);
   const groups = useMemo(() => {
@@ -63,6 +65,30 @@ export function IssueAppsSection({ issueId }: { issueId: string }) {
             const tools = [...group.tools.entries()]
               .map(([tool, count]) => (count > 1 ? `${toolLabel(group.toolkit, tool)} ×${count}` : toolLabel(group.toolkit, tool)))
               .join(", ");
+            const isWelink = group.toolkit === "welink";
+            const deliveryStatuses = isWelink
+              ? [...group.calls.reduce((map, call) => {
+                  if (!call.delivery_status) return map;
+                  map.set(call.delivery_status, (map.get(call.delivery_status) ?? 0) + 1);
+                  return map;
+                }, new Map<string, number>()).entries()]
+              : [];
+            const deliveryIds = isWelink
+              ? group.calls.map((call) => call.delivery_id).filter((id): id is string => !!id)
+              : [];
+            const okCount = isWelink ? group.calls.filter((call) => call.outcome === "ok").length : 0;
+            const deliveryLabel = (status: string) => {
+              switch (status) {
+                case "queued": return tw(($) => $.delivery_status.queued);
+                case "retrying": return tw(($) => $.delivery_status.retrying);
+                case "simulated": return tw(($) => $.delivery_status.simulated);
+                case "accepted": return tw(($) => $.delivery_status.accepted);
+                case "sent_unknown": return tw(($) => $.delivery_status.sent_unknown);
+                case "failed": return tw(($) => $.delivery_status.failed);
+                case "expired": return tw(($) => $.delivery_status.expired);
+                default: return tw(($) => $.delivery_status.unknown);
+              }
+            };
             return (
               <div key={group.key} className="flex items-start gap-2 rounded-md px-2 py-2 text-caption" title={tools}>
                 <ComposioToolkitLogo slug={group.toolkit} name={name} className="mt-px size-4 rounded-xs text-micro" />
@@ -72,6 +98,22 @@ export function IssueAppsSection({ issueId }: { issueId: string }) {
                     <span className="shrink-0 text-muted-foreground">{t(($) => $.app_calls.scope[group.scope])}</span>
                   </p>
                   <p className="truncate text-muted-foreground">{tools}</p>
+                  {isWelink && okCount > 0 && (
+                    <p className="mt-0.5 text-muted-foreground">
+                      {okCount} {outcomeLabel("ok", t)}
+                    </p>
+                  )}
+                  {deliveryStatuses.length > 0 && (
+                    <p
+                      className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground"
+                      data-delivery-ids={deliveryIds.join(",")}
+                    >
+                      <span className="shrink-0">{tw(($) => $.bind_card.delivery_status_title)}</span>
+                      {deliveryStatuses.map(([status, count]) => (
+                        <span key={status}>{count} {deliveryLabel(status)}</span>
+                      ))}
+                    </p>
+                  )}
                   {notable.length > 0 && (
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
                       {notable.map(({ outcome, count }) => (

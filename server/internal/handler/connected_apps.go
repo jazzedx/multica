@@ -15,8 +15,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/connectedapps"
+	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	"github.com/multica-ai/multica/server/internal/entitlement"
 	"github.com/multica-ai/multica/server/internal/integrations/composio"
+	"github.com/multica-ai/multica/server/internal/integrations/welink"
 	"github.com/multica-ai/multica/server/internal/logger"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -117,7 +119,17 @@ type IssueAppCallResponse struct {
 	Outcome            string  `json:"outcome"`
 	RequestID          *string `json:"request_id"`
 	Error              *string `json:"error"`
-	CreatedAt          string  `json:"created_at"`
+	// WeLink delivery state, joined through welink_app_call_delivery. Absent
+	// for other apps and for calls that did not queue a delivery.
+	DeliveryID       *string `json:"delivery_id,omitempty"`
+	DeliveryStatus   string  `json:"delivery_status,omitempty"`
+	UpstreamMode     string  `json:"upstream_mode,omitempty"`
+	DeliveryAttempts int     `json:"delivery_attempts,omitempty"`
+	DeliveredAt      *string `json:"delivered_at,omitempty"`
+	NextAttemptAt    *string `json:"next_attempt_at,omitempty"`
+	DeliveryReason   string  `json:"delivery_reason,omitempty"`
+	DeliveryCode     string  `json:"delivery_reason_code,omitempty"`
+	CreatedAt        string  `json:"created_at"`
 }
 
 // AppRuleResponse is the policy of one action class for one account.
@@ -223,6 +235,41 @@ func connectionFromPersonal(row db.UserComposioConnection) AppConnectionResponse
 	}
 }
 
+// connectionFromWelink presents the member's global WeLink identity binding as
+// a personal Connected Apps account. The binding is user-scoped, so the same
+// account is already connected in every workspace without another scan.
+func connectionFromWelink(binding *welink.UserBinding) (AppConnectionResponse, bool) {
+	if binding == nil {
+		return AppConnectionResponse{}, false
+	}
+	status := ""
+	switch binding.Status {
+	case welink.BindingStatusBound:
+		if strings.TrimSpace(binding.WelinkUserID) == "" {
+			return AppConnectionResponse{}, false
+		}
+		status = "active"
+	case welink.BindingStatusNeedsFollow:
+		status = "expired"
+	default:
+		return AppConnectionResponse{}, false
+	}
+	connectedAt := ""
+	if binding.BoundAt != nil {
+		connectedAt = binding.BoundAt.UTC().Format(time.RFC3339)
+	}
+	return AppConnectionResponse{
+		ID:          binding.ID,
+		ToolkitSlug: welinkapp.Slug,
+		Status:      status,
+		ConnectedAt: connectedAt,
+		Metadata: &AppConnectionMetadata{
+			Brand:    welinkapp.Slug,
+			AuthMode: binding.Source,
+		},
+	}, true
+}
+
 func agentAppResponse(row db.AgentApp) AgentAppResponse {
 	return AgentAppResponse{
 		AgentID:      uuidToString(row.AgentID),
@@ -317,6 +364,13 @@ func (h *Handler) GetAppsOverview(w http.ResponseWriter, r *http.Request) {
 	for _, row := range sitePersonal {
 		personalRows = append(personalRows, connectionFromSiteApp(row))
 	}
+	if h.ConnectedApps.IsWeLinkApp(welinkapp.Slug) {
+		if binding, err := welink.LoadBinding(ctx, h.DB, uuidToString(member.UserID)); err == nil {
+			if conn, ok := connectionFromWelink(binding); ok {
+				personalRows = append(personalRows, conn)
+			}
+		}
+	}
 	slugs := make([]string, 0, len(teamRows)+len(personalRows))
 	for _, row := range teamRows {
 		slugs = append(slugs, row.ToolkitSlug)
@@ -404,6 +458,7 @@ var openConnectorCommonApps = map[string]bool{
 	"dingtalk":   true,
 	"feishu":     true,
 	"mastergo":   true,
+	"welink":     true,
 }
 
 // catalogCurated returns the curated metadata for slug. Under OpenConnector
@@ -1239,6 +1294,7 @@ func (h *Handler) ListIssueAppCalls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]IssueAppCallResponse, 0, len(rows))
+	var weLinkCallIDs []string
 	for _, row := range rows {
 		call := IssueAppCallResponse{
 			ID: uuidToString(row.ID), TaskID: uuidToPtr(row.TaskID), AgentID: uuidToString(row.AgentID),
@@ -1249,7 +1305,36 @@ func (h *Handler) ListIssueAppCalls(w http.ResponseWriter, r *http.Request) {
 		if row.AccountOwnerUserID == member.UserID {
 			call.Error = textToPtr(row.Error)
 		}
+		if connectedapps.NormalizeSlug(row.ToolkitSlug) == welinkapp.Slug {
+			weLinkCallIDs = append(weLinkCallIDs, call.ID)
+		}
 		out = append(out, call)
+	}
+	if len(weLinkCallIDs) > 0 {
+		deliveries, err := welinkapp.LookupCallDeliveries(r.Context(), h.DB, uuidToString(workspaceID), weLinkCallIDs)
+		if err == nil {
+			for i := range out {
+				delivery, ok := deliveries[out[i].ID]
+				if !ok {
+					continue
+				}
+				id := delivery.DeliveryID
+				out[i].DeliveryID = &id
+				out[i].DeliveryStatus = delivery.Status
+				out[i].UpstreamMode = delivery.UpstreamMode
+				out[i].DeliveryAttempts = delivery.Attempts
+				out[i].DeliveryReason = delivery.Reason
+				out[i].DeliveryCode = delivery.ReasonCode
+				if delivery.DeliveredAt != nil {
+					s := delivery.DeliveredAt.UTC().Format(time.RFC3339)
+					out[i].DeliveredAt = &s
+				}
+				if delivery.NextAttemptAt != nil {
+					s := delivery.NextAttemptAt.UTC().Format(time.RFC3339)
+					out[i].NextAttemptAt = &s
+				}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"calls": out})
 }
@@ -1322,7 +1407,7 @@ func (h *Handler) UpdateAgentApps(w http.ResponseWriter, r *http.Request) {
 	teamAddition := ""
 	for _, app := range req.Apps {
 		if app.Level == "" {
-			app.Level = connectedapps.DefaultLevel(agent.PermissionMode)
+			app.Level = connectedapps.DefaultLevelFor(app.ToolkitSlug, agent.PermissionMode)
 		}
 		slug := connectedapps.NormalizeSlug(app.ToolkitSlug)
 		if slug == "" || seen[slug] || !connectedapps.ValidScope(app.AccountScope) || !connectedapps.ValidLevel(app.Level) {
@@ -1338,6 +1423,10 @@ func (h *Handler) UpdateAgentApps(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if h.ConnectedApps.IsSiteApp(slug) && app.AccountScope == connectedapps.ScopeTeam {
+			writeError(w, http.StatusBadRequest, "this app supports personal accounts only")
+			return
+		}
+		if h.ConnectedApps.IsWeLinkApp(slug) && app.AccountScope == connectedapps.ScopeTeam {
 			writeError(w, http.StatusBadRequest, "this app supports personal accounts only")
 			return
 		}
@@ -1432,7 +1521,7 @@ func syncAgentAppsFromAllowlist(ctx context.Context, q *db.Queries, agent db.Age
 		}
 		if _, err := q.UpsertAgentApp(ctx, db.UpsertAgentAppParams{
 			WorkspaceID: agent.WorkspaceID, AgentID: agent.ID, ToolkitSlug: slug,
-			AccountScope: connectedapps.ScopePersonal, Level: connectedapps.DefaultLevel(agent.PermissionMode), CreatedBy: actorID,
+			AccountScope: connectedapps.ScopePersonal, Level: connectedapps.DefaultLevelFor(slug, agent.PermissionMode), CreatedBy: actorID,
 		}); err != nil {
 			return err
 		}

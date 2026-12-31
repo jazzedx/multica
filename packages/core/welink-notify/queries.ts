@@ -147,6 +147,7 @@ export const DeliverySchema = z
     agent_id: z.string().optional().catch(""),
     agent_name: z.string().optional().catch(""),
     task_id: z.string().optional().catch(""),
+    upstream_mode: z.string().optional().catch(""),
     next_attempt_at: z.string().nullable().catch(null),
     delivered_at: z.string().nullable().catch(null),
     created_at: z.string().catch(""),

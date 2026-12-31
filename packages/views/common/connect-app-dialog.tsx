@@ -23,6 +23,7 @@ import { ComposioToolkitLogo } from "./composio-toolkit-logo";
 import { ConnectLarkAppDialog } from "./connect-lark-app-dialog";
 import { ConnectDingTalkAppDialog } from "./connect-dingtalk-app-dialog";
 import { ConnectSiteAppDialog } from "./connect-site-app-dialog";
+import { WelinkBindDialog } from "../apps/components/welink-bind-dialog";
 import { nativeAppKind } from "./native-app";
 import { useViewerAppsOverview } from "./use-viewer-apps-overview";
 import { usePaidFeatureErrorMessage } from "../billing";
@@ -98,6 +99,9 @@ export function ConnectAppDialog({
         name={name}
       />
     );
+  }
+  if (nativeKind === "welink") {
+    return <WelinkBindDialog open={open} onOpenChange={onOpenChange} />;
   }
   return (
     <StandardConnectAppDialog

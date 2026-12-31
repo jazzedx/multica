@@ -38,6 +38,7 @@ import { AccountsList, useAccountRows } from "./accounts-list";
 import { AppCardSkeleton } from "./app-card";
 import { PartialCatalogNotice } from "./partial-catalog-notice";
 import { DirectoryCard, SetUpCard, type DirectoryCardHandlers } from "./directory-card";
+import { useWelinkBindReturn } from "./welink-bind-dialog";
 import { WelinkBindingCard } from "./welink-binding-card";
 
 const TABS = ["in_use", "attention", "accounts", "all"] as const;
@@ -58,11 +59,19 @@ type ConnectTarget = { slug: string; name: string; logo?: string; scope: AppAcco
 export function AppsPage() {
   const { t } = useT("settings");
   const available = useComposioAvailable();
+  useWelinkBindReturn();
   if (available) return <AppsDirectory />;
+  // Connected Apps is off: the WeLink personal binding and unbinding must keep
+  // working, so the binding card stays reachable here.
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <AppsPageHeader />
-      <CollectionPageState icon={Plug} title={t(($) => $.connected_apps.hub.unavailable)} />
+      <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-6">
+        <CollectionPageState icon={Plug} title={t(($) => $.connected_apps.hub.unavailable)} />
+        <ul className={GRID_CLASS}>
+          <WelinkBindingCard />
+        </ul>
+      </div>
     </div>
   );
 }
@@ -108,6 +117,11 @@ function AppsDirectory() {
   // A failed refresh keeps the catalog already loaded.
   const catalogReady = !!catalog.data;
   const catalogPending = catalog.isPending;
+  // WeLink is a normal catalog app when the catalog lists it; otherwise (the
+  // catalog leaves it out or failed to load) keep the binding card reachable
+  // without rendering a second WeLink card.
+  const welinkInCatalog = catalog.data?.apps.some((app) => app.slug === "welink" && app.allowed !== false) ?? false;
+  const showWelinkFallback = !catalogPending && !welinkInCatalog;
 
   // The view lives in the URL so a connect flow started here comes back to it.
   const viewHref = (next: DirectoryTab, category: string | null = null) => {
@@ -291,7 +305,7 @@ function AppsDirectory() {
         limit={limit}
         onShowMore={() => setPage({ key: pageKey, limit: limit + PAGE_SIZE })}
         emptyText={emptyText}
-        leading={tab === "in_use" && !needle ? <WelinkBindingCard /> : undefined}
+        leading={tab === "in_use" && !needle && showWelinkFallback ? <WelinkBindingCard /> : undefined}
         render={(app) => (
           <DirectoryCard
             key={app.slug}

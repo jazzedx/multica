@@ -32,6 +32,7 @@ it("renders the four statuses, full payload and groups and resets cursors on fil
   const items = ["sent", "pending", "failed", "expired"].map((status, index) => ({
     id: "d-" + (index + 1),
     status,
+    upstream_mode: status === "sent" ? "real" : "",
     recipient_id: "u-2",
     recipient_name: "Li Si",
     event: "ops_alert",
@@ -55,7 +56,7 @@ it("renders the four statuses, full payload and groups and resets cursors on fil
   expect(screen.getByTestId("welink-log-kpi-failed").textContent).toContain("1");
   expect(screen.getByTestId("welink-log-kpi-queued").textContent).toContain("1");
   expect(screen.getByTestId("welink-log-kpi-expired").textContent).toContain("1");
-  expect(screen.getByTestId("welink-log-status-d-1").textContent).toBe("Sent");
+  expect(screen.getByTestId("welink-log-status-d-1").textContent).toBe("Accepted (not read)");
   expect(screen.getByTestId("welink-log-status-d-2").textContent).toBe("Queued");
   expect(screen.getByTestId("welink-log-status-d-3").textContent).toBe("Failed");
   expect(screen.getByTestId("welink-log-status-d-4").textContent).toBe("Expired");
@@ -127,6 +128,7 @@ it("distinguishes agent-authored deliveries and marks simulated sends", async ()
     items: [{
       id: "d-agent",
       status: "sent",
+      upstream_mode: "mock",
       source: "agent",
       agent_id: "agent-1",
       agent_name: "WeLink助手",

@@ -11,6 +11,7 @@ import { ConnectAppDialog } from "../../common/connect-app-dialog";
 import { nativeAppKind } from "../../common/native-app";
 import { ObjectSection, ObjectSectionCard } from "../../layout/object-page";
 import { useT } from "../../i18n";
+import { useWelinkNotifyT } from "../../welink-notify/i18n";
 import { AccountRow, type AccountRowHandlers } from "./account-row";
 import { AppAccountDialog } from "./app-account-dialog";
 import { DisconnectAccountDialog } from "./disconnect-account-dialog";
@@ -29,6 +30,7 @@ export function AppAccountsSection({
   overview: AppsOverview;
 }) {
   const { t } = useT("settings");
+  const { t: tw } = useWelinkNotifyT();
   const workspace = useCurrentWorkspace()?.name ?? t(($) => $.page.workspace_fallback);
   const [connecting, setConnecting] = useState<{ scope: AppAccountScope; initialStep?: "disclosure" | "auth" } | null>(null);
   const [activity, setActivity] = useState<AppAccountScope | null>(null);
@@ -43,6 +45,7 @@ export function AppAccountsSection({
   const isLarkCLI = nativeKind === "lark";
   const isDingTalk = nativeKind === "dingtalk";
   const isSiteApp = nativeKind === "site";
+  const isWelink = nativeKind === "welink";
   const isNativePersonal = nativeKind !== null;
   const personalAccount = isNativePersonal ? accountFor(overview, "personal", slug) : undefined;
   const larkMeta = personalAccount?.metadata;
@@ -65,6 +68,19 @@ export function AppAccountsSection({
       {larkMeta?.auth_mode === "manual_app" && (
         <Badge variant="outline" className="text-micro font-normal">
           {t(($) => $.connected_apps.dingtalk_connect.manual_badge)}
+        </Badge>
+      )}
+    </span>
+  ) : isWelink ? (
+    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 whitespace-normal">
+      <span>{t(($) => $.connected_apps.owner.personal)}</span>
+      {larkMeta?.auth_mode && (
+        <Badge variant="outline" className="text-micro font-normal">
+          {larkMeta.auth_mode === "employee_no"
+            ? tw(($) => $.bind_card.auth_source_employee_no)
+            : larkMeta.auth_mode === "lightapp"
+              ? tw(($) => $.bind_card.auth_source_lightapp)
+              : tw(($) => $.bind_card.auth_source_oauth)}
         </Badge>
       )}
     </span>
@@ -106,7 +122,9 @@ export function AppAccountsSection({
                 ? t(($) => $.connected_apps.site_connect.team_coming_soon_hint, { app: name })
                 : isDingTalk
                   ? t(($) => $.connected_apps.dingtalk_connect.team_coming_soon_hint)
-                  : t(($) => $.connected_apps.lark_connect.team_coming_soon_hint)}
+                  : isWelink
+                    ? tw(($) => $.bind_card.team_coming_soon_hint)
+                    : t(($) => $.connected_apps.lark_connect.team_coming_soon_hint)}
             </p>
           </div>
         ) : (
@@ -135,7 +153,7 @@ export function AppAccountsSection({
               {domainSummary && <>{domainSummary} · </>}
               {isDingTalk && personalAccount?.status === "active" && larkMeta?.corp_name && <>{larkMeta.corp_name} · </>}
               {isSiteApp && personalAccount?.status === "active" && larkMeta?.site_url && <>{larkMeta.site_url} · </>}
-              {t(($) => $.connected_apps.app_page.your_account_hint)}
+              {isWelink ? tw(($) => $.bind_card.account_hint) : t(($) => $.connected_apps.app_page.your_account_hint)}
             </p>
           }
           connectedAction={isSiteApp ? (
