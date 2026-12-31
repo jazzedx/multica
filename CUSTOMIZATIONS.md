@@ -9,6 +9,12 @@ a small, enumerated "seam" edit listed here. When merging upstream, re-apply any
 seam the merge dropped; when adding a customization, add its seams to this
 list.
 
+## Workspace board and relay integration checks
+
+- `packages/views/boards/task-board/task-delivery-stage-table.tsx` — use the shared muted and faint tones for the stage matrix's empty cells.
+- `packages/views/resources/pages.test.tsx` — verify that the return link uses the board's localized navigation label and retains the activity filters.
+- `packages/views/settings/components/relays-tab.test.tsx` — represent missing timestamps in offline and revoked primary relay samples as the relay schema does.
+
 ## packages/custom-overview (CUST-3, workspace overview boards)
 
 Owns `packages/custom-overview/overview` (React overview page + models),
