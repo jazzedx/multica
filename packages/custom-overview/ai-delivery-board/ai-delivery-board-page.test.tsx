@@ -107,4 +107,8 @@ it("renders the board for an allowed viewer without manual refresh controls", as
   expect(screen.queryByTestId("ai-refresh")).toBeNull();
   expect(screen.queryByTestId("ai-auto-refresh")).toBeNull();
   expect(screen.getByTestId("ai-fullscreen")).toBeTruthy();
+  // Small screens scroll the board horizontally instead of clipping it.
+  const scroll = screen.getByTestId("board-scroll");
+  expect(scroll.className).toContain("overflow-auto");
+  expect(scroll.className).not.toContain("overflow-y-auto");
 });

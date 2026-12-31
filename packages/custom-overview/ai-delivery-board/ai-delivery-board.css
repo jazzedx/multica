@@ -51,13 +51,28 @@
 /* ---------- stage rail / board shell ---------- */
 .ai-delivery-board .board-shell {
   flex: 1;
-  min-height: 0;
+  /* The board is a wide three-column dashboard. Keep its design width on
+     laptop-class screens so cards stay legible and let the page scroll
+     horizontally, instead of squeezing or stacking the columns. Phones fall
+     back to the stacked layout below. */
+  min-width: 1360px;
+  /* Keep the three-column board tall enough that cards never get clipped on
+     short screens; the page scrolls vertically instead. */
+  min-height: 760px;
+  container-type: inline-size;
+  container-name: ai-board-body;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+@media (max-width: 639px) {
+  .ai-delivery-board .board-shell {
+    min-width: 0;
+  }
 }
 
 .ai-delivery-board .stage-nav {
@@ -69,11 +84,11 @@
   border-bottom: 1px solid var(--border);
   background: var(--card);
   overflow-x: auto;
-  scrollbar-width: none;
+  overscroll-behavior-x: contain;
 }
 
 .ai-delivery-board .stage-nav::-webkit-scrollbar {
-  display: none;
+  height: 6px;
 }
 
 .ai-delivery-board .nav-stage {
@@ -1587,7 +1602,7 @@
 }
 
 /* ---------- responsive ---------- */
-@container ai-board (max-width: 1599px) {
+@container ai-board-body (max-width: 1599px) {
   .ai-delivery-board .board {
     grid-template-columns: minmax(360px, 1.15fr) minmax(0, 1.7fr) minmax(260px, 320px);
     column-gap: 28px;
@@ -1651,7 +1666,7 @@
   }
 }
 
-@container ai-board (max-width: 1279px) {
+@container ai-board-body (max-width: 1279px) {
   .ai-delivery-board .board {
     display: flex;
     flex-direction: column;
@@ -1680,7 +1695,7 @@
   }
 }
 
-@container ai-board (max-width: 767px) {
+@container ai-board-body (max-width: 767px) {
   .ai-delivery-board .stage-body {
     grid-template-columns: 1fr;
     row-gap: 10px;
