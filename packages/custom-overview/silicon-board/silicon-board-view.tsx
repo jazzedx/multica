@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Brain, CalendarDays, CheckCircle2, Layers, MessageSquare, Wrench } from "@multica/ui/icons";
+import { Brain, CalendarDays, CheckCircle2, Layers, MessageSquare, Wrench, X } from "@multica/ui/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@multica/ui/components/ui/avatar";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -14,8 +14,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@multica/ui/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
-import { boardDrawerBodyClass, boardDrawerClass, boardDrawerHeaderClass } from "@multica/views/boards/board-drawer";
 import { issueRouteRef, paths } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useViewingTimezone } from "@multica/views/common/use-viewing-timezone";
@@ -175,6 +173,9 @@ export function SiliconBoardView({
     []
   );
 
+  const selectionRef = useRef({ selectedAgent, selectedStage, reviewOpen });
+  selectionRef.current = { selectedAgent, selectedStage, reviewOpen };
+
   useEffect(() => {
     const wrap = wrapRef.current;
     const canvas = canvasRef.current;
@@ -183,6 +184,18 @@ export function SiliconBoardView({
     labels.replaceChildren();
     const controller = createSiliconScene({ host: wrap, canvas, labels, view, ...sceneCallbacks });
     sceneRef.current = controller;
+    const selection = selectionRef.current;
+    if (selection.selectedAgent) {
+      controller.setPanel(true);
+      controller.select(selection.selectedAgent.id);
+      controller.focusOn({ kind: "agent", agentId: selection.selectedAgent.id });
+    } else if (selection.selectedStage) {
+      controller.setPanel(true);
+      controller.focusOn({ kind: "stage", stage: selection.selectedStage });
+    } else if (selection.reviewOpen) {
+      controller.setPanel(true);
+      controller.focusOn({ kind: "all" });
+    }
     return () => {
       controller.dispose();
       sceneRef.current = null;
@@ -456,183 +469,182 @@ export function SiliconBoardView({
         </Card>
       </div>
 
-      <Sheet
-        open={panelOpen}
-        onOpenChange={(open) => {
-          if (!open) closePanel();
-        }}
-      >
-        <SheetContent side="right" className={boardDrawerClass} aria-label={t(($) => $.title)}>
-          {selectedDetail ? (
-            <>
-              <SheetHeader className={boardDrawerHeaderClass}>
-                <div className="flex items-start gap-3">
-                  <Avatar size="lg">
-                    {selectedDetail.avatarUrl ? <AvatarImage src={selectedDetail.avatarUrl} alt="" /> : null}
-                    <AvatarFallback>{initials(selectedDetail.name)}</AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0 flex-1">
-                    <SheetTitle className="break-words">{selectedDetail.name}</SheetTitle>
-                    <div className="silicon-panel-badges">
-                      <Badge
-                        variant={
-                          selectedDetail.status === "working"
-                            ? "success"
-                            : selectedDetail.status === "idle"
-                              ? "warning"
-                              : "neutral"
-                        }
-                        size="sm"
-                        dot
-                        live={selectedDetail.status === "working"}
-                      >
-                        {t(($) => $.status[selectedDetail.status])}
-                      </Badge>
-                      <Badge variant="outline" size="sm">
-                        {stageName(selectedDetail.stage)}
-                      </Badge>
-                    </div>
-                  </div>
+      <aside className="silicon-panel" hidden={!panelOpen} aria-label={t(($) => $.title)}>
+        {selectedDetail ? (
+          <>
+            <div className="silicon-panel-head">
+              <Avatar size="lg">
+                {selectedDetail.avatarUrl ? <AvatarImage src={selectedDetail.avatarUrl} alt="" /> : null}
+                <AvatarFallback>{initials(selectedDetail.name)}</AvatarFallback>
+              </Avatar>
+              <div className="silicon-panel-identity">
+                <h2>{selectedDetail.name}</h2>
+                <div className="silicon-panel-badges">
+                  <Badge
+                    variant={
+                      selectedDetail.status === "working"
+                        ? "success"
+                        : selectedDetail.status === "idle"
+                          ? "warning"
+                          : "neutral"
+                    }
+                    size="sm"
+                    dot
+                    live={selectedDetail.status === "working"}
+                  >
+                    {t(($) => $.status[selectedDetail.status])}
+                  </Badge>
+                  <Badge variant="outline" size="sm">
+                    {stageName(selectedDetail.stage)}
+                  </Badge>
                 </div>
-                {selectedDetail.role ? <p className="silicon-agent-role">{selectedDetail.role}</p> : null}
-              </SheetHeader>
+              </div>
+              <Button variant="ghost" size="sm" aria-label={t(($) => $.close)} onClick={closePanel}>
+                <X aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
 
-              <div className={boardDrawerBodyClass}>
-                <dl className="silicon-meta">
-                  {selectedDetail.squadName ? (
-                    <div>
-                      <dt>{t(($) => $.panel.squad)}</dt>
-                      <dd>{selectedDetail.squadName}</dd>
-                    </div>
-                  ) : null}
-                  <div>
-                    <dt>{t(($) => $.panel.workspace)}</dt>
-                    <dd>{selectedDetail.workspaceName}</dd>
-                  </div>
-                  {selectedDetail.model ? (
-                    <div>
-                      <dt>{t(($) => $.panel.model)}</dt>
-                      <dd>{selectedDetail.model}</dd>
-                    </div>
-                  ) : null}
-                  <div>
-                    <dt>{t(($) => $.panel.runs_today)}</dt>
-                    <dd>
-                      {t(($) => $.panel.runs_value, {
-                        total: selectedDetail.runsToday,
-                        ok: selectedDetail.runsSucceededToday,
-                        fail: selectedDetail.runsFailedToday,
-                      })}
-                    </dd>
-                  </div>
-                </dl>
+            {selectedDetail.role ? <p className="silicon-agent-role">{selectedDetail.role}</p> : null}
 
-                {selectedDetail.task ? (
-                  <>
-                    {renderTask(selectedDetail.task)}
-                    {selectedDetail.task.issueId ? (
-                      <Button variant="outline" size="sm" className="silicon-open-issue" onClick={() => openIssue(selectedDetail)}>
-                        {t(($) => $.panel.open_issue)}
-                        {selectedDetail.task.issueIdentifier ? ` ${selectedDetail.task.issueIdentifier}` : ""}
-                      </Button>
-                    ) : null}
-                    {detailQuery.isPending && selectedDetail.task.trajectory.length === 0 ? (
-                      <p className="silicon-empty-note">{t(($) => $.panel.loading_detail)}</p>
-                    ) : (
-                      renderTrajectory(selectedDetail.task.trajectory)
-                    )}
-                  </>
-                ) : detailQuery.isPending ? (
+            <dl className="silicon-meta">
+              {selectedDetail.squadName ? (
+                <div>
+                  <dt>{t(($) => $.panel.squad)}</dt>
+                  <dd>{selectedDetail.squadName}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>{t(($) => $.panel.workspace)}</dt>
+                <dd>{selectedDetail.workspaceName}</dd>
+              </div>
+              {selectedDetail.model ? (
+                <div>
+                  <dt>{t(($) => $.panel.model)}</dt>
+                  <dd>{selectedDetail.model}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>{t(($) => $.panel.runs_today)}</dt>
+                <dd>
+                  {t(($) => $.panel.runs_value, {
+                    total: selectedDetail.runsToday,
+                    ok: selectedDetail.runsSucceededToday,
+                    fail: selectedDetail.runsFailedToday,
+                  })}
+                </dd>
+              </div>
+            </dl>
+
+            {selectedDetail.task ? (
+              <>
+                {renderTask(selectedDetail.task)}
+                {selectedDetail.task.issueId ? (
+                  <Button variant="outline" size="sm" className="silicon-open-issue" onClick={() => openIssue(selectedDetail)}>
+                    {t(($) => $.panel.open_issue)}
+                    {selectedDetail.task.issueIdentifier ? ` ${selectedDetail.task.issueIdentifier}` : ""}
+                  </Button>
+                ) : null}
+                {detailQuery.isPending && selectedDetail.task.trajectory.length === 0 ? (
                   <p className="silicon-empty-note">{t(($) => $.panel.loading_detail)}</p>
                 ) : (
-                  <p className="silicon-empty-note">{t(($) => $.panel.no_task)}</p>
+                  renderTrajectory(selectedDetail.task.trajectory)
                 )}
-              </div>
-            </>
-          ) : null}
+              </>
+            ) : detailQuery.isPending ? (
+              <p className="silicon-empty-note">{t(($) => $.panel.loading_detail)}</p>
+            ) : (
+              <p className="silicon-empty-note">{t(($) => $.panel.no_task)}</p>
+            )}
+          </>
+        ) : null}
 
-          {selectedStage ? (
-            <>
-              <SheetHeader className={boardDrawerHeaderClass}>
-                <SheetTitle>
+        {selectedStage ? (
+          <>
+            <div className="silicon-panel-head">
+              <div className="silicon-panel-identity">
+                <h2>
                   {t(($) => $.panel.stage_title, {
                     name: stageName(selectedStage),
                     count: stageAgentsAll.length,
                   })}
-                </SheetTitle>
+                </h2>
                 <span className="silicon-panel-sub">
                   {t(($) => $.panel.stage_working, {
                     n: stageAgentsAll.filter((agent) => agent.status === "working").length,
                   })}
                 </span>
-              </SheetHeader>
-              <div className={boardDrawerBodyClass}>
-                {stageAgents.length === 0 ? (
-                  <p className="silicon-empty-note">{t(($) => $.panel.stage_empty)}</p>
-                ) : (
-                  <ul className="silicon-agent-list">
-                    {stageAgents.map((agent) => (
-                      <li key={agent.id}>
-                        <button type="button" onClick={() => openAgent(agent)}>
-                          <Avatar size="sm">
-                            {agent.avatarUrl ? <AvatarImage src={agent.avatarUrl} alt="" /> : null}
-                            <AvatarFallback>{initials(agent.name)}</AvatarFallback>
-                          </Avatar>
-                          <span className="silicon-agent-list-body">
-                            <b>{agent.name}</b>
-                            <span>{agent.task?.issueTitle || cleanTrigger(agent.task?.triggerSummary) || agent.role}</span>
-                          </span>
-                          <Badge
-                            variant={agent.status === "working" ? "success" : agent.status === "idle" ? "warning" : "neutral"}
-                            size="sm"
-                            dot
-                          >
-                            {t(($) => $.status[agent.status])}
-                          </Badge>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </div>
-            </>
-          ) : null}
+              <Button variant="ghost" size="sm" aria-label={t(($) => $.close)} onClick={closePanel}>
+                <X aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+            {stageAgents.length === 0 ? (
+              <p className="silicon-empty-note">{t(($) => $.panel.stage_empty)}</p>
+            ) : (
+              <ul className="silicon-agent-list">
+                {stageAgents.map((agent) => (
+                  <li key={agent.id}>
+                    <button type="button" onClick={() => openAgent(agent)}>
+                      <Avatar size="sm">
+                        {agent.avatarUrl ? <AvatarImage src={agent.avatarUrl} alt="" /> : null}
+                        <AvatarFallback>{initials(agent.name)}</AvatarFallback>
+                      </Avatar>
+                      <span className="silicon-agent-list-body">
+                        <b>{agent.name}</b>
+                        <span>{agent.task?.issueTitle || cleanTrigger(agent.task?.triggerSummary) || agent.role}</span>
+                      </span>
+                      <Badge
+                        variant={agent.status === "working" ? "success" : agent.status === "idle" ? "warning" : "neutral"}
+                        size="sm"
+                        dot
+                      >
+                        {t(($) => $.status[agent.status])}
+                      </Badge>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : null}
 
-          {reviewOpen ? (
-            <>
-              <SheetHeader className={boardDrawerHeaderClass}>
-                <SheetTitle>{t(($) => $.panel.review_title)}</SheetTitle>
+        {reviewOpen ? (
+          <>
+            <div className="silicon-panel-head">
+              <div className="silicon-panel-identity">
+                <h2>{t(($) => $.panel.review_title)}</h2>
                 <span className="silicon-panel-sub">{view.reviewIssues}</span>
-              </SheetHeader>
-              <div className={boardDrawerBodyClass}>
-                {reviewAgents.length === 0 ? (
-                  <p className="silicon-empty-note">{t(($) => $.panel.review_empty)}</p>
-                ) : (
-                  <ul className="silicon-agent-list">
-                    {reviewAgents.map((agent) => (
-                      <li key={agent.id}>
-                        <button type="button" onClick={() => openAgent(agent)}>
-                          <Avatar size="sm">
-                            {agent.avatarUrl ? <AvatarImage src={agent.avatarUrl} alt="" /> : null}
-                            <AvatarFallback>{initials(agent.name)}</AvatarFallback>
-                          </Avatar>
-                          <span className="silicon-agent-list-body">
-                            <b>{agent.name}</b>
-                            <span>{agent.task?.issueTitle || cleanTrigger(agent.task?.triggerSummary)}</span>
-                          </span>
-                          <Badge variant="warning" size="sm" dot>
-                            {t(($) => $.panel.review_badge)}
-                          </Badge>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </div>
-            </>
-          ) : null}
-        </SheetContent>
-      </Sheet>
+              <Button variant="ghost" size="sm" aria-label={t(($) => $.close)} onClick={closePanel}>
+                <X aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
+            {reviewAgents.length === 0 ? (
+              <p className="silicon-empty-note">{t(($) => $.panel.review_empty)}</p>
+            ) : (
+              <ul className="silicon-agent-list">
+                {reviewAgents.map((agent) => (
+                  <li key={agent.id}>
+                    <button type="button" onClick={() => openAgent(agent)}>
+                      <Avatar size="sm">
+                        {agent.avatarUrl ? <AvatarImage src={agent.avatarUrl} alt="" /> : null}
+                        <AvatarFallback>{initials(agent.name)}</AvatarFallback>
+                      </Avatar>
+                      <span className="silicon-agent-list-body">
+                        <b>{agent.name}</b>
+                        <span>{agent.task?.issueTitle || cleanTrigger(agent.task?.triggerSummary)}</span>
+                      </span>
+                      <Badge variant="warning" size="sm" dot>
+                        {t(($) => $.panel.review_badge)}
+                      </Badge>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : null}
+      </aside>
     </>
   );
 }

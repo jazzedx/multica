@@ -529,7 +529,28 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
 
   function layout(snap) {
     const rect = { l: 16, t: 6, r: W - 16, b: H - 44 };
-    if (panelOpen) rect.r -= Math.min(430, W * 0.24);
+    if (focus.kind === "agent") {
+      const pos = agentPos.get(focus.agentId);
+      if (pos) {
+        const bounds = BOUNDS;
+        const vSpan = (bounds.z1 - bounds.z0) * SP + bounds.h * CP;
+        const basePpu = Math.min(
+          (rect.r - rect.l) / (bounds.x1 - bounds.x0),
+          (rect.b - rect.t) / vSpan
+        );
+        const ppu = Math.min(Math.max(basePpu * 2.6, 72), 128);
+        const visibleRight = panelOpen ? W - Math.min(430, W * 0.24) : rect.r;
+        const sx = Math.max(rect.l + 80, (rect.l + visibleRight) / 2);
+        goal = { x: pos.x, z: pos.z, ppu, sx, sy: (rect.t + rect.b) / 2 };
+        if (snap || still) {
+          Object.assign(viewState, goal);
+          applyCamera();
+          updateOverlays();
+        }
+        return;
+      }
+    }
+    if (panelOpen && focus.kind === "stage") rect.r -= Math.min(430, W * 0.24);
     fit(boundsForFocus(), rect, snap);
   }
 
@@ -653,6 +674,13 @@ export function createSiliconScene({ host, canvas, labels, view, onAgent, onStag
     last = ms;
     const t = ms / 1000;
     const k = 1 - Math.exp(-Math.max(0, dt) * 5);
+    if (focus.kind === "agent") {
+      const pos = agentPos.get(focus.agentId);
+      if (pos) {
+        goal.x = pos.x;
+        goal.z = pos.z;
+      }
+    }
     for (const p in goal) viewState[p] += (goal[p] - viewState[p]) * k;
     applyCamera();
     updateOverlays();
