@@ -353,6 +353,7 @@
       "col_task": "任务",
       "col_bottleneck": "卡点",
       "col_total": "总时长",
+      "tooltip_total_bar": "总时长 {{total}}，条长表示相对最长任务总时长的比例（{{pct}}%）",
       "summary_aria": "各阶段总耗时占比：{{parts}}",
       "summary_part": "{{stage}} {{pct}}%",
       "legend_avg": "均 {{span}}",
