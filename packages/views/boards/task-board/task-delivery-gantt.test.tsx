@@ -143,9 +143,8 @@ describe("TaskDeliveryGantt", () => {
     const { container } = setup();
     expect(screen.getByText("Task duration distribution")).toBeInTheDocument();
     expect(screen.queryByText(/Main bottleneck/)).toBeNull();
-    expect(container.querySelectorAll("[data-stage]")).toHaveLength(240);
-    expect(screen.getByText("Stage")).toBeInTheDocument();
-    expect(screen.getByText("Share")).toBeInTheDocument();
+    expect(container.querySelectorAll("[data-stage]")).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "Review 34%" })).toBeInTheDocument();
     expect(screen.getByText("Total")).toBeInTheDocument();
     expect(screen.getByText("1d")).toBeInTheDocument();
     expect(rowButtons().map((button) => button.getAttribute("aria-label")?.split(" ")[0])).toEqual(["B", "A", "C"]);
