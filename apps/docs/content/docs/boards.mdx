@@ -8,11 +8,11 @@ description: The Boards panel groups every board into four sections; the Boards 
 | Section | Rows |
 | --- | --- |
 | Platform | Platform admin, AI delivery board, Silicon board |
-
-All three platform boards are open to every workspace role: platform administrators see every workspace, while other roles see only the current workspace.
 | Delivery | Project delivery, Delivery efficiency, Task breakdown |
 | Collaboration | Agent collaboration, Squad activity, Task timeline (see [Squads](/squads#collaboration-boards)) |
 | Engineering & ops | Code activity, Ops board, Usage & cost |
+
+Workspace owners, admins, and members can open the three platform boards for their current workspace. Only platform administrators can view all workspaces. Private projects, agents, and conversations retain their access restrictions. Guests cannot open these boards.
 
 The former code activity list now lives on the **Code activity** board (formerly the code pipeline board) and Servers on the **Ops board**; neither has its own sidebar row. The old addresses `/repositories` and `/servers` redirect to the matching board, while repository change details (`/repositories/<id>/activity/<sha>`) and server details (`/servers/<id>`) stay reachable from the boards and Settings. **Usage & cost** moved under **Engineering & ops**; **Workspace overview** and **My workbench** were removed, and entering **Boards** now opens **Project delivery** (`/boards`).
 

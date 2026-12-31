@@ -95,15 +95,18 @@ func TestGetSiliconBoardAccess(t *testing.T) {
 func TestGetSiliconBoardAgentScopedToWorkspace(t *testing.T) {
 	f := newCompanyUsageFixture(t, "silicon-agent-scope")
 	insertAgent := func(fx *testutil.Fixture, name string) string {
-		return fx.Insert(t, "agent", testutil.Cols{
+		id := fx.Insert(t, "agent", testutil.Cols{
 			"workspace_id":         fx.WorkspaceID,
 			"name":                 name,
 			"runtime_mode":         "cloud",
 			"runtime_config":       testutil.Raw("'{}'::jsonb"),
 			"visibility":           "workspace",
+			"permission_mode":      "public_to",
 			"max_concurrent_tasks": 1,
 			"status":               "idle",
 		})
+		fx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": id, "target_type": "workspace", "target_id": fx.WorkspaceID})
+		return id
 	}
 	ownAgent := insertAgent(f.adminFx, "own-agent")
 	otherAgent := insertAgent(f.otherFx, "other-agent")

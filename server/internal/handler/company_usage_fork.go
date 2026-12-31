@@ -529,9 +529,8 @@ type companyWorkspaceMemberCodeRow struct {
 	deletions    int64
 }
 
-// GetCompanyAccess serves GET /api/company/access. Every member of the
-// request's workspace may open the platform management board (VTX-586); the
-// route also refuses machine credentials.
+// GetCompanyAccess reports whether the viewer may enter the board.
+// Guest and machine credentials are not eligible.
 func (h *Handler) GetCompanyAccess(w http.ResponseWriter, r *http.Request) {
 	access, err := h.boardAccess(r)
 	if err != nil {
@@ -544,10 +543,8 @@ func (h *Handler) GetCompanyAccess(w http.ResponseWriter, r *http.Request) {
 
 // GetCompanyMemberActivity serves GET /api/company/member-activity: the
 // company-wide totals, daily trend and per-workspace detail, filtered by the
-// `company` and `scope` parameters and cut over `days`. Every workspace member
-// may open it; a platform administrator sees every workspace, while everyone
-// else is confined to the workspace of the request (VTX-586). The route also
-// refuses machine credentials.
+// `company` and `scope` parameters and cut over `days`. Only platform
+// administrators can see more than the current workspace.
 func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Request) {
 	access, err := h.boardAccess(r)
 	if err != nil {
@@ -584,7 +581,7 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		// cross-workspace company filter does not narrow it.
 		company = platformusage.CompanyAll
 	}
-	ctx := r.Context()
+	ctx := access.view.Context(r.Context())
 	allWorkspaces, err := h.Queries.ListCompanyWorkspaces(ctx)
 	if err != nil {
 		if writeQueryCancellation(w, r, err) {
@@ -719,7 +716,9 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 	resp.Scope = scope.Echo()
 	resp.Timezone = tz
 	resp.GeneratedAt = now.UTC().Format(time.RFC3339)
-	resp.AdminWorkspace = CompanyAdminWorkspaceRef{ID: uuidToString(admin.ID), Name: admin.Name, Slug: admin.Slug}
+	if access.canViewAllWorkspaces() || uuidToString(admin.ID) == access.WorkspaceID {
+		resp.AdminWorkspace = CompanyAdminWorkspaceRef{ID: uuidToString(admin.ID), Name: admin.Name, Slug: admin.Slug}
+	}
 
 	// The previous period, same length, ending where this one starts.
 	prevUntil := since
@@ -775,7 +774,7 @@ func (h *Handler) loadCompanyActivityMeasures(
 		}()
 	}
 	read(&out.chats, func(ctx context.Context, tx pgx.Tx) ([]companyActivityCount, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyMemberActivityChats(ctx, db.ListCompanyMemberActivityChatsParams{
+		rows, err := h.Queries.WithTx(platformusage.Totals(tx)).ListCompanyMemberActivityChats(ctx, db.ListCompanyMemberActivityChatsParams{
 			WorkspaceIds: workspaceIDs, Tz: tz, Since: since, Until: until,
 		})
 		return mapCompanyActivity(rows, func(r db.ListCompanyMemberActivityChatsRow) companyActivityCount {
@@ -783,7 +782,7 @@ func (h *Handler) loadCompanyActivityMeasures(
 		}), err
 	})
 	read(&out.messages, func(ctx context.Context, tx pgx.Tx) ([]companyActivityCount, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyMemberActivityMessages(ctx, db.ListCompanyMemberActivityMessagesParams{
+		rows, err := h.Queries.WithTx(platformusage.Totals(tx)).ListCompanyMemberActivityMessages(ctx, db.ListCompanyMemberActivityMessagesParams{
 			WorkspaceIds: workspaceIDs, Tz: tz, Since: since, Until: until,
 		})
 		return mapCompanyActivity(rows, func(r db.ListCompanyMemberActivityMessagesRow) companyActivityCount {
@@ -837,7 +836,7 @@ func (h *Handler) readCompanyActivity(
 	if _, err := tx.Exec(ctx, "SET LOCAL transaction_read_only = on"); err != nil {
 		return nil, fmt.Errorf("set company activity transaction_read_only: %w", err)
 	}
-	return query(ctx, tx)
+	return query(ctx, platformusage.Transaction(tx))
 }
 
 // loadCompanyStatsMeasures reads the agent, task, model and code figures side
@@ -853,7 +852,7 @@ func (h *Handler) loadCompanyStatsMeasures(
 	var out companyStatsMeasures
 	var wg sync.WaitGroup
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.agentCounts, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyAgentCount, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyAgentCounts(ctx, workspaceIDs)
+		rows, err := h.Queries.WithTx(platformusage.Totals(tx)).ListCompanyAgentCounts(ctx, workspaceIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -864,7 +863,7 @@ func (h *Handler) loadCompanyStatsMeasures(
 		return items, nil
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.agentRuns, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyAgentRun, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyAgentRuns(ctx, db.ListCompanyAgentRunsParams{
+		rows, err := h.Queries.WithTx(platformusage.Totals(tx)).ListCompanyAgentRuns(ctx, db.ListCompanyAgentRunsParams{
 			WorkspaceIds: workspaceIDs, Tz: tz, Since: since, Until: until,
 		})
 		if err != nil {
@@ -906,7 +905,7 @@ func (h *Handler) loadCompanyStatsMeasures(
 		return items, nil
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.models, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyModelUsage, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyModelUsage(ctx, db.ListCompanyModelUsageParams{
+		rows, err := h.Queries.WithTx(platformusage.Totals(tx)).ListCompanyModelUsage(ctx, db.ListCompanyModelUsageParams{
 			WorkspaceIds: workspaceIDs, Since: since, Until: until,
 		})
 		if err != nil {
@@ -926,7 +925,7 @@ func (h *Handler) loadCompanyStatsMeasures(
 		return items, nil
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.workspaceModels, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceModelUsage, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceModelUsage(ctx, db.ListCompanyWorkspaceModelUsageParams{
+		rows, err := h.Queries.WithTx(platformusage.Totals(tx)).ListCompanyWorkspaceModelUsage(ctx, db.ListCompanyWorkspaceModelUsageParams{
 			WorkspaceIds: workspaceIDs, Since: since, Until: until,
 		})
 		if err != nil {
@@ -1015,7 +1014,7 @@ func (h *Handler) loadCompanyStatsMeasures(
 		return items, nil
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.usageDaily, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceUsageDay, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceUsageDaily(ctx, db.ListCompanyWorkspaceUsageDailyParams{
+		rows, err := h.Queries.WithTx(platformusage.Totals(tx)).ListCompanyWorkspaceUsageDaily(ctx, db.ListCompanyWorkspaceUsageDailyParams{
 			WorkspaceIds: workspaceIDs, Tz: tz, Since: since, Until: until,
 		})
 		if err != nil {
@@ -1193,7 +1192,7 @@ func readCompanyStat[T any](
 	if _, err := tx.Exec(ctx, "SET LOCAL transaction_read_only = on"); err != nil {
 		return nil, fmt.Errorf("set company stats transaction_read_only: %w", err)
 	}
-	return query(ctx, tx)
+	return query(ctx, platformusage.Transaction(tx))
 }
 
 // buildCompanyMemberActivity folds the measures into the response: per

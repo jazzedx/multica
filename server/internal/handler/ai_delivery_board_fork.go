@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/custom/platformusage"
 	"github.com/multica-ai/multica/server/internal/logger"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -466,7 +467,7 @@ type aiDeliveryAgentRoleCounts struct {
 // their most frequent recent task stage, then to development.
 func (h *Handler) readAiDeliveryAgentRoleCounts(ctx context.Context, issueIDs []pgtype.UUID) (aiDeliveryAgentRoleCounts, error) {
 	var counts aiDeliveryAgentRoleCounts
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT a.id, a.name
 FROM agent a
 WHERE a.kind = 'user' AND a.archived_at IS NULL
@@ -500,7 +501,7 @@ WHERE a.kind = 'user' AND a.archived_at IS NULL
 	}
 	activity := map[string]string{}
 	if len(otherIDs) > 0 {
-		actRows, err := h.DB.Query(ctx, `
+		actRows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT t.agent_id::text,
        count(*) FILTER (WHERE i.status IN ('backlog', 'todo', 'started_2'))::bigint AS req,
        count(*) FILTER (WHERE i.status IN ('started_3', 'design'))::bigint AS design,
@@ -570,7 +571,7 @@ GROUP BY 1`, otherIDs, issueIDs)
 }
 
 func (h *Handler) readAiDeliveryAgents(ctx context.Context, since, today, until time.Time, issueIDs []pgtype.UUID) ([]aiDeliveryAgentStat, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT a.id::text, a.name, COALESCE(a.avatar_url, ''), a.status,
        count(*)::bigint AS runs,
        count(*) FILTER (WHERE t.completed_at >= $2 AND t.completed_at < $3)::bigint AS runs_today
@@ -600,7 +601,7 @@ LIMIT 240`, since, today, until, issueIDs)
 }
 
 func (h *Handler) readAiDeliveryAgentStatusCounts(ctx context.Context, issueIDs []pgtype.UUID) (total, working, idle, offline int64, err error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT a.status, count(*)::bigint
 FROM agent a
 WHERE a.kind = 'user' AND a.archived_at IS NULL
@@ -633,7 +634,7 @@ GROUP BY 1`, issueIDs)
 
 func (h *Handler) readAiDeliveryIssueCounts(ctx context.Context, today, until time.Time, issueIDs []pgtype.UUID) (aiDeliveryIssueCounts, error) {
 	var c aiDeliveryIssueCounts
-	err := h.DB.QueryRow(ctx, `
+	err := platformusage.Reader(h.DB).QueryRow(ctx, `
 SELECT count(*)::bigint,
        count(*) FILTER (WHERE status IN ('backlog', 'todo'))::bigint,
        count(*) FILTER (WHERE status = 'started_2')::bigint,
@@ -655,7 +656,7 @@ WHERE ($3::uuid[] IS NULL OR id = ANY($3))`, today, until, issueIDs).Scan(
 
 func (h *Handler) readAiDeliveryTaskCounts(ctx context.Context, today, until time.Time, issueIDs []pgtype.UUID) (aiDeliveryTaskCounts, error) {
 	var c aiDeliveryTaskCounts
-	err := h.DB.QueryRow(ctx, `
+	err := platformusage.Reader(h.DB).QueryRow(ctx, `
 SELECT count(*) FILTER (WHERE status = 'completed' AND completed_at >= $1 AND completed_at < $2)::bigint,
        count(*) FILTER (WHERE status = 'failed' AND completed_at >= $1 AND completed_at < $2)::bigint,
        count(*) FILTER (WHERE status = 'cancelled' AND completed_at >= $1 AND completed_at < $2)::bigint,
@@ -780,7 +781,7 @@ LIMIT $1`, limit, workspaceIDs, since, now)
 }
 
 func (h *Handler) readAiDeliveryActiveTasks(ctx context.Context, limit int, issueIDs []pgtype.UUID) ([]aiDeliveryActiveTask, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT t.id::text, t.status, t.attempt, t.max_attempts,
        a.id::text, a.name, COALESCE(a.avatar_url, ''), a.status,
        COALESCE(i.number, 0), COALESCE(i.title, ''), w.name, COALESCE(t.error, '')
@@ -814,7 +815,7 @@ LIMIT $1`, limit, issueIDs)
 }
 
 func (h *Handler) readAiDeliveryFailedTasks(ctx context.Context, today, until time.Time, limit int, issueIDs []pgtype.UUID) ([]aiDeliveryActiveTask, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT t.id::text, t.status, t.attempt, t.max_attempts,
        a.id::text, a.name, COALESCE(a.avatar_url, ''), a.status,
        COALESCE(i.number, 0), COALESCE(i.title, ''), w.name, COALESCE(t.error, ''), t.completed_at
@@ -852,7 +853,7 @@ LIMIT $3`, today, until, limit, issueIDs)
 }
 
 func (h *Handler) readAiDeliveryActiveCountsByAgent(ctx context.Context, issueIDs []pgtype.UUID) (map[string]int64, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT agent_id::text, count(*)::bigint
 FROM agent_task_queue
 WHERE status IN ('running', 'queued', 'deferred')
@@ -875,7 +876,7 @@ GROUP BY 1`, issueIDs)
 }
 
 func (h *Handler) readAiDeliveryQueueIssues(ctx context.Context, limit int, issueIDs []pgtype.UUID) ([]AiDeliveryQueueItem, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT number, title
 FROM issue
 WHERE status NOT IN ('done', 'cancelled')
@@ -899,7 +900,7 @@ LIMIT $1`, limit, issueIDs)
 }
 
 func (h *Handler) readAiDeliveryModels(ctx context.Context, since, until time.Time, workspaceIDs []pgtype.UUID) ([]CompanyModelUsage, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.ModelTotalsReader(h.DB).Query(ctx, `
 SELECT LOWER(provider)::text AS provider,
        model,
        COALESCE(SUM(input_tokens), 0)::bigint,
@@ -935,14 +936,7 @@ ORDER BY SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_toke
 }
 
 func (h *Handler) readAiDeliveryRecentMerges(ctx context.Context, loc *time.Location, now time.Time, limit int, workspaceIDs []pgtype.UUID, since time.Time) ([]AiDeliveryRecentMerge, error) {
-	rows, err := h.DB.Query(ctx, `
-SELECT pr_number, title, pr_updated_at
-FROM vcs_pull_request
-WHERE state = 'merged'
-  AND ($2::uuid[] IS NULL OR workspace_id = ANY($2))
-  AND pr_updated_at >= $3 AND pr_updated_at < $4
-ORDER BY pr_updated_at DESC
-LIMIT $1`, limit, workspaceIDs, since, now)
+	rows, err := platformusage.RecentMerges(ctx, h.DB, limit, workspaceIDs, since, now)
 	if err != nil {
 		return nil, err
 	}
@@ -970,7 +964,7 @@ LIMIT $1`, limit, workspaceIDs, since, now)
 }
 
 func (h *Handler) readAiDeliveryEvents(ctx context.Context, loc *time.Location, now time.Time, limit int, issueIDs []pgtype.UUID, since time.Time) ([]AiDeliveryEvent, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT a.created_at, a.action, a.actor_type,
        COALESCE(ag.name, u.name, '') AS actor_name,
        COALESCE(i.number, 0), COALESCE(i.title, ''), a.details
@@ -1267,7 +1261,7 @@ func (h *Handler) buildAiDeliveryFilter(ctx context.Context, workspaceID string,
 	if matched == nil {
 		return filter, fmt.Errorf("unknown workspace: %s", id)
 	}
-	rows, err := h.DB.Query(ctx, `SELECT id FROM issue WHERE workspace_id = $1`, matched.ID)
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `SELECT id FROM issue WHERE workspace_id = $1`, matched.ID)
 	if err != nil {
 		return filter, err
 	}
@@ -1325,7 +1319,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "workspace member required")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(access.view.Context(r.Context()), 20*time.Second)
 	defer cancel()
 	tz := h.resolveViewingTZ(r)
 	loc := loadViewingLocation(tz)
@@ -1480,17 +1474,17 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 
 	var repos, docs int64
 	if filter.WorkspaceIDs == nil {
-		if err := h.DB.QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(repos) = 'array' THEN jsonb_array_length(repos) ELSE 0 END), 0)::bigint FROM workspace`).Scan(&repos); err != nil {
+		if err := platformusage.Reader(h.DB).QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(repos) = 'array' THEN jsonb_array_length(repos) ELSE 0 END), 0)::bigint FROM workspace`).Scan(&repos); err != nil {
 			slog.Warn("ai delivery repository count unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		}
-		if err := h.DB.QueryRow(ctx, `SELECT count(*)::bigint FROM doc`).Scan(&docs); err != nil {
+		if err := platformusage.Reader(h.DB).QueryRow(ctx, `SELECT count(*)::bigint FROM doc`).Scan(&docs); err != nil {
 			slog.Warn("ai delivery doc count unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		}
 	} else if len(filter.WorkspaceIDs) > 0 {
-		if err := h.DB.QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(repos) = 'array' THEN jsonb_array_length(repos) ELSE 0 END), 0)::bigint FROM workspace WHERE id = ANY($1)`, filter.WorkspaceIDs).Scan(&repos); err != nil {
+		if err := platformusage.Reader(h.DB).QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(repos) = 'array' THEN jsonb_array_length(repos) ELSE 0 END), 0)::bigint FROM workspace WHERE id = ANY($1)`, filter.WorkspaceIDs).Scan(&repos); err != nil {
 			slog.Warn("ai delivery repository count unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		}
-		if err := h.DB.QueryRow(ctx, `SELECT count(*)::bigint FROM doc WHERE workspace_id = ANY($1)`, filter.WorkspaceIDs).Scan(&docs); err != nil {
+		if err := platformusage.Reader(h.DB).QueryRow(ctx, `SELECT count(*)::bigint FROM doc WHERE workspace_id = ANY($1)`, filter.WorkspaceIDs).Scan(&docs); err != nil {
 			slog.Warn("ai delivery doc count unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		}
 	}

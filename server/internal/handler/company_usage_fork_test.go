@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/featureflags"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -152,8 +153,8 @@ func TestCompanyAccess_AllWorkspaceRoles(t *testing.T) {
 	}
 	guest := dbfx.User(t, "Company guest", fmt.Sprintf("company-guest-%d@company-usage.test", time.Now().UnixNano()))
 	dbfx.Member(t, f.adminID, guest, "guest")
-	if !f.access(t, guest, f.adminID) {
-		t.Error("a guest of the admin workspace must see the entry")
+	if f.access(t, guest, f.adminID) {
+		t.Error("a guest must not see the entry")
 	}
 	outsider := dbfx.User(t, "Company outsider", fmt.Sprintf("company-outsider-%d@company-usage.test", time.Now().UnixNano()))
 	if f.access(t, outsider, f.adminID) {
@@ -210,6 +211,7 @@ func TestCompanyRoutes_RejectMachineActor(t *testing.T) {
 	f := newCompanyUsageFixture(t, "machine")
 	for name, handler := range map[string]http.HandlerFunc{
 		"access": testHandler.GetCompanyAccess, "member-activity": testHandler.GetCompanyMemberActivity,
+		"ai-delivery-board": testHandler.GetAiDeliveryBoard, "silicon-board": testHandler.GetSiliconBoard, "silicon-board/agent": testHandler.GetSiliconBoardAgent,
 	} {
 		req := newRequestAs(f.owner, http.MethodGet, "/api/company/"+name, nil)
 		req.Header.Set("X-Workspace-ID", f.adminID)
@@ -694,7 +696,7 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 
 	// Models: hourly usage rows in both workspaces.
 	runtimeA := f.adminFx.Runtime(t, "company stats runtime")
-	agentA := f.adminFx.Agent(t, "usage agent", runtimeA, testutil.Cols{"kind": "system"})
+	agentA := f.adminFx.Agent(t, "usage agent", runtimeA, testutil.Cols{"archived_at": recentAt})
 	runtimeB := f.otherFx.Runtime(t, "company stats runtime b")
 	agentB := f.otherFx.Agent(t, "usage agent b", runtimeB, testutil.Cols{"kind": "system"})
 	f.adminFx.Cleanup(t, `DELETE FROM task_usage_hourly WHERE workspace_id = $1`, f.adminID)
@@ -798,13 +800,14 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 	// Projects: live projects by status and their linked tasks' completion.
 	project := f.adminFx.Project(t, "company stats project", testutil.Cols{"status": "in_progress"})
 	f.adminFx.Issue(t, "project done", testutil.Cols{"project_id": project, "status": "done"})
-	f.adminFx.Issue(t, "project open", testutil.Cols{"project_id": project, "status": "todo"})
+	openIssue := f.adminFx.Issue(t, "project open", testutil.Cols{"project_id": project, "status": "todo"})
 	f.adminFx.Project(t, "company stats archived", testutil.Cols{"status": "completed", "archived_at": recentAt})
 
 	// Member model usage: read from task_usage, attributed to the accountable
 	// member (falling back to the originator); unattributed runs stay blank.
 	usageTask := f.adminFx.Task(t, runner, testutil.Cols{
-		"status": "completed", "completed_at": recentAt, "created_at": recentAt,
+		"issue_id": openIssue,
+		"status":   "completed", "completed_at": recentAt, "created_at": recentAt,
 		"accountable_user_id": f.member, "originator_user_id": f.member,
 	})
 	f.adminFx.InsertNoID(t, "task_usage", testutil.Cols{
@@ -812,7 +815,8 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 		"input_tokens": 700, "output_tokens": 300, "cost_usd_ticks": 5000, "created_at": recentAt,
 	}, "task_id = '"+usageTask+"'")
 	looseTask := f.adminFx.Task(t, runner, testutil.Cols{
-		"status": "completed", "completed_at": recentAt, "created_at": recentAt,
+		"issue_id": openIssue,
+		"status":   "completed", "completed_at": recentAt, "created_at": recentAt,
 	})
 	f.adminFx.InsertNoID(t, "task_usage", testutil.Cols{
 		"task_id": looseTask, "provider": "codex", "model": "company-loose-model",
@@ -973,5 +977,299 @@ func TestCompanyMemberActivity_CodeUsesSnapshotCacheAndGitEmail(t *testing.T) {
 	}
 	if code == nil || code.Commits != 1 || code.Additions != 50 || code.Deletions != 5 || code.Repositories != 1 {
 		t.Fatalf("member code matched by git email = %+v (all %+v)", code, row.MemberCode)
+	}
+}
+
+func TestBoardVisibilityAcrossRoles(t *testing.T) {
+	f := newCompanyUsageFixture(t, "board-roles")
+	guest := dbfx.User(t, "Guest", f.otherSlug+"-guest@example.test")
+	dbfx.Member(t, f.otherID, guest, "guest")
+	dbfx.Member(t, f.otherID, f.owner, "member")
+	for _, board := range []struct {
+		path    string
+		handler http.HandlerFunc
+	}{
+		{"member-activity?scope=all", testHandler.GetCompanyMemberActivity},
+		{"ai-delivery-board?workspace=all", testHandler.GetAiDeliveryBoard},
+		{"silicon-board?workspace=all", testHandler.GetSiliconBoard},
+	} {
+		t.Run(board.path, func(t *testing.T) {
+			serve := middleware.RequireWorkspaceMember(testHandler.Queries)(RequireHumanActor(board.handler))
+			for _, tc := range []struct {
+				user   string
+				bound  bool
+				status int
+			}{
+				{guest, false, http.StatusForbidden}, {f.member, false, http.StatusNotFound}, {f.outsider, false, http.StatusOK}, {f.otherMember, false, http.StatusOK}, {f.owner, true, http.StatusOK}, {f.owner, false, http.StatusOK},
+			} {
+				r := newRequestAs(tc.user, http.MethodGet, "/api/company/"+board.path, nil)
+				r.Header.Set("X-Workspace-ID", f.otherID)
+				if tc.bound {
+					r = withBoundPAT(r, f.otherID)
+				}
+				w := httptest.NewRecorder()
+				serve.ServeHTTP(w, r)
+				if w.Code != tc.status {
+					t.Errorf("status %d, want %d", w.Code, tc.status)
+					continue
+				}
+				if tc.status != http.StatusOK {
+					continue
+				}
+				if !strings.Contains(w.Body.String(), f.otherID) {
+					t.Error("current workspace missing")
+				}
+				all := tc.user == f.owner && !tc.bound
+				if strings.Contains(w.Body.String(), f.adminID) != all || (!all && strings.Contains(w.Body.String(), f.adminSlug)) {
+					t.Error("workspace references do not match access")
+				}
+			}
+		})
+	}
+}
+
+func TestBoardVisibilityForProjectsAndAgents(t *testing.T) {
+	f := newPrivateProjectFixture(t)
+	personal := dbfx.Agent(t, f.marker+" personal", testRuntimeID)
+	shared := newBoardTeamAgent(t, f.marker+" team")
+	task := dbfx.Task(t, shared, testutil.Cols{"runtime_id": testRuntimeID, "issue_id": f.secretIssue})
+	message := f.marker + " transcript"
+	dbfx.Insert(t, "task_message", testutil.Cols{"task_id": task, "seq": 1, "type": "text", "content": message})
+	platform := createPlainMember(t, f.marker+"-viewer@example.test")
+	dbfx.Exec(t, `INSERT INTO global_admin (user_id) VALUES ($1)`, platform)
+	dbfx.Cleanup(t, `DELETE FROM global_admin WHERE user_id = $1`, platform)
+
+	for _, tc := range []struct {
+		name, user     string
+		project, agent bool
+	}{
+		{"member", f.outsider, false, false}, {"workspace-admin", f.outsideAdmin, false, true}, {"project-member", f.insider, true, false}, {"platform-admin", platform, false, false}, {"owner", testUserID, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, item := range []struct {
+				path            string
+				handler         http.HandlerFunc
+				agent, expected string
+			}{
+				{"member-activity", testHandler.GetCompanyMemberActivity, "", f.marker + " secret project"},
+				{"ai-delivery-board", testHandler.GetAiDeliveryBoard, "", f.marker + " secret issue"},
+				{"silicon-board", testHandler.GetSiliconBoard, "", f.marker + " secret issue"},
+				{"silicon-board/agent/" + shared, testHandler.GetSiliconBoardAgent, shared, message},
+				{"silicon-board/agent/" + personal, testHandler.GetSiliconBoardAgent, personal, ""},
+			} {
+				r := newRequestAs(tc.user, http.MethodGet, "/api/company/"+item.path, nil)
+				r.Header.Set("X-Workspace-ID", testWorkspaceID)
+				if item.agent != "" {
+					r = withURLParam(r, "agentId", item.agent)
+				}
+				w := httptest.NewRecorder()
+				middleware.RequireWorkspaceMember(testHandler.Queries)(RequireHumanActor(item.handler)).ServeHTTP(w, r)
+				want := http.StatusOK
+				if item.agent == personal && !tc.agent {
+					want = http.StatusNotFound
+				}
+				if w.Code != want {
+					t.Errorf("%s status %d, want %d", item.path, w.Code, want)
+					continue
+				}
+				body := w.Body.String()
+				if !tc.project {
+					for _, value := range []string{f.projectID, f.secretIssue, f.marker + " secret", task, message} {
+						if strings.Contains(body, value) {
+							t.Errorf("%s returned a restricted project field", item.path)
+							break
+						}
+					}
+				} else if item.expected != "" && !strings.Contains(body, item.expected) {
+					t.Errorf("%s omitted an authorized project field", item.path)
+				}
+				if !tc.agent && (strings.Contains(body, personal) || strings.Contains(body, f.marker+" personal")) {
+					t.Errorf("%s returned a restricted agent", item.path)
+				}
+				if item.path == "silicon-board" && !strings.Contains(body, shared) {
+					t.Error("authorized agent missing")
+				}
+			}
+		})
+	}
+}
+
+func newBoardTeamAgent(t *testing.T, name string) string {
+	t.Helper()
+	id := dbfx.Agent(t, name, testRuntimeID, testutil.Cols{"visibility": "workspace", "permission_mode": "public_to"})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": id, "target_type": "workspace", "target_id": testWorkspaceID})
+	return id
+}
+
+func expectBoardTranscript(t *testing.T, user, agent, task, text string, visible bool) {
+	t.Helper()
+	req := withURLParam(newRequestAs(user, http.MethodGet, "/api/company/silicon-board/agent/"+agent, nil), "agentId", agent)
+	req.Header.Set("X-Workspace-ID", testWorkspaceID)
+	w := httptest.NewRecorder()
+	middleware.RequireWorkspaceMember(testHandler.Queries)(RequireHumanActor(http.HandlerFunc(testHandler.GetSiliconBoardAgent))).ServeHTTP(w, req)
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), text) != visible || strings.Contains(w.Body.String(), task) != visible {
+		t.Errorf("expected transcript visible=%t, status=%d", visible, w.Code)
+	}
+}
+
+func TestBoardVisibilityForPrivateConversation(t *testing.T) {
+	f := newPrivateProjectFixture(t)
+	platform := createPlainMember(t, f.marker+"-admin-viewer@example.test")
+	dbfx.Exec(t, `INSERT INTO global_admin (user_id) VALUES ($1)`, platform)
+	dbfx.Cleanup(t, `DELETE FROM global_admin WHERE user_id = $1`, platform)
+	for _, id := range []string{platform, f.outsideAdmin, f.outsider} {
+		addProjectMemberRow(t, f.projectID, id)
+	}
+
+	for _, projectChat := range []bool{false, true} {
+		t.Run(fmt.Sprintf("project=%t", projectChat), func(t *testing.T) {
+			ownerAgent := newBoardTeamAgent(t, f.marker+" chat")
+			worker := newBoardTeamAgent(t, f.marker+" worker")
+			fields := testutil.Cols{"creator_id": f.insider, "explicitly_created_at": testutil.Raw("now()")}
+			if projectChat {
+				fields["project_id"] = f.projectID
+				fields["is_project_main"] = true
+			}
+			chat := dbfx.ChatSession(t, ownerAgent, fields)
+			parent := dbfx.Task(t, ownerAgent, testutil.Cols{"runtime_id": testRuntimeID, "chat_session_id": chat})
+			task := dbfx.Task(t, worker, testutil.Cols{"runtime_id": testRuntimeID, "chat_session_id": chat, "parent_task_id": parent})
+			text := f.marker + " conversation message"
+			dbfx.Insert(t, "task_message", testutil.Cols{"task_id": task, "seq": 1, "type": "text", "content": text})
+			for _, user := range []string{f.insider, f.outsideAdmin, f.outsider, platform} {
+				expectBoardTranscript(t, user, worker, task, text, user == f.insider)
+			}
+			if projectChat {
+				removeProjectMemberRow(t, f.projectID, f.insider)
+				expectBoardTranscript(t, f.insider, worker, task, text, false)
+				addProjectMemberRow(t, f.projectID, f.insider)
+				expectBoardTranscript(t, f.insider, worker, task, text, true)
+			}
+			dbfx.Exec(t, `UPDATE agent SET permission_mode='private', visibility='private' WHERE id=$1`, ownerAgent)
+			expectBoardTranscript(t, f.insider, worker, task, text, false)
+		})
+	}
+}
+
+func TestBoardVisibilityForDocumentRuns(t *testing.T) {
+	f := newPrivateProjectFixture(t)
+	agent := newBoardTeamAgent(t, f.marker+" document")
+	doc := dbfx.Insert(t, "doc", testutil.Cols{
+		"workspace_id": testWorkspaceID, "title": f.marker + " document", "content": "",
+		"visibility": "private", "owner_id": f.insider,
+		"created_by_id": f.insider, "created_by_type": "member",
+		"updated_by_id": f.insider, "updated_by_type": "member",
+	})
+	task := dbfx.Task(t, agent, testutil.Cols{
+		"runtime_id": testRuntimeID, "doc_id": doc, "doc_thread_id": doc, "doc_comment_id": doc,
+		"originator_user_id": f.outsider, "accountable_user_id": f.outsider, "originator_source": "human",
+		"context": fmt.Sprintf(`{"type":"doc_comment","workspace_id":"%s"}`, testWorkspaceID),
+	})
+	text := f.marker + " document message"
+	dbfx.Insert(t, "task_message", testutil.Cols{"task_id": task, "seq": 1, "type": "text", "content": text})
+	for _, deleted := range []bool{false, true} {
+		viewer := f.insider
+		if deleted {
+			dbfx.Exec(t, `DELETE FROM doc WHERE id=$1`, doc)
+			viewer = f.outsider
+		}
+		for _, user := range []string{f.insider, f.outsideAdmin, f.outsider} {
+			expectBoardTranscript(t, user, agent, task, text, user == viewer)
+		}
+	}
+}
+
+func TestBoardVisibilityForStandaloneRuns(t *testing.T) {
+	f := newPrivateProjectFixture(t)
+	for _, tc := range []struct {
+		kind                   string
+		ctx                    map[string]string
+		visibleToProjectMember bool
+	}{
+		{"quick-create", map[string]string{"type": "quick_create", "workspace_id": testWorkspaceID, "project_id": f.projectID}, true},
+		{"parent", map[string]string{"type": "quick_create", "workspace_id": testWorkspaceID, "parent_issue_id": f.secretIssue}, true},
+		{"workbench", map[string]string{"type": "workbench_assistant", "workspace_id": testWorkspaceID, "requester_user_id": f.insider, "project_id": f.projectID, "prompt": "sample"}, true},
+		{"other-workspace", map[string]string{"type": "quick_create", "workspace_id": f.projectID}, false},
+		{"unresolved", map[string]string{}, false},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			agent := newBoardTeamAgent(t, f.marker+" "+tc.kind)
+			encoded, err := json.Marshal(tc.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := dbfx.Task(t, agent, testutil.Cols{"runtime_id": testRuntimeID, "context": string(encoded)})
+			text := f.marker + " message"
+			dbfx.Insert(t, "task_message", testutil.Cols{"task_id": task, "seq": 1, "type": "text", "content": text})
+			expectBoardTranscript(t, f.insider, agent, task, text, tc.visibleToProjectMember)
+			expectBoardTranscript(t, f.outsideAdmin, agent, task, text, false)
+		})
+	}
+}
+
+func TestBoardVisibilityForHistoricalModelTotals(t *testing.T) {
+	f := newCompanyUsageFixture(t, "historical")
+	runtime := f.adminFx.Runtime(t, "history")
+	// Use a fresh identifier without a current agent record.
+	missing := f.otherID
+	model := "historical-" + f.adminID
+	f.adminFx.InsertNoID(t, "task_usage_hourly", testutil.Cols{
+		"bucket_hour": f.now.Add(-time.Hour), "workspace_id": f.adminID,
+		"runtime_id": runtime, "agent_id": missing, "provider": "example", "model": model,
+		"input_tokens": 73, "task_count": 1, "event_count": 1,
+	}, "workspace_id = $1", f.adminID)
+	for _, user := range []string{f.owner, f.member} {
+		activity := f.activity(t, user, f.adminID, "scope="+f.adminID)
+		ws := companyWorkspaceOf(t, activity, f.adminID)
+		if len(ws.UsageAgents) != 0 {
+			t.Error("unavailable agent in detail rows")
+		}
+		if user == f.owner {
+			if len(ws.Models) != 1 || ws.Models[0].Model != model || ws.Models[0].InputTokens != 73 {
+				t.Error("historical model missing from administrator totals")
+			}
+		} else if len(ws.Models) != 0 {
+			t.Error("unexpected historical agent usage")
+		}
+		w := f.request(t, testHandler.GetAiDeliveryBoard, user, f.adminID, "ai-delivery-board?workspace="+f.adminID)
+		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), model) != (user == f.owner) {
+			t.Errorf("model totals mismatch, status %d", w.Code)
+		}
+	}
+}
+
+func TestBoardVisibilityForRecentMerges(t *testing.T) {
+	f := newPrivateProjectFixture(t)
+	now := dayWindowNow()
+	create := func(number int, title string, issues ...string) {
+		t.Helper()
+		updated := now.Add(-time.Duration(number) * time.Minute)
+		pr := dbfx.Insert(t, "vcs_pull_request", testutil.Cols{
+			"workspace_id": testWorkspaceID, "connection_id": testWorkspaceID, "provider": "gitlab",
+			"repo_owner": "example", "repo_name": f.marker, "pr_number": number,
+			"title": title, "state": "merged", "html_url": "https://example.test/change",
+			"pr_created_at": updated, "pr_updated_at": updated, "merged_at": updated,
+		})
+		for _, id := range issues {
+			dbfx.InsertNoID(t, "issue_vcs_pull_request", testutil.Cols{"issue_id": id, "pull_request_id": pr}, "issue_id=$1 AND pull_request_id=$2", id, pr)
+		}
+	}
+	create(1, "restricted change", f.secretIssue)
+	create(2, "mixed change", f.publicIssue, f.secretIssue)
+	create(3, "public change", f.publicIssue)
+	create(4, "unlinked change")
+	for _, user := range []string{f.insider, f.outsider, f.outsideAdmin} {
+		req := newRequestAs(user, http.MethodGet, "/api/company/ai-delivery-board?period=7d&workspace="+testWorkspaceID, nil)
+		req.Header.Set("X-Workspace-ID", testWorkspaceID)
+		w := httptest.NewRecorder()
+		testHandler.GetAiDeliveryBoard(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("delivery status %d", w.Code)
+		}
+		for _, title := range []string{"restricted change", "mixed change", "public change", "unlinked change"} {
+			allowed := title != "restricted change" || user == f.insider
+			if strings.Contains(w.Body.String(), title) != allowed {
+				t.Errorf("unexpected visibility for %q", title)
+			}
+		}
 	}
 }

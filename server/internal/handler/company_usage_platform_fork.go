@@ -206,7 +206,7 @@ func (h *Handler) loadCompanyComparison(
 	var stats companyComparisonStats
 	var wg sync.WaitGroup
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &stats.runs, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyAgentRun, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyAgentRuns(ctx, db.ListCompanyAgentRunsParams{
+		rows, err := h.Queries.WithTx(platformusage.Totals(tx)).ListCompanyAgentRuns(ctx, db.ListCompanyAgentRunsParams{
 			WorkspaceIds: workspaceIDs, Tz: tz, Since: since, Until: until,
 		})
 		if err != nil {
@@ -245,7 +245,7 @@ func (h *Handler) loadCompanyComparison(
 		return items, nil
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &stats.models, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyModelUsage, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyModelUsage(ctx, db.ListCompanyModelUsageParams{
+		rows, err := h.Queries.WithTx(platformusage.Totals(tx)).ListCompanyModelUsage(ctx, db.ListCompanyModelUsageParams{
 			WorkspaceIds: workspaceIDs, Since: since, Until: until,
 		})
 		if err != nil {
@@ -472,7 +472,7 @@ type companyProjectRow struct {
 // workspaces with their task progress, the same definition as
 // ListCompanyWorkspaceProjectDetails plus the start date.
 func (h *Handler) loadCompanyProjectRows(ctx context.Context, workspaceIDs []pgtype.UUID, today pgtype.Date) ([]companyProjectRow, error) {
-	rows, err := h.DB.Query(ctx, `WITH projects AS (
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `WITH projects AS (
     SELECT p.workspace_id, p.id, p.title, p.status, p.start_date, p.due_date,
            CASE
                WHEN p.lead_type = 'member' THEN COALESCE(u.name, '')

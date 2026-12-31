@@ -11,8 +11,6 @@ export const GUEST_SECTIONS: ReadonlySet<string> = new Set([
   "issues",
   "projects",
   "settings",
-  // VTX-586: the platform-group boards are open to every role, including guests.
-  "boards",
 ]);
 
 export function isGuestSection(segment: string): boolean {

@@ -372,7 +372,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     boardView("platform"),
     Shield,
     label("boards", ($) => $.nav.platform),
-    { ...BOARDS, guest: true },
+    BOARDS,
   ),
   entry(
     "boards_ai_delivery",
@@ -380,7 +380,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     boardView("ai-delivery"),
     Bot,
     label("boards", ($) => $.nav.ai_delivery),
-    { ...BOARDS, guest: true },
+    BOARDS,
   ),
   entry(
     "boards_silicon",
@@ -388,7 +388,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     boardView("silicon"),
     Bot,
     label("boards", ($) => $.nav.silicon),
-    { ...BOARDS, guest: true },
+    BOARDS,
   ),
   entry("boards_delivery", "boards_delivery", boardView("delivery"), Package, label("boards", ($) => $.nav.delivery), BOARDS),
   entry("boards_efficiency", "boards_delivery", boardView("task"), ChartGantt, label("boards", ($) => $.nav.task), BOARDS),

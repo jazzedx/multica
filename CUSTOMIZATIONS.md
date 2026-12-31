@@ -14,6 +14,7 @@ list.
 - `packages/views/boards/task-board/task-delivery-stage-table.tsx` — use the shared muted and faint tones for the stage matrix's empty cells.
 - `packages/views/resources/pages.test.tsx` — verify that the return link uses the board's localized navigation label and retains the activity filters.
 - `packages/views/settings/components/relays-tab.test.tsx` — represent missing timestamps in offline and revoked primary relay samples as the relay schema does.
+- `packages/views/settings/components/code-tab.test.tsx` — supply the code settings navigation hook and link from a single mock regardless of module load order.
 
 ## packages/custom-overview (CUST-3, workspace overview boards)
 
@@ -1847,17 +1848,19 @@ Seams in upstream files:
 
 ## 平台组看板权限（VTX-586）
 
-看板 → 平台下的三个看板（平台管理、AI 协同交付看板、硅基人协作看板）对所有工作区角色开放；平台管理员（`global_admin` / 根）可查看全部工作区数据，其他角色只能查看当前请求工作区的数据。原 `platform_admin_gate` 仍发布但不再拦截入口或接口。
+工作区所有者、管理员和成员可使用平台管理、AI 协同交付、硅基人协作三个看板。仅平台管理员可跨工作区查看汇总，工作区绑定的个人令牌仍限绑定范围。看板遵循访客与机器身份限制，项目、智能体和会话明细保留各自的可见范围。
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/handler/company_admin_workspace.go` | `boardAccess(r)` 解析平台管理员身份与当前工作区成员资格，`filterWorkspacesForAccess` 按身份收窄工作区 | Low，新函数 |
-| `server/internal/handler/company_usage_fork.go` | `GetCompanyAccess` 对所有工作区成员返回 `available=true`；`GetCompanyMemberActivity` 非平台管理员强制 `scope=当前工作区`、忽略公司筛选，平台管理员保持原逻辑 | Medium，权限行为变更 |
-| `server/internal/handler/ai_delivery_board_fork.go`、`silicon_board_fork.go` | 三个看板接口对工作区成员开放；非平台管理员工作区列表/筛选/数据仅当前工作区，请求其他工作区返回 403；硅基人智能体详情校验所属工作区 | Medium，权限行为变更 |
-| `packages/custom-overview/platform-board/use-platform-board-access.ts` | 访问层始终允许，读取 `is_platform_admin` 决定是否展示全工作区筛选 | Low |
-| `packages/custom-overview/{platform-board,ai-delivery-board,silicon-board}` | 非平台管理员隐藏公司/工作区筛选并固定请求当前工作区，补充当前工作区口径文案与权限提示 | Low |
-| `packages/views/feature-map/registry.ts`、`packages/views/layout/guest-sections.ts` | 三个平台看板入口不再受 `platformAdmin` 限制，并对访客开放 | Low |
-| `apps/docs/content/docs/boards{,.zh}.mdx` | 看板权限说明 | Docs only |
+| `server/internal/custom/platformusage/visibility.go`、`visibility_test.go` | 复用智能体列表的权限判断，为看板只读查询统一提供可见的数据。聚合查询仅在指定统计项保留平台汇总范围。 | Medium |
+| `server/internal/handler/company_admin_workspace.go` | `boardAccess(r)` 校验访问身份和工作区成员资格，解析当前请求的可见范围 | High，权限入口 |
+| `server/internal/handler/company_usage_fork.go`、`company_usage_platform_fork.go` | 成员数据、上期对比与项目列表使用相同的范围，仅在允许时返回管理工作区信息 | High，查询接入 |
+| `server/internal/handler/ai_delivery_board_fork.go`、`silicon_board_fork.go` | 工作区筛选、近期合并标题、智能体和会话详情沿用同一个请求范围，按模型汇总保留历史用量 | High，查询接入 |
+| `server/internal/handler/company_usage_fork_test.go`、`silicon_board_fork_test.go` | 校验身份限制、工作区边界、项目及个人信息的授权范围 | Low，测试 |
+| `packages/custom-overview/platform-board/use-platform-board-access.ts` | 仪表盘入口检查通过后，读取 `is_platform_admin` 决定是否展示全工作区筛选 | Low |
+| `packages/custom-overview/{platform-board,ai-delivery-board,silicon-board}` | 非平台管理员隐藏公司和工作区筛选，固定请求当前工作区 | Low |
+| `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/layout/guest-sections.ts` | 入口和页面遵循统一的访客限制 | Low |
+| `apps/docs/content/docs/boards*.mdx` | 各语言看板权限说明 | Docs only |
 
 ## 任务上下文一键导出（VTX-411）
 

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/custom/platformusage"
 	"github.com/multica-ai/multica/server/internal/logger"
 )
 
@@ -262,7 +263,7 @@ func siliconAgentStage(agent siliconAgentRow, task *siliconTaskRow) string {
 
 func (h *Handler) readSiliconIssueCounts(ctx context.Context, since, until time.Time, workspaceIDs []pgtype.UUID) (siliconIssueCounts, error) {
 	var c siliconIssueCounts
-	err := h.DB.QueryRow(ctx, `
+	err := platformusage.Reader(h.DB).QueryRow(ctx, `
 SELECT count(*) FILTER (WHERE status IN ('in_review', 'started_5', 'verify'))::bigint,
        count(*) FILTER (WHERE status = 'in_review')::bigint,
        count(*) FILTER (WHERE status IN ('in_progress', 'started_4'))::bigint,
@@ -275,7 +276,7 @@ WHERE ($3::uuid[] IS NULL OR workspace_id = ANY($3))`, since, until, workspaceID
 
 func (h *Handler) readSiliconTaskCounts(ctx context.Context, since, until time.Time, workspaceIDs []pgtype.UUID) (siliconTaskCounts, error) {
 	var c siliconTaskCounts
-	err := h.DB.QueryRow(ctx, `
+	err := platformusage.Reader(h.DB).QueryRow(ctx, `
 SELECT count(*) FILTER (WHERE t.status = 'running')::bigint,
        count(*) FILTER (WHERE t.status = 'queued')::bigint,
        count(*) FILTER (WHERE t.status = 'completed' AND t.completed_at >= $1 AND t.completed_at < $2)::bigint,
@@ -287,7 +288,7 @@ WHERE ($3::uuid[] IS NULL OR a.workspace_id = ANY($3))`, since, until, workspace
 }
 
 func (h *Handler) readSiliconAgentPool(ctx context.Context, workspaceIDs []pgtype.UUID) ([]siliconAgentRow, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT a.id::text, a.name, COALESCE(a.avatar_url, ''), a.status, a.description, COALESCE(a.model, ''),
        w.name, w.slug, COALESCE(s.id::text, ''), COALESCE(s.name, '')
 FROM agent a
@@ -358,7 +359,7 @@ COALESCE(t.parent_task_id::text, ''), COALESCE(t.delegated_from_task_id::text, '
 w.name, w.slug`
 
 func (h *Handler) readSiliconActiveTasks(ctx context.Context, workspaceIDs []pgtype.UUID) ([]siliconTaskRow, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT `+siliconTaskColumns+`
 FROM agent_task_queue t
 JOIN agent a ON a.id = t.agent_id
@@ -376,7 +377,7 @@ LIMIT 120`, workspaceIDs)
 }
 
 func (h *Handler) readSiliconActiveTaskForAgent(ctx context.Context, agentID string) (*siliconTaskRow, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT `+siliconTaskColumns+`
 FROM agent_task_queue t
 JOIN agent a ON a.id = t.agent_id
@@ -397,7 +398,7 @@ LIMIT 1`, agentID)
 }
 
 func (h *Handler) readSiliconRecentTasks(ctx context.Context, since time.Time, workspaceIDs []pgtype.UUID) ([]siliconTaskRow, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT `+siliconTaskColumns+`
 FROM agent_task_queue t
 JOIN agent a ON a.id = t.agent_id
@@ -418,7 +419,7 @@ func (h *Handler) readSiliconLatestTasks(ctx context.Context, agentIDs []string)
 	if len(agentIDs) == 0 {
 		return []siliconTaskRow{}, nil
 	}
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT DISTINCT ON (t.agent_id) `+siliconTaskColumns+`
 FROM agent_task_queue t
 JOIN agent a ON a.id = t.agent_id
@@ -434,7 +435,7 @@ ORDER BY t.agent_id, t.created_at DESC`, agentIDs)
 }
 
 func (h *Handler) readSiliconRunStats(ctx context.Context, since time.Time, workspaceIDs []pgtype.UUID) (map[string]siliconAgentRunStat, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT t.agent_id::text,
        count(*)::bigint,
        count(*) FILTER (WHERE t.status = 'completed')::bigint,
@@ -471,7 +472,7 @@ func (h *Handler) readSiliconTrajectories(ctx context.Context, taskIDs []string)
 	if len(taskIDs) == 0 {
 		return out, nil
 	}
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT task_id::text, seq, type, COALESCE(tool, ''),
        left(COALESCE(NULLIF(content, ''), NULLIF(output, ''), input::text, ''), 240),
        created_at
@@ -500,7 +501,7 @@ ORDER BY task_id, seq`, taskIDs)
 }
 
 func (h *Handler) readSiliconHandoffEdges(ctx context.Context, since time.Time, workspaceIDs []pgtype.UUID) ([]SiliconBoardEdge, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT child.agent_id::text, parent.agent_id::text, COALESCE(child.handoff_note, '')
 FROM agent_task_queue child
 JOIN agent ca ON ca.id = child.agent_id
@@ -525,7 +526,7 @@ LIMIT 120`, since, workspaceIDs)
 }
 
 func (h *Handler) readSiliconSameIssueEdges(ctx context.Context, since time.Time, workspaceIDs []pgtype.UUID) ([]SiliconBoardEdge, error) {
-	rows, err := h.DB.Query(ctx, `
+	rows, err := platformusage.Reader(h.DB).Query(ctx, `
 SELECT DISTINCT a1.agent_id::text, a2.agent_id::text
 FROM agent_task_queue a1
 JOIN agent ag1 ON ag1.id = a1.agent_id
@@ -640,7 +641,7 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "workspace member required")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(access.view.Context(r.Context()), 20*time.Second)
 	defer cancel()
 
 	tz := h.resolveViewingTZ(r)
@@ -1027,7 +1028,7 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) readSiliconAgentByID(ctx context.Context, id, workspaceID string) (*siliconAgentRow, error) {
 	var row siliconAgentRow
 	var avatar string
-	err := h.DB.QueryRow(ctx, `
+	err := platformusage.Reader(h.DB).QueryRow(ctx, `
 SELECT a.id::text, a.name, COALESCE(a.avatar_url, ''), a.status, a.description, COALESCE(a.model, ''),
        w.name, w.slug, COALESCE(s.id::text, ''), COALESCE(s.name, '')
 FROM agent a
@@ -1076,7 +1077,7 @@ func (h *Handler) GetSiliconBoardAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "agent id is required")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(access.view.Context(r.Context()), 20*time.Second)
 	defer cancel()
 	loc := loadViewingLocation(h.resolveViewingTZ(r))
 	now := dayWindowNow()
