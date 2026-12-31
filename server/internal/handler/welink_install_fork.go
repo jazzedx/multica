@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	"github.com/multica-ai/multica/server/internal/integrations/welink"
 	"github.com/multica-ai/multica/server/internal/logger"
 )
@@ -78,6 +79,9 @@ type WelinkBindingResponse struct {
 	WelinkUserID string  `json:"welink_user_id,omitempty"`
 	Source       string  `json:"source,omitempty"`
 	BoundAt      *string `json:"bound_at,omitempty"`
+	// UpdatedAt is the binding row version; a rebind or re-authorization moves
+	// it so the client can tell a fresh completion from the previous binding.
+	UpdatedAt *string `json:"updated_at,omitempty"`
 	// Available is true when the instance has usable app credentials.
 	Available bool `json:"available"`
 }
@@ -348,6 +352,10 @@ func (h *Handler) welinkBindingResponse(ctx context.Context, userID string) (Wel
 		if binding.BoundAt != nil {
 			s := binding.BoundAt.UTC().Format(time.RFC3339)
 			resp.BoundAt = &s
+		}
+		if binding.UpdatedAt != nil {
+			s := binding.UpdatedAt.UTC().Format(time.RFC3339Nano)
+			resp.UpdatedAt = &s
 		}
 	}
 	inst, err := welink.LoadInstallation(ctx, h.DB, nil)
@@ -889,4 +897,49 @@ h1{font-size:19px;font-weight:600;margin:0 0 8px;line-height:1.4}
 <script src="/api/welink/entry.js"></script>
 </body>
 </html>`
+}
+
+// welinkPersonalConnection presents the member's global WeLink binding as a
+// Connected Apps personal account for the current workspace.
+func (h *Handler) welinkPersonalConnection(ctx context.Context, userID string) (AppConnectionResponse, bool) {
+	if h.ConnectedApps == nil || !h.ConnectedApps.IsWeLinkApp(welinkapp.Slug) {
+		return AppConnectionResponse{}, false
+	}
+	binding, err := welink.LoadBinding(ctx, h.DB, userID)
+	if err != nil {
+		return AppConnectionResponse{}, false
+	}
+	return connectionFromWelink(binding)
+}
+
+// connectionFromWelink presents the member's global WeLink identity binding as
+// a personal Connected Apps account. The binding is user-scoped, so the same
+// account is already connected in every workspace without another scan.
+func connectionFromWelink(binding *welink.UserBinding) (AppConnectionResponse, bool) {
+	if binding == nil {
+		return AppConnectionResponse{}, false
+	}
+	status := ""
+	switch welinkapp.BindingStateOf(binding) {
+	case welinkapp.BindingBound:
+		status = "active"
+	case welinkapp.BindingNeedsFollow:
+		status = "expired"
+	default:
+		return AppConnectionResponse{}, false
+	}
+	connectedAt := ""
+	if binding.BoundAt != nil {
+		connectedAt = binding.BoundAt.UTC().Format(time.RFC3339)
+	}
+	return AppConnectionResponse{
+		ID:          binding.ID,
+		ToolkitSlug: welinkapp.Slug,
+		Status:      status,
+		ConnectedAt: connectedAt,
+		Metadata: &AppConnectionMetadata{
+			Brand:    welinkapp.Slug,
+			AuthMode: binding.Source,
+		},
+	}, true
 }

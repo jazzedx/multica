@@ -18,15 +18,17 @@ import { useUpdateAgentApps } from "@multica/core/connected-apps";
 import { refreshFeaturesOnLockedError } from "@multica/core/billing";
 import { CLI_TOOL_LARK_CLI, resolveRuntimeCLIToolStatus, runtimeListOptions } from "@multica/core/runtimes";
 import { agentListOptions } from "@multica/core/workspace/queries";
-import type { Agent, AgentRuntime, AppAccountScope, AppCatalogEntry, AppsOverview } from "@multica/core/types";
+import type { Agent, AgentRuntime, AppAccessLevel, AppAccountScope, AppCatalogEntry, AppsOverview } from "@multica/core/types";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
-import { agentAppsWith } from "../lib/agent-apps";
+import { useWelinkNotifyT } from "../../welink-notify/i18n";
+
+import { agentAppsWith, defaultAppLevel } from "../lib/agent-apps";
 import { scopeForNewApp } from "../../agents/components/agent-app-status";
 import { useTeamAppAccess } from "../../common/use-team-app-access";
 import { usePaidFeatureErrorMessage } from "../../billing";
 import { appAccountStatus } from "../../common/app-status";
-import { isCLIApp } from "../../common/native-app";
+import { isCLIApp, isPersonalOnlyNativeApp } from "../../common/native-app";
 import { AppStatusLabel } from "./app-status-label";
 import { LarkAgentRuntimeStatus } from "./lark-cli-readiness";
 import { ObjectSection, ObjectSectionCard, ObjectSectionEmpty } from "../../layout/object-page";
@@ -44,6 +46,7 @@ export function AppAgentsCard({
   overview: AppsOverview;
 }) {
   const { t } = useT("settings");
+  const { t: tw } = useWelinkNotifyT();
   const wsId = useWorkspaceId();
   const agents = useQuery(agentListOptions(wsId));
   const isLarkCLI = isCLIApp(slug, entry, overview);
@@ -58,7 +61,9 @@ export function AppAgentsCard({
 
   return (
     <ObjectSection title={t(($) => $.connected_apps.app_page.agents_title)} count={agents.data ? live.length : undefined}>
-      <p className="-mt-1 text-caption text-muted-foreground">{t(($) => $.connected_apps.app_page.agents_description)}</p>
+      <p className="-mt-1 text-caption text-muted-foreground">
+        {slug === "welink" ? tw(($) => $.bind_card.agents_description) : t(($) => $.connected_apps.app_page.agents_description)}
+      </p>
       {agents.isLoading ? (
         <ObjectSectionEmpty description={t(($) => $.connected_apps.loading)} />
       ) : live.length === 0 ? (
@@ -111,12 +116,20 @@ function AgentAppRow({
   canEdit: boolean;
 }) {
   const { t } = useT("settings");
+  const { t: tw } = useWelinkNotifyT();
   const wsId = useWorkspaceId();
   const qc = useQueryClient();
   const update = useUpdateAgentApps(agent.id);
   const teamAccess = useTeamAppAccess(overview);
   const paidFeatureError = usePaidFeatureErrorMessage();
-  const isCLI = isCLIApp(slug, entry, overview);
+  const isLarkCLI = isCLIApp(slug, entry, overview);
+  const personalOnly = isPersonalOnlyNativeApp(slug, overview);
+  const isWelink = slug === "welink";
+  const levelItems = {
+    read: tw(($) => $.app_access_level.read),
+    write: tw(($) => $.app_access_level.write),
+    confirm_writes: tw(($) => $.app_access_level.needs_reauthorization),
+  };
   const current = overview.agent_apps.find((a) => a.agent_id === agent.id && a.toolkit_slug === slug);
   const disabled = !canEdit || update.isPending;
   // A member may give an agent the team account only when the workspace
@@ -140,8 +153,8 @@ function AgentAppRow({
   // The switch and source show the new value at once (the mutation writes it
   // into the overview); the row stays disabled until the save lands so two
   // saves of the same agent's list cannot race.
-  const save = (scope: AppAccountScope | null) => {
-    update.mutate(agentAppsWith(overview, agent.id, slug, scope), {
+  const save = (scope: AppAccountScope | null, level?: AppAccessLevel) => {
+    update.mutate(agentAppsWith(overview, agent.id, slug, scope, level), {
       onError: (e: unknown) => {
         refreshFeaturesOnLockedError(qc, wsId, e);
         toast.error(paidFeatureError(e, e instanceof Error && e.message ? e.message : t(($) => $.connected_apps.app_page.save_failed)));
@@ -152,12 +165,12 @@ function AgentAppRow({
   return (
     <div className="flex items-center gap-3 px-3 py-2">
       <ActorAvatar actorType="agent" actorId={agent.id} size="sm" />
-      <div className={isCLI ? "flex min-w-0 flex-1 flex-col gap-0.5 @lg:flex-row @lg:items-center @lg:gap-3" : "contents"}>
-        <span className={cn("min-w-0 truncate text-body font-medium", isCLI ? "@lg:w-28" : "w-36 shrink-0")}>
+      <div className={personalOnly ? "flex min-w-0 flex-1 flex-col gap-0.5 @lg:flex-row @lg:items-center @lg:gap-3" : "contents"}>
+        <span className={cn("min-w-0 truncate text-body font-medium", personalOnly ? "@lg:w-28" : "w-36 shrink-0")}>
           {agent.name}
         </span>
         <div className="min-w-0 flex-1">
-          {current && isCLI ? (
+          {current && personalOnly ? (
             <span className="text-caption text-muted-foreground">{sourceItems[current.account_scope]}</span>
           ) : current ? (
             <Select
@@ -189,13 +202,38 @@ function AgentAppRow({
           )}
         </div>
       </div>
+      {current && isWelink && (
+        <Select
+          items={levelItems}
+          value={current.level}
+          onValueChange={(value) => value && value !== current.level && save(current.account_scope, value as AppAccessLevel)}
+          disabled={disabled}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-32 shrink-0"
+            aria-label={tw(($) => $.app_access_level.hint)}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="read">{levelItems.read}</SelectItem>
+            <SelectItem value="write">{levelItems.write}</SelectItem>
+            {current.level === "confirm_writes" && (
+              <SelectItem value="confirm_writes" disabled>
+                {levelItems.confirm_writes}
+              </SelectItem>
+            )}
+          </SelectContent>
+        </Select>
+      )}
       {status && readiness && (
         (() => {
-          const tool = isCLI && runtime?.runtime_mode === "local"
+          const tool = isLarkCLI && runtime?.runtime_mode === "local"
             ? resolveRuntimeCLIToolStatus(runtime.metadata, CLI_TOOL_LARK_CLI)
             : null;
           const showLarkRuntimeState =
-            isCLI &&
+            isLarkCLI &&
             status === "connected" &&
             !!runtime &&
             runtime.runtime_mode === "local" &&
@@ -218,7 +256,7 @@ function AgentAppRow({
             <AppStatusLabel
               status={status}
               label={readiness}
-              className={cn("hidden max-w-48 shrink-0 text-caption", isCLI ? "@lg:inline-flex" : "md:inline-flex")}
+              className={cn("hidden max-w-48 shrink-0 text-caption", personalOnly ? "@lg:inline-flex" : "md:inline-flex")}
             />
           );
         })()
@@ -226,7 +264,7 @@ function AgentAppRow({
       <Switch
         checked={!!current}
         disabled={disabled}
-        onCheckedChange={(on) => save(on ? scopeForNewApp(overview, slug, entry?.recommended_scope, teamAccess.canAdd && !isCLI) : null)}
+        onCheckedChange={(on) => save(on ? scopeForNewApp(overview, slug, entry?.recommended_scope, teamAccess.canAdd && !personalOnly) : null, on ? defaultAppLevel(slug) : undefined)}
         aria-label={t(($) => $.connected_apps.app_page.enable, { agent: agent.name, app: appName })}
       />
     </div>

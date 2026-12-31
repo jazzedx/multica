@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/welinkapp"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/inbox"
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
@@ -552,9 +553,14 @@ func (s *Service) addPersonalApp(ctx context.Context, req db.AppActionRequest, a
 	if !has {
 		if _, err := qtx.UpsertAgentApp(ctx, db.UpsertAgentAppParams{
 			WorkspaceID: agent.WorkspaceID, AgentID: agent.ID, ToolkitSlug: slug,
-			AccountScope: ScopePersonal, Level: DefaultLevel(agent.PermissionMode), CreatedBy: actorID,
+			AccountScope: ScopePersonal, Level: DefaultLevelFor(slug, agent.PermissionMode), CreatedBy: actorID,
 		}); err != nil {
 			return err
+		}
+		if slug == welinkapp.Slug {
+			if err := s.weLink.MarkAgentTx(ctx, tx, util.UUIDToString(agent.WorkspaceID), util.UUIDToString(agent.ID)); err != nil {
+				return err
+			}
 		}
 		slugs = append(slugs, slug)
 	}

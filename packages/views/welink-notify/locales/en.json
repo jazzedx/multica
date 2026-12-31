@@ -143,6 +143,8 @@
       "queued": "Queued",
       "sent": "Sent",
       "simulated": "Simulated",
+      "accepted": "Accepted",
+      "sent_unknown": "Sent (mode unknown)",
       "failed": "Failed",
       "expired": "Expired"
     },
@@ -178,8 +180,8 @@
   },
   "not_connected_title": "WeLink is not connected yet",
   "not_connected_description": "Policies can be saved now, but nothing is sent until the WeLink app is connected.",
-  "mock_sender_notice": "Mock upstream: the delivery records below are simulated and are never sent to the real WeLink.",
-  "real_sender_notice": "Real upstream: delivery records come from the WeLink notification center.",
+  "mock_sender_notice": "Current sender mode is mock upstream: notifications sent from now on are not delivered to the real WeLink. Earlier records below keep their per-row status and sender mode.",
+  "real_sender_notice": "Current sender mode is real upstream: notifications sent from now on are delivered to WeLink. Earlier records below keep their per-row status and sender mode.",
   "bind_card": {
     "title": "WeLink notifications",
     "status_needs_follow": "Delivery failed before",
@@ -210,7 +212,46 @@
     "personal_account": "Personal account",
     "connect_card": "Connect",
     "tab_scan": "Scan to bind",
-    "tab_employee": "Bind with employee number"
+    "tab_employee": "Bind with employee number",
+    "unbind_title": "Unbind WeLink account",
+    "unbind_description": "Unbinding removes your WeLink identity from every workspace. Personal system notifications (operations alerts, blocked tasks), agent notifications and automations that rely on this binding stop until you bind again. Removing an agent's WeLink authorization only affects that agent.",
+    "unbind_confirm": "Unbind",
+    "unbind_cancel": "Cancel",
+    "unbind_scope_warning": "Affects all workspaces",
+    "account_hint": "Your WeLink identity is shared by every workspace; binding once is enough. Binding does not authorize all agents.",
+    "team_coming_soon_hint": "WeLink uses your personal identity, so there is no team account.",
+    "connect_dialog_loading": "Preparing the QR code…",
+    "connect_dialog_retry": "Retry",
+    "connect_dialog_unavailable": "The WeLink app is not configured yet. Ask a platform administrator to configure it.",
+    "auth_source_oauth": "Bound by scan",
+    "auth_source_employee_no": "Bound by employee number",
+    "auth_source_lightapp": "Bound in WeLink",
+    "delivery_status_title": "Delivery",
+    "rebind": "Rebind",
+    "rebind_warning": "You already have a WeLink binding. Completing the scan or employee-number step replaces it for every workspace, including personal system notifications, agent notifications and automations. Cancelling or failing keeps the current binding.",
+    "accounts_description": "WeLink uses your personal identity shared across workspaces. Binding confirms who you are; it does not authorize every agent.",
+    "agents_description": "The switch and read-only / allow-sending level apply only to the selected agent in this workspace. Removing this authorization does not unbind your personal account.",
+    "impact_scope_note": "Only associations visible in this workspace are listed; other workspaces are not queried.",
+    "no_visible_agents": "No associations are visible in this workspace. Other workspaces are not queried, so agents or automations there may still depend on this binding.",
+    "impact_failed": "Could not load the associations in this workspace; this does not mean no agent is using WeLink."
+  },
+  "delivery_status": {
+    "queued": "Queued",
+    "retrying": "Retrying",
+    "simulated": "Simulated",
+    "accepted": "Accepted",
+    "sent_unknown": "Sent (mode unknown)",
+    "failed": "Failed",
+    "expired": "Expired",
+    "unknown": "Unknown",
+    "accepted_hint": "WeLink has received the notification; whether the user has read it cannot be determined."
+  },
+  "app_access_level": {
+    "read": "Read-only",
+    "write": "Allow sending",
+    "needs_reauthorization": "Needs re-authorization",
+    "hint": "Read-only lets agents query delivery state; sending needs explicit authorization.",
+    "legacy_hint": "The old confirmation setting no longer grants sending. Choose “Allow sending” to re-authorize."
   },
   "triggers": {
     "critical": "Critical alert",
@@ -227,5 +268,12 @@
     "ops_alert": "From the ops board, triggered within a 60s sample cycle",
     "blocked_task": "From the workspace task board, triggered when a task is blocked",
     "agent_notification": "Sent by an agent through the WeLink MCP to the initiating member"
+  },
+  "capabilities": {
+    "query_title": "Query delivery status",
+    "query_detail": "Only your own deliveries in the current workspace.",
+    "send_title": "Send notification",
+    "send_detail": "Only to the trusted initiating member's own WeLink account.",
+    "note": "Read-only by default; sending needs an explicit authorization. WeLink does not read chat history."
   }
 }

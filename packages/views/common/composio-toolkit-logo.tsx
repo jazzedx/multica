@@ -11,6 +11,7 @@ import { NexusMark } from "../settings/components/nexus-mark";
 import { OnesMark } from "../settings/components/ones-mark";
 import { ReviewBoardMark } from "../settings/components/review-board-mark";
 import { SonarQubeMark } from "../settings/components/sonarqube-mark";
+import { WELINK_LOGO_DATA_URI } from "../apps/components/welink-logo";
 
 const COMPOSIO_LOGO_BASE_URL = "https://logos.composio.dev/api";
 
@@ -146,6 +147,19 @@ export function ComposioToolkitLogo({
 
   if (normalizedSlug === "devops") {
     return <DevOpsMark className={cn("h-8 w-8 shrink-0 object-contain", className)} />;
+  }
+
+  // WeLink reuses the 256x256 "We" asset from VTX-503 (welink-logo.ts) so the
+  // app directory, detail, agent settings, add dialog, task apps and binding
+  // card all show the same sharp icon without a remote placeholder.
+  if (normalizedSlug === "welink") {
+    return (
+      <img
+        src={WELINK_LOGO_DATA_URI}
+        alt=""
+        className={cn("h-8 w-8 shrink-0 rounded-xs object-contain", className)}
+      />
+    );
   }
 
   const imgClassName = cn("h-8 w-8 shrink-0 rounded-xs bg-muted object-contain", className);

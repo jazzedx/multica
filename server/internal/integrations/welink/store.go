@@ -22,6 +22,20 @@ type DBTX interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+// upstreamModeOf returns the mode a queue row was created under, or nil when
+// the sender is disabled and no mode was chosen. An empty mode defaults to
+// mock, matching Config.withDefaults and the handler's sender-mode default.
+func upstreamModeOf(cfg Config) any {
+	switch cfg.UpstreamMode {
+	case ModeReal:
+		return string(ModeReal)
+	case "", ModeMock:
+		return string(ModeMock)
+	default:
+		return nil
+	}
+}
+
 // Workspace names the workspace an event belongs to. Name fills the
 // template's {工作区}; when empty Enqueue loads it from the workspace row.
 type Workspace struct {
@@ -213,16 +227,16 @@ func Enqueue(ctx context.Context, db DBTX, cfg Config, ws Workspace, in EventInp
 		tag, err := db.Exec(ctx, `
 			INSERT INTO welink_push_queue (
 				workspace_id, event, event_ref, policy_id, recipient_kind, recipient_id,
-				payload, status, next_attempt_at, expires_at, created_at, updated_at
+				payload, status, next_attempt_at, expires_at, upstream_mode, created_at, updated_at
 			)
-			SELECT $1, $2, $3, $4, $5, $6, $7::jsonb, 'pending', $8, $9, $8, $8
+			SELECT $1, $2, $3, $4, $5, $6, $7::jsonb, 'pending', $8, $9, $11, $8, $8
 			WHERE NOT EXISTS (
 				SELECT 1 FROM welink_push_queue
 				WHERE workspace_id = $1 AND event = $2 AND event_ref = $3 AND recipient_kind = $5 AND recipient_id = $6
 				  AND created_at > $10
 			)`,
 			ws.ID, in.Event, in.EventRef, matched.id, kind, recipientID,
-			string(payload), in.Now, expiresAt, cutoff)
+			string(payload), in.Now, expiresAt, cutoff, upstreamModeOf(cfg))
 		if err != nil {
 			return created, err
 		}
@@ -615,6 +629,13 @@ func (w *Worker) markNeedsFollow(ctx context.Context, userID string, now time.Ti
 	return err
 }
 
+func (w *Worker) upstreamMode() string {
+	if w.Sender == nil {
+		return ""
+	}
+	return string(w.Sender.Config().UpstreamMode)
+}
+
 func (w *Worker) recordSent(ctx context.Context, row QueueRow, now time.Time, result Result, attempts int) error {
 	if _, err := w.DB.Exec(ctx, `
 		UPDATE welink_push_queue
@@ -625,9 +646,9 @@ func (w *Worker) recordSent(ctx context.Context, row QueueRow, now time.Time, re
 	_, err := w.DB.Exec(ctx, `
 		INSERT INTO welink_delivery_log (
 			queue_id, workspace_id, event, recipient_id, recipient_kind,
-			status, code, attempts, delivered_at, created_at
-		) VALUES ($1, $2, $3, $4, $5, 'sent', $6, $7, $8, $8)`,
-		row.ID, row.WorkspaceID, row.Event, row.RecipientID, row.RecipientKind, result.Code, attempts, now)
+			status, code, attempts, delivered_at, upstream_mode, created_at
+		) VALUES ($1, $2, $3, $4, $5, 'sent', $6, $7, $8, $9, $8)`,
+		row.ID, row.WorkspaceID, row.Event, row.RecipientID, row.RecipientKind, result.Code, attempts, now, w.upstreamMode())
 	return err
 }
 
@@ -644,9 +665,9 @@ func (w *Worker) recordFailed(ctx context.Context, row QueueRow, now time.Time, 
 	_, err := w.DB.Exec(ctx, `
 		INSERT INTO welink_delivery_log (
 			queue_id, workspace_id, event, recipient_id, recipient_kind,
-			status, code, err_msg, attempts, created_at
-		) VALUES ($1, $2, $3, $4, $5, 'failed', $6, $7, $8, $9)`,
-		row.ID, row.WorkspaceID, row.Event, row.RecipientID, row.RecipientKind, code, errMsg, attempts, now)
+			status, code, err_msg, attempts, upstream_mode, created_at
+		) VALUES ($1, $2, $3, $4, $5, 'failed', $6, $7, $8, $9, $10)`,
+		row.ID, row.WorkspaceID, row.Event, row.RecipientID, row.RecipientKind, code, errMsg, attempts, w.upstreamMode(), now)
 	return err
 }
 
@@ -660,9 +681,9 @@ func (w *Worker) recordExpired(ctx context.Context, row QueueRow, now time.Time,
 	_, err := w.DB.Exec(ctx, `
 		INSERT INTO welink_delivery_log (
 			queue_id, workspace_id, event, recipient_id, recipient_kind,
-			status, code, err_msg, attempts, created_at
-		) VALUES ($1, $2, $3, $4, $5, 'expired', $6, $7, $8, $9)`,
-		row.ID, row.WorkspaceID, row.Event, row.RecipientID, row.RecipientKind, code, errMsg, attempts, now)
+			status, code, err_msg, attempts, upstream_mode, created_at
+		) VALUES ($1, $2, $3, $4, $5, 'expired', $6, $7, $8, $9, $10)`,
+		row.ID, row.WorkspaceID, row.Event, row.RecipientID, row.RecipientKind, code, errMsg, attempts, w.upstreamMode(), now)
 	return err
 }
 
@@ -676,9 +697,9 @@ func (w *Worker) recordRetry(ctx context.Context, row QueueRow, now, next time.T
 	_, err := w.DB.Exec(ctx, `
 		INSERT INTO welink_delivery_log (
 			queue_id, workspace_id, event, recipient_id, recipient_kind,
-			status, code, err_msg, attempts, next_attempt_at, created_at
-		) VALUES ($1, $2, $3, $4, $5, 'retrying', $6, $7, $8, $9, $10)`,
-		row.ID, row.WorkspaceID, row.Event, row.RecipientID, row.RecipientKind, result.Code, result.ErrMsg, attempts, next, now)
+			status, code, err_msg, attempts, next_attempt_at, upstream_mode, created_at
+		) VALUES ($1, $2, $3, $4, $5, 'retrying', $6, $7, $8, $9, $10, $11)`,
+		row.ID, row.WorkspaceID, row.Event, row.RecipientID, row.RecipientKind, result.Code, result.ErrMsg, attempts, next, w.upstreamMode(), now)
 	return err
 }
 
@@ -792,12 +813,12 @@ func EnqueueAgentNotification(ctx context.Context, db DBTX, cfg Config, in Agent
 		INSERT INTO welink_push_queue (
 			workspace_id, event, event_ref, recipient_kind, recipient_id,
 			payload, status, next_attempt_at, expires_at,
-			source, agent_id, task_id, initiator_user_id, idempotency_key,
+			source, agent_id, task_id, initiator_user_id, idempotency_key, upstream_mode,
 			created_at, updated_at
 		) VALUES (
 			$1, $2, $3, 'dm', $4::text,
 			$5::jsonb, 'pending', $6, $7,
-			'agent', $8::uuid, $9::uuid, $4::uuid, $3::text,
+			'agent', $8::uuid, $9::uuid, $4::uuid, $3::text, $10,
 			$6, $6
 		)
 		ON CONFLICT (workspace_id, event_ref, recipient_kind, recipient_id)
@@ -806,7 +827,7 @@ func EnqueueAgentNotification(ctx context.Context, db DBTX, cfg Config, in Agent
 		RETURNING id::text, status`,
 		in.WorkspaceID, EventAgentNotification, key, in.RecipientUserID,
 		string(payload), in.Now, in.Now.Add(ttl),
-		in.AgentID, in.TaskID).Scan(&result.ID, &result.Status)
+		in.AgentID, in.TaskID, upstreamModeOf(cfg)).Scan(&result.ID, &result.Status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, findErr := findAgentNotification(ctx, db, in.WorkspaceID, key, in.RecipientUserID)
 		if findErr != nil {
@@ -843,11 +864,15 @@ func findAgentNotification(ctx context.Context, db DBTX, workspaceID, key, recip
 
 // AgentDelivery is one agent notification's current queue state plus the latest
 // delivery-log result. It is scoped to the workspace and initiating member.
+// Mode is the upstream mode recorded for this delivery (the latest attempt's
+// mode, or the mode configured when it was queued); empty means unknown, for
+// example a row written before the mode was persisted.
 type AgentDelivery struct {
 	ID            string
 	Status        string
 	Code          string
 	LastError     string
+	Mode          string
 	Attempts      int
 	NextAttemptAt *time.Time
 	DeliveredAt   *time.Time
@@ -863,10 +888,11 @@ func GetAgentNotification(ctx context.Context, db DBTX, workspaceID, initiatorUs
 	var nextAt, deliveredAt *time.Time
 	err := db.QueryRow(ctx, `
 		SELECT q.id::text, q.status, q.attempts, COALESCE(q.last_error, ''),
-		       COALESCE(l.code, ''), q.next_attempt_at, l.delivered_at, q.created_at, q.updated_at
+		       COALESCE(l.code, ''), COALESCE(l.upstream_mode, q.upstream_mode, ''),
+		       q.next_attempt_at, l.delivered_at, q.created_at, q.updated_at
 		FROM welink_push_queue q
 		LEFT JOIN LATERAL (
-			SELECT code, delivered_at
+			SELECT code, delivered_at, upstream_mode
 			FROM welink_delivery_log dl
 			WHERE dl.queue_id = q.id
 			ORDER BY dl.created_at DESC, dl.id DESC
@@ -876,7 +902,7 @@ func GetAgentNotification(ctx context.Context, db DBTX, workspaceID, initiatorUs
 		  AND q.source = 'agent' AND q.initiator_user_id = $4`,
 		deliveryID, workspaceID, EventAgentNotification, initiatorUserID).Scan(
 		&out.ID, &out.Status, &out.Attempts, &out.LastError,
-		&out.Code, &nextAt, &deliveredAt, &out.CreatedAt, &out.UpdatedAt)
+		&out.Code, &out.Mode, &nextAt, &deliveredAt, &out.CreatedAt, &out.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

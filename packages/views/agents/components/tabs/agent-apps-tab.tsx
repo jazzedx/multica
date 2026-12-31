@@ -8,6 +8,13 @@ import { toast } from "sonner";
 import { AlertTriangle, Loader2, Lock, Plug, User, Users } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Switch } from "@multica/ui/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@multica/ui/components/ui/select";
 import { useWorkspaceId } from "@multica/core/hooks";
 import {
   agentAppsOptions,
@@ -22,13 +29,16 @@ import { cn } from "@multica/ui/lib/utils";
 import type {
   Agent,
   AgentApp,
+  AppAccessLevel,
   AppAccountScope,
   AppCatalogEntry,
 } from "@multica/core/types";
 import { appAccountStatus } from "../../../common/app-status";
+import { defaultAppLevel } from "../../../apps/lib/agent-apps";
+import { useWelinkNotifyT } from "../../../welink-notify/i18n";
 import { ComposioToolkitLogo } from "../../../common/composio-toolkit-logo";
 import { ConnectAppDialog } from "../../../common/connect-app-dialog";
-import { isCLIApp } from "../../../common/native-app";
+import { isPersonalOnlyNativeApp } from "../../../common/native-app";
 import { SavedAppRestriction } from "../../../common/saved-app-restriction";
 import { AppLink } from "../../../navigation";
 import { PaidFeatureNotice, usePaidFeatureErrorMessage } from "../../../billing";
@@ -43,6 +53,7 @@ const SCOPES: readonly AppAccountScope[] = ["team", "personal"];
 export function AgentAppsTab({ agent }: { agent: Agent }) {
   const { t } = useT("agents");
   const { t: ts } = useT("settings");
+  const { t: tw } = useWelinkNotifyT();
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
   const appsQuery = useQuery(agentAppsOptions(wsId, agent.id));
@@ -150,12 +161,18 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
             const app = apps.find((item) => item.toolkit_slug === slug);
             const entry = appBySlug.get(slug);
             const name = entry?.name || slug;
-            const isCLI = isCLIApp(slug, entry, overview.data);
-            const hasTeam = !isCLI && connected.has(`team:${slug}`);
+            const personalOnly = isPersonalOnlyNativeApp(slug, overview.data);
+            const isWelink = slug === "welink";
+            const levelItems = {
+              read: tw(($) => $.app_access_level.read),
+              write: tw(($) => $.app_access_level.write),
+              confirm_writes: tw(($) => $.app_access_level.needs_reauthorization),
+            };
+            const hasTeam = !personalOnly && connected.has(`team:${slug}`);
             const hasPersonal = connected.has(`personal:${slug}`);
-            const availableScopes = SCOPES.filter((scope) => (scope !== "team" || !isCLI) && connected.has(`${scope}:${slug}`));
-            const canUseTeam = !isCLI && (canAddTeam || app?.account_scope === "team");
-            const defaultScope = scopeForNewApp(overview.data, slug, entry?.recommended_scope, canAddTeam && !isCLI);
+            const availableScopes = SCOPES.filter((scope) => (scope !== "team" || !personalOnly) && connected.has(`${scope}:${slug}`));
+            const canUseTeam = !personalOnly && (canAddTeam || app?.account_scope === "team");
+            const defaultScope = scopeForNewApp(overview.data, slug, entry?.recommended_scope, canAddTeam && !personalOnly);
             const scope = app?.account_scope ?? defaultScope;
             const accountStatus = appAccountStatus(overview.data, scope, slug);
             const isConnected = accountStatus === "connected";
@@ -234,12 +251,42 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
                     disabled={update.isPending || (!app && !canEnable)}
                     aria-label={t(($) => $.tab_body.connected_apps.enable, { app: name })}
                     onCheckedChange={(checked) => {
-                      if (checked && canEnable) save([...apps, { agent_id: agent.id, toolkit_slug: slug, account_scope: defaultScope, level: "write" }]);
+                      if (checked && canEnable) save([...apps, { agent_id: agent.id, toolkit_slug: slug, account_scope: defaultScope, level: defaultAppLevel(slug) }]);
                       else if (!checked && app) save(apps.filter((item) => item.toolkit_slug !== slug));
                     }}
                   />
                 </div>
-                {app?.level === "read" && (
+                {app && isWelink && (
+                  <div className="flex w-full flex-wrap items-center gap-2">
+                    <Select
+                      items={levelItems}
+                      value={app.level}
+                      disabled={update.isPending || entry?.allowed === false}
+                      onValueChange={(value) => {
+                        if (value && value !== app.level && !update.isPending) patch(slug, { level: value as AppAccessLevel });
+                      }}
+                    >
+                      <SelectTrigger size="sm" className="w-36" aria-label={tw(($) => $.app_access_level.hint)}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="read">{levelItems.read}</SelectItem>
+                        <SelectItem value="write">{levelItems.write}</SelectItem>
+                        {app.level === "confirm_writes" && (
+                          <SelectItem value="confirm_writes" disabled>
+                            {levelItems.confirm_writes}
+                          </SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                    <p className="min-w-0 flex-1 text-caption text-muted-foreground">
+                      {app.level === "confirm_writes"
+                        ? tw(($) => $.app_access_level.legacy_hint)
+                        : tw(($) => $.app_access_level.hint)}
+                    </p>
+                  </div>
+                )}
+                {app && !isWelink && app.level === "read" && (
                   <div className="w-full">
                     <SavedAppRestriction
                       kind="agent"

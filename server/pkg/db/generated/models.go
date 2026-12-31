@@ -316,6 +316,7 @@ type AppToolCall struct {
 	Error              pgtype.Text        `json:"error"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	MeteredPeriodStart pgtype.Timestamptz `json:"metered_period_start"`
+	ResultRef          pgtype.Text        `json:"result_ref"`
 }
 
 type AppToolCallQuotaPeriod struct {
@@ -3234,6 +3235,19 @@ type WeixinLoginSession struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
+type WelinkAgentMigration struct {
+	AgentID     pgtype.UUID        `json:"agent_id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	MigratedAt  pgtype.Timestamptz `json:"migrated_at"`
+}
+
+type WelinkAppCallDelivery struct {
+	AppToolCallID pgtype.UUID        `json:"app_tool_call_id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	DeliveryID    pgtype.UUID        `json:"delivery_id"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type WelinkDeliveryLog struct {
 	ID            pgtype.UUID        `json:"id"`
 	QueueID       pgtype.UUID        `json:"queue_id"`
@@ -3249,6 +3263,7 @@ type WelinkDeliveryLog struct {
 	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
 	DeliveredAt   pgtype.Timestamptz `json:"delivered_at"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpstreamMode  pgtype.Text        `json:"upstream_mode"`
 }
 
 type WelinkInstallation struct {
@@ -3268,6 +3283,9 @@ type WelinkNotifyGroup struct {
 	MemberIds   []byte             `json:"member_ids"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	Roster      []byte             `json:"roster"`
+	AtAccounts  []byte             `json:"at_accounts"`
+	WebhookUrl  string             `json:"webhook_url"`
 }
 
 type WelinkNotifyPolicy struct {
@@ -3297,21 +3315,27 @@ type WelinkNotifyTemplate struct {
 }
 
 type WelinkPushQueue struct {
-	ID            pgtype.UUID        `json:"id"`
-	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
-	Event         string             `json:"event"`
-	EventRef      string             `json:"event_ref"`
-	PolicyID      pgtype.UUID        `json:"policy_id"`
-	RecipientKind string             `json:"recipient_kind"`
-	RecipientID   string             `json:"recipient_id"`
-	Payload       []byte             `json:"payload"`
-	Status        string             `json:"status"`
-	Attempts      int32              `json:"attempts"`
-	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
-	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
-	LastError     pgtype.Text        `json:"last_error"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	Event           string             `json:"event"`
+	EventRef        string             `json:"event_ref"`
+	PolicyID        pgtype.UUID        `json:"policy_id"`
+	RecipientKind   string             `json:"recipient_kind"`
+	RecipientID     string             `json:"recipient_id"`
+	Payload         []byte             `json:"payload"`
+	Status          string             `json:"status"`
+	Attempts        int32              `json:"attempts"`
+	NextAttemptAt   pgtype.Timestamptz `json:"next_attempt_at"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	LastError       pgtype.Text        `json:"last_error"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	Source          string             `json:"source"`
+	AgentID         pgtype.UUID        `json:"agent_id"`
+	TaskID          pgtype.UUID        `json:"task_id"`
+	InitiatorUserID pgtype.UUID        `json:"initiator_user_id"`
+	IdempotencyKey  pgtype.Text        `json:"idempotency_key"`
+	UpstreamMode    pgtype.Text        `json:"upstream_mode"`
 }
 
 type WelinkUserBinding struct {

@@ -31,11 +31,13 @@ const (
 
 // UserBinding is one member's WeLink identity binding.
 type UserBinding struct {
+	ID           string
 	UserID       string
 	WelinkUserID string
 	Source       string
 	Status       string
 	BoundAt      *time.Time
+	UpdatedAt    *time.Time
 }
 
 // LoadInstallation reads the instance-wide WeLink app row and opens its
@@ -110,11 +112,11 @@ func UnbindUser(ctx context.Context, db DBTX, userID string, now time.Time) erro
 func LoadBinding(ctx context.Context, db DBTX, userID string) (*UserBinding, error) {
 	var b UserBinding
 	var welinkUserID *string
-	var boundAt *time.Time
+	var boundAt, updatedAt *time.Time
 	err := db.QueryRow(ctx, `
-		SELECT user_id::text, welink_user_id, source, status, bound_at
+		SELECT id::text, user_id::text, welink_user_id, source, status, bound_at, updated_at
 		FROM welink_user_binding
-		WHERE user_id = $1`, userID).Scan(&b.UserID, &welinkUserID, &b.Source, &b.Status, &boundAt)
+		WHERE user_id = $1`, userID).Scan(&b.ID, &b.UserID, &welinkUserID, &b.Source, &b.Status, &boundAt, &updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -125,5 +127,6 @@ func LoadBinding(ctx context.Context, db DBTX, userID string) (*UserBinding, err
 		b.WelinkUserID = strings.TrimSpace(*welinkUserID)
 	}
 	b.BoundAt = boundAt
+	b.UpdatedAt = updatedAt
 	return &b, nil
 }

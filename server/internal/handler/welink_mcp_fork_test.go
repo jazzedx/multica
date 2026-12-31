@@ -505,6 +505,13 @@ func TestWelinkMCP_RetryTimeoutFailureAndExpiry(t *testing.T) {
 	if bindingStatus != welink.BindingStatusNeedsFollow {
 		t.Fatalf("binding status = %s, want needs_follow", bindingStatus)
 	}
+	// needs_follow refuses send with recovery guidance; the query still shows the failed delivery.
+	if isErr, got = welinkMCPToolCall(t, token, welinkmcp.ToolSendNotification, map[string]any{"title": "需关注", "content": "先恢复绑定"}); !isErr || got["code"] != "welink_needs_follow" {
+		t.Fatalf("needs_follow send = %v %v", isErr, got)
+	}
+	if err := welink.UpsertBinding(ctx, testPool, f.alice, "wl-alice", "oauth", time.Now()); err != nil {
+		t.Fatal(err)
+	}
 
 	// A later notification expires when its TTL passes without delivery.
 	isErr, sent = welinkMCPToolCall(t, token, welinkmcp.ToolSendNotification, map[string]any{"title": "过期", "content": "等待过期"})

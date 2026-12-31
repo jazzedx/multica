@@ -1,4 +1,9 @@
-import type { AppAccountScope, AppsOverview, UpdateAgentAppsRequest } from "@multica/core/types";
+import type { AppAccessLevel, AppAccountScope, AppsOverview, UpdateAgentAppsRequest } from "@multica/core/types";
+
+/** WeLink starts read-only: sending is an explicit grant (VTX-577). */
+export function defaultAppLevel(slug: string): AppAccessLevel {
+  return slug === "welink" ? "read" : "write";
+}
 
 /**
  * An agent's full app list with one app set to `scope`, or removed when
@@ -10,6 +15,7 @@ export function agentAppsWith(
   agentId: string,
   slug: string,
   scope: AppAccountScope | null,
+  level?: AppAccessLevel,
 ): UpdateAgentAppsRequest {
   const current = overview.agent_apps.filter((a) => a.agent_id === agentId);
   const existing = current.find((a) => a.toolkit_slug === slug);
@@ -20,7 +26,11 @@ export function agentAppsWith(
     level: a.level,
   }));
   if (scope) {
-    apps.push({ toolkit_slug: slug, account_scope: scope, level: existing?.level ?? "write" });
+    apps.push({
+      toolkit_slug: slug,
+      account_scope: scope,
+      level: level ?? existing?.level ?? defaultAppLevel(slug),
+    });
   }
   return { apps };
 }
