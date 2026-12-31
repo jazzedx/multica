@@ -164,7 +164,7 @@ export function AiDeliveryBoardPage() {
     body = (
       <div
         data-testid="board-scroll"
-        className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
       >
         <div
           data-testid="board-content"
