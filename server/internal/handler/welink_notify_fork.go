@@ -38,9 +38,10 @@ const (
 	welinkBindingUnbound     = "unbound"
 	welinkBindingNeedsFollow = "needs_follow"
 
-	// welinkAccessWrite is the access level for a platform administrator;
-	// welinkAccessRead for a workspace admin, who sees only their own
-	// workspace.
+	// welinkAccessWrite is the access level for a caller who may change the
+	// target workspace's notification settings: a platform administrator, or
+	// the target workspace's owner / admin. welinkAccessRead is a caller who
+	// may only view them.
 	welinkAccessWrite = "write"
 	welinkAccessRead  = "read"
 )
@@ -150,8 +151,8 @@ type WelinkNotifyDelivery = welinklog.Delivery
 
 // WelinkNotifyConfigResponse is GET /api/welink/notify/config.
 type WelinkNotifyConfigResponse struct {
-	// Access is "write" for a platform administrator, "read" for a workspace
-	// admin reading their own workspace.
+	// Access is "write" for a platform administrator or the target workspace's
+	// owner / admin, "read" for a caller who may only view the settings.
 	Access                string                     `json:"access"`
 	IsGlobalAdmin         bool                       `json:"is_global_admin"`
 	CanManageGlobalAdmins bool                       `json:"can_manage_global_admins"`
@@ -229,8 +230,10 @@ type welinkNotifyAccess struct {
 
 // welinkNotifyAccess resolves what the caller may do with a workspace's
 // WeLink notification config: a platform administrator may read and write any
-// workspace, a workspace admin may read only their own workspace, everyone
-// else is refused.
+// workspace; the target workspace's owner or admin may read and write that
+// workspace only; everyone else (plain members, guests, non-members) is
+// refused. The workspace role is checked against the requested target
+// workspace, so a role held in another workspace grants nothing here.
 func (h *Handler) welinkNotifyAccess(r *http.Request, workspaceID string) (welinkNotifyAccess, error) {
 	var access welinkNotifyAccess
 	userID := requestUserID(r)
@@ -245,9 +248,9 @@ func (h *Handler) welinkNotifyAccess(r *http.Request, workspaceID string) (welin
 	}
 	access.IsPlatformAdmin = platformAdmin
 	access.CanManagePlatformAdmins = store.CanManage(userID)
-	access.CanWrite = platformAdmin
-	if access.CanWrite {
+	if platformAdmin {
 		access.CanRead = true
+		access.CanWrite = true
 		return access, nil
 	}
 	member, err := h.getWorkspaceMember(ctx, userID, workspaceID)
@@ -258,6 +261,7 @@ func (h *Handler) welinkNotifyAccess(r *http.Request, workspaceID string) (welin
 		return access, err
 	}
 	access.CanRead = roleAllowed(member.Role, "owner", "admin")
+	access.CanWrite = access.CanRead
 	return access, nil
 }
 
@@ -672,9 +676,10 @@ func decodeWelinkRoster(raw []byte) []welink.RosterMember {
 }
 
 // GetWelinkNotifyConfig returns everything the WeLink notification page needs
-// for one workspace: the caller's access, the workspace selector (for a global
-// writer), the saved policies, the members with their binding state and the
-// (empty, in A-1) delivery log. 403 when the caller may not read it at all.
+// for one workspace: the caller's access, the workspace selector (every
+// workspace for a platform administrator, the requested one otherwise), the
+// saved policies, the members with their binding state and the (empty, in
+// A-1) delivery log. 403 when the caller may not read it at all.
 func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) {
 	workspaceID := r.URL.Query().Get("workspace_id")
 	if workspaceID == "" {
@@ -743,7 +748,10 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 		resp.Installation = install
 	}
 
-	if access.CanWrite {
+	// Only a platform administrator may enumerate every workspace; a
+	// workspace owner / admin sees the one workspace they were granted access
+	// to. Write access alone does not widen the workspace list.
+	if access.IsPlatformAdmin {
 		workspaces, err := h.listWelinkNotifyWorkspaces(ctx)
 		if err != nil {
 			if writeQueryCancellation(w, r, err) {
@@ -991,9 +999,12 @@ func (h *Handler) welinkNotifyMembers(ctx context.Context, workspaceID string) (
 
 // SaveWelinkNotifyPolicies replaces a workspace's policies: every submitted
 // policy row is inserted (keeping its id when given), rows left out are
-// removed. An empty row list clears the workspace's policies. Only a platform
-// administrator may write. Legacy min_level / recipient_ids rows from the
-// pre-rebuild page are translated into a condition and single-member groups.
+// removed. An empty row list clears the workspace's policies. A platform
+// administrator or the workspace's owner / admin may write. A policy id that
+// does not belong to the target workspace is refused so a save can never
+// touch another workspace's rows. Legacy min_level / recipient_ids rows from
+// the pre-rebuild page are translated into a condition and single-member
+// groups.
 func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Request) {
 	var req SaveWelinkNotifyPoliciesRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1040,6 +1051,40 @@ func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Reques
 				return
 			}
 			keepIDs = append(keepIDs, input.ID)
+		}
+	}
+	// Every submitted id must already belong to the target workspace; an id
+	// from another workspace would otherwise update nothing and be dropped
+	// silently.
+	if len(keepIDs) > 0 {
+		rows, err := tx.Query(ctx, `
+			SELECT id::text FROM welink_notify_policy
+			WHERE workspace_id = $1 AND id::text = ANY($2::text[])`, req.WorkspaceID, keepIDs)
+		if err != nil {
+			slog.Warn("welink notify policies unavailable", append(logger.RequestAttrs(r), "error", err)...)
+			writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
+			return
+		}
+		found := map[string]bool{}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
+				return
+			}
+			found[id] = true
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save weLink notification policies")
+			return
+		}
+		for _, id := range keepIDs {
+			if !found[id] {
+				writeError(w, http.StatusNotFound, "policy not found")
+				return
+			}
 		}
 	}
 	// Rows left out of the request are removed; submitted rows keep their
@@ -1100,7 +1145,7 @@ func (h *Handler) welinkNotifyCanWrite(w http.ResponseWriter, r *http.Request, w
 		return false
 	}
 	if !access.CanWrite {
-		writeError(w, http.StatusForbidden, "only a platform administrator may change weLink notification policies")
+		writeError(w, http.StatusForbidden, "only a platform administrator or a workspace owner or administrator may change weLink notification settings")
 		return false
 	}
 	return true
@@ -1743,8 +1788,9 @@ func (h *Handler) welinkNotifyTemplates(ctx context.Context, workspaceID string)
 	return out, nil
 }
 
-// SaveWelinkNotifyTemplates saves per-workspace notification templates. Only
-// a platform administrator may write; events come from the code catalog.
+// SaveWelinkNotifyTemplates saves per-workspace notification templates. A
+// platform administrator or the workspace's owner / admin may write; events
+// come from the code catalog.
 func (h *Handler) SaveWelinkNotifyTemplates(w http.ResponseWriter, r *http.Request) {
 	var req SaveWelinkNotifyTemplatesRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

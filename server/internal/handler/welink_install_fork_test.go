@@ -151,8 +151,9 @@ func (f *welinkInstallFixture) testConn(t *testing.T, userID string) *httptest.R
 
 func TestWelinkInstallation_SaveIsPlatformAdminOnlyAndSealed(t *testing.T) {
 	f := newWelinkInstallFixture(t, "install-save")
-	// A plain member and a workspace admin cannot save credentials.
-	for _, user := range []string{f.member, f.otherAdmin} {
+	// A plain member, a workspace owner and a workspace admin cannot save
+	// credentials: the installation is platform-wide.
+	for _, user := range []string{f.member, f.guest, f.owner, f.admin, f.otherAdmin} {
 		if w := f.save(t, user, "app-1", "secret-1"); w.Code != http.StatusForbidden {
 			t.Errorf("save as %s status = %d, want 403", user, w.Code)
 		}
@@ -234,9 +235,11 @@ func TestWelinkInstallation_ConnectionTestActivates(t *testing.T) {
 	if w := f.save(t, f.root, "app-1", "secret-1"); w.Code != http.StatusOK {
 		t.Fatalf("save status = %d: %s", w.Code, w.Body.String())
 	}
-	// A non-admin cannot run the test.
-	if w := f.testConn(t, f.member); w.Code != http.StatusForbidden {
-		t.Errorf("test as member status = %d, want 403", w.Code)
+	// A non-admin cannot run the test, not even a workspace owner or admin.
+	for _, user := range []string{f.member, f.guest, f.owner, f.admin, f.otherAdmin} {
+		if w := f.testConn(t, user); w.Code != http.StatusForbidden {
+			t.Errorf("test as %s status = %d, want 403", user, w.Code)
+		}
 	}
 	// The caller must be bound to receive the test card.
 	w = f.testConn(t, f.root)

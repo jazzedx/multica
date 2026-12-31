@@ -299,7 +299,7 @@ it("creates a new policy as an inline row and cancels it", async () => {
   expect(screen.queryByTestId("welink-policy-edit-event")).toBeNull();
 });
 
-it("hides write actions from a read-only workspace admin", async () => {
+it("hides write actions when the server grants read-only access", async () => {
   answer({ ...writeConfig, access: "read", is_global_admin: false });
   renderWithI18n(withQueries(<WelinkNotifyPage />));
   await waitFor(() => expect(screen.getByTestId("welink-notify-read-only")).toBeTruthy());
@@ -307,6 +307,61 @@ it("hides write actions from a read-only workspace admin", async () => {
   expect(screen.queryByTestId("welink-policy-new")).toBeNull();
   expect(screen.queryByTestId("welink-policy-edit-p-1")).toBeNull();
   expect(screen.queryByTestId("welink-tab-connect")).toBeNull();
+});
+
+it("lets a non-platform workspace admin manage policies, templates and groups without the connect tab", async () => {
+  const workspaceAdminConfig = {
+    ...writeConfig,
+    access: "write",
+    is_global_admin: false,
+    workspaces: [{ id: "ws-1", name: "Vertex-AI", slug: "vertex-ai" }],
+  };
+  answer(workspaceAdminConfig);
+  renderWithI18n(withQueries(<WelinkNotifyPage />));
+  await waitFor(() => expect(screen.getByTestId("welink-policy-edit-p-1")).toBeTruthy());
+  // No read-only notice, no platform-only connect tab, and the selector holds
+  // only the workspace the caller administers.
+  expect(screen.queryByTestId("welink-notify-read-only")).toBeNull();
+  expect(screen.queryByTestId("welink-tab-connect")).toBeNull();
+  expect(screen.getByTestId("welink-notify-workspace-select").textContent).toContain("Vertex-AI");
+  expect(screen.getByTestId("welink-policy-new")).toBeTruthy();
+
+  // Policies: edit and save.
+  await userEvent.click(screen.getByTestId("welink-policy-edit-p-1"));
+  await userEvent.click(screen.getByTestId("welink-policy-edit-enabled"));
+  await userEvent.click(screen.getByTestId("welink-policy-save"));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "/api/welink/notify/policies",
+      expect.objectContaining({ method: "PUT" }),
+    ),
+  );
+  const policyCall = request.mock.calls.find((entry) => entry[0] === "/api/welink/notify/policies")!;
+  expect(JSON.parse(policyCall[1].body as string).workspace_id).toBe("ws-1");
+
+  // Templates: the fields are editable and the save action is offered.
+  await userEvent.click(screen.getByTestId("welink-tab-events"));
+  const title = screen.getByTestId("welink-template-title-ops_alert") as HTMLInputElement;
+  expect(title.disabled).toBe(false);
+  await userEvent.clear(title);
+  await userEvent.type(title, "Workspace alert");
+  await userEvent.click(screen.getByTestId("welink-event-save-ops_alert"));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "/api/welink/notify/templates",
+      expect.objectContaining({ method: "PUT" }),
+    ),
+  );
+  const templateCall = request.mock.calls.find((entry) => entry[0] === "/api/welink/notify/templates")!;
+  const templateBody = JSON.parse(templateCall[1].body as string);
+  expect(templateBody.workspace_id).toBe("ws-1");
+  expect(templateBody.templates[0].title).toBe("Workspace alert");
+
+  // Groups: create and edit actions are offered.
+  await userEvent.click(screen.getByTestId("welink-tab-groups"));
+  expect(screen.getByTestId("welink-group-new")).toBeTruthy();
+  expect(screen.getByTestId("welink-group-edit-g-1")).toBeTruthy();
+  expect(screen.getByTestId("welink-group-delete-g-1")).toBeTruthy();
 });
 
 it("shows the no-access state when the server refuses", async () => {
