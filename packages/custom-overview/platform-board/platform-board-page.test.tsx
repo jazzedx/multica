@@ -296,7 +296,9 @@ beforeEach(() => {
   state.request.mockReset();
   state.replace.mockReset();
   state.flags = {};
-  state.isPlatformAdmin = false;
+  // Most tests exercise the platform administrator view; the scoped
+  // non-administrator cases set this to false explicitly.
+  state.isPlatformAdmin = true;
 });
 afterEach(cleanup);
 
@@ -762,22 +764,31 @@ it("shows an error state and retries", async () => {
   await waitFor(() => expect(state.request.mock.calls.length).toBeGreaterThan(before));
 });
 
-it("redirects a non-administrator to the default board when the gate is on", async () => {
+it("keeps a non-administrator on the board, scoped to their own workspace", async () => {
   state.flags = { platform_admin_gate: true };
   state.isPlatformAdmin = false;
   answer();
   render(page(<PlatformBoardPage />) as never);
-  await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/acme/boards"));
-  expect(screen.queryByTestId("kpi-band")).toBeNull();
+  await waitFor(() => expect(screen.getByTestId("kpi-band")).toBeTruthy());
+  expect(state.replace).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("company-select")).toBeNull();
+  expect(screen.queryByTestId("scope-select")).toBeNull();
+  expect(screen.getByTestId("period-30")).toBeTruthy();
+  const request = state.request.mock.calls.map(([path]) => String(path)).find((path) => path.includes("member-activity"));
+  expect(request).toContain("scope=ws-1");
+  expect(request).toContain("company=all");
+  expect(screen.getByTestId("scope-line").textContent).toContain("scope_line_workspace");
 });
 
-it("lets a platform administrator stay when the gate is on", async () => {
+it("lets a platform administrator see every workspace when the gate is on", async () => {
   state.flags = { platform_admin_gate: true };
   state.isPlatformAdmin = true;
   answer();
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("kpi-band")).toBeTruthy());
   expect(state.replace).not.toHaveBeenCalled();
+  expect(screen.getByTestId("company-select")).toBeTruthy();
+  expect(screen.getByTestId("scope-select")).toBeTruthy();
 });
 
 it("offers the 90-day period the retired overview offered", async () => {

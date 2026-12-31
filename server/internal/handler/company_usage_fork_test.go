@@ -121,7 +121,7 @@ func companyWorkspaceOf(t *testing.T, resp CompanyMemberActivityResponse, id str
 	return CompanyMemberActivityWorkspace{}
 }
 
-func TestCompanyAccess_OnlyPlatformAdmins(t *testing.T) {
+func TestCompanyAccess_AllRoles(t *testing.T) {
 	f := newCompanyUsageFixture(t, "access-ws")
 	if !f.access(t, f.owner, f.adminID) {
 		t.Error("a platform administrator must see the entry")
@@ -134,23 +134,26 @@ func TestCompanyAccess_OnlyPlatformAdmins(t *testing.T) {
 	if !f.access(t, f.owner, f.otherID) {
 		t.Error("a platform administrator outside the admin workspace must see the entry")
 	}
-	if f.access(t, f.otherMember, f.otherID) {
-		t.Error("the other workspace must not show the entry")
+	if !f.access(t, f.otherMember, f.otherID) {
+		t.Error("a member of the other workspace must see the entry")
 	}
-	if f.access(t, f.outsider, f.otherID) {
-		t.Error("a member of the other workspace must not see the entry")
+	if !f.access(t, f.outsider, f.otherID) {
+		t.Error("a plain member of the other workspace must see the entry")
+	}
+	if f.access(t, f.outsider, f.adminID) {
+		t.Error("someone outside the request workspace must not see the entry")
 	}
 }
 
-func TestCompanyAccess_OnlyOwnerOrAdmin(t *testing.T) {
+func TestCompanyAccess_AllWorkspaceRoles(t *testing.T) {
 	f := newCompanyUsageFixture(t, "access-role")
-	if f.access(t, f.member, f.adminID) {
-		t.Error("a plain member of the admin workspace must not see the entry")
+	if !f.access(t, f.member, f.adminID) {
+		t.Error("a plain member of the admin workspace must see the entry")
 	}
 	guest := dbfx.User(t, "Company guest", fmt.Sprintf("company-guest-%d@company-usage.test", time.Now().UnixNano()))
 	dbfx.Member(t, f.adminID, guest, "guest")
-	if f.access(t, guest, f.adminID) {
-		t.Error("a guest of the admin workspace must not see the entry")
+	if !f.access(t, guest, f.adminID) {
+		t.Error("a guest of the admin workspace must see the entry")
 	}
 	outsider := dbfx.User(t, "Company outsider", fmt.Sprintf("company-outsider-%d@company-usage.test", time.Now().UnixNano()))
 	if f.access(t, outsider, f.adminID) {
@@ -158,19 +161,36 @@ func TestCompanyAccess_OnlyOwnerOrAdmin(t *testing.T) {
 	}
 }
 
-func TestCompanyMemberActivity_ForbiddenForNonAdmins(t *testing.T) {
-	f := newCompanyUsageFixture(t, "forbidden")
+func TestCompanyMemberActivity_NonAdminsScopedToOwnWorkspace(t *testing.T) {
+	f := newCompanyUsageFixture(t, "scoped")
 	for name, tc := range map[string]struct {
 		user, workspace string
 	}{
-		"other workspace":       {f.otherMember, f.otherID},
-		"admin ws plain member": {f.member, f.adminID},
-		"admin ws outsider":     {f.outsider, f.adminID},
+		"other workspace member": {f.otherMember, f.otherID},
+		"admin ws plain member":  {f.member, f.adminID},
 	} {
-		w := f.request(t, testHandler.GetCompanyMemberActivity, tc.user, tc.workspace, "member-activity?days=7&tz=UTC")
-		if w.Code != http.StatusForbidden {
-			t.Errorf("%s: status = %d, want 403: %s", name, w.Code, w.Body.String())
+		resp := f.activity(t, tc.user, tc.workspace, "days=7&tz=UTC&scope=all")
+		if resp.Scope != tc.workspace {
+			t.Errorf("%s: scope echo = %q, want own workspace %s", name, resp.Scope, tc.workspace)
 		}
+		if len(resp.Workspaces) != 1 || resp.Workspaces[0].ID != tc.workspace {
+			t.Errorf("%s: workspaces = %+v, want only %s", name, resp.Workspaces, tc.workspace)
+		}
+	}
+	// A scope naming another workspace is narrowed to the request workspace.
+	resp := f.activity(t, f.member, f.adminID, "days=7&tz=UTC&scope="+f.otherID)
+	if len(resp.Workspaces) != 1 || resp.Workspaces[0].ID != f.adminID {
+		t.Errorf("member scope=other covered %+v, want only %s", resp.Workspaces, f.adminID)
+	}
+	// The company filter does not narrow a non-administrator out of their own
+	// workspace.
+	resp = f.activity(t, f.member, f.adminID, "days=7&tz=UTC&company=poisson")
+	if len(resp.Workspaces) != 1 || resp.Workspaces[0].ID != f.adminID {
+		t.Errorf("member company=poisson covered %+v, want own workspace %s", resp.Workspaces, f.adminID)
+	}
+	w := f.request(t, testHandler.GetCompanyMemberActivity, f.outsider, f.adminID, "member-activity?days=7&tz=UTC")
+	if w.Code != http.StatusForbidden {
+		t.Errorf("outsider: status = %d, want 403: %s", w.Code, w.Body.String())
 	}
 	for _, tc := range map[string]struct {
 		user, workspace string

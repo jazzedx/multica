@@ -21,8 +21,10 @@ import (
 // Silicon board (VTX-562): the live 3D "硅基人看板" under Boards → Platform.
 // It shows the real agents at work: which ones are busy, which are idle, how
 // their tasks hand off across the R&D stages, and each agent's latest task
-// with its execution trajectory. Platform administrators only while the gate
-// is on; the route refuses machine credentials.
+// with its execution trajectory. Every workspace member may open it; a
+// platform administrator sees every workspace, while everyone else is confined
+// to the workspace of the request (VTX-586). The route refuses machine
+// credentials.
 
 type SiliconBoardStage struct {
 	Key          string `json:"key"`
@@ -628,14 +630,14 @@ func parseSiliconDays(raw string) (int, bool) {
 }
 
 func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
-	_, _, available, err := h.platformAdminViewer(r)
+	access, err := h.boardAccess(r)
 	if err != nil {
 		slog.Warn("silicon board denied", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
-	if !available {
-		writeError(w, http.StatusForbidden, "platform admins only")
+	if !access.allowed() {
+		writeError(w, http.StatusForbidden, "workspace member required")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -658,12 +660,24 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
 		return
 	}
+	workspaceParam := strings.TrimSpace(r.URL.Query().Get("workspace"))
+	if !access.canViewAllWorkspaces() {
+		if workspaceParam != "" && !strings.EqualFold(workspaceParam, "all") && workspaceParam != access.WorkspaceID {
+			writeError(w, http.StatusForbidden, "workspace is outside your scope")
+			return
+		}
+		workspaces = filterWorkspacesForAccess(workspaces, access)
+		if len(workspaces) == 0 {
+			writeError(w, http.StatusForbidden, "workspace is not available")
+			return
+		}
+		workspaceParam = access.WorkspaceID
+	}
 	workspaceOptions := make([]SiliconBoardWorkspaceOption, 0, len(workspaces))
 	for _, ws := range workspaces {
 		workspaceOptions = append(workspaceOptions, SiliconBoardWorkspaceOption{ID: uuidToString(ws.ID), Name: ws.Name})
 	}
 	sort.SliceStable(workspaceOptions, func(i, j int) bool { return workspaceOptions[i].Name < workspaceOptions[j].Name })
-	workspaceParam := strings.TrimSpace(r.URL.Query().Get("workspace"))
 	filter, filterErr := h.buildAiDeliveryFilter(ctx, workspaceParam, workspaces)
 	if filterErr != nil {
 		if strings.HasPrefix(filterErr.Error(), "unknown workspace") {
@@ -1010,7 +1024,7 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
-func (h *Handler) readSiliconAgentByID(ctx context.Context, id string) (*siliconAgentRow, error) {
+func (h *Handler) readSiliconAgentByID(ctx context.Context, id, workspaceID string) (*siliconAgentRow, error) {
 	var row siliconAgentRow
 	var avatar string
 	err := h.DB.QueryRow(ctx, `
@@ -1026,7 +1040,8 @@ LEFT JOIN LATERAL (
   ORDER BY sq.name
   LIMIT 1
 ) s ON true
-WHERE a.id::text = $1 AND a.kind = 'user' AND a.archived_at IS NULL`, id).Scan(
+WHERE a.id::text = $1 AND a.kind = 'user' AND a.archived_at IS NULL
+  AND ($2 = '' OR a.workspace_id::text = $2)`, id, workspaceID).Scan(
 		&row.ID, &row.Name, &avatar, &row.Status, &row.Description, &row.Model,
 		&row.WorkspaceName, &row.WorkspaceSlug, &row.SquadID, &row.SquadName,
 	)
@@ -1038,15 +1053,23 @@ WHERE a.id::text = $1 AND a.kind = 'user' AND a.archived_at IS NULL`, id).Scan(
 }
 
 func (h *Handler) GetSiliconBoardAgent(w http.ResponseWriter, r *http.Request) {
-	_, _, available, err := h.platformAdminViewer(r)
+	access, err := h.boardAccess(r)
 	if err != nil {
 		slog.Warn("silicon board agent denied", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")
 		return
 	}
-	if !available {
-		writeError(w, http.StatusForbidden, "platform admins only")
+	if !access.allowed() {
+		writeError(w, http.StatusForbidden, "workspace member required")
 		return
+	}
+	agentWorkspace := ""
+	if !access.canViewAllWorkspaces() {
+		agentWorkspace = access.WorkspaceID
+		if agentWorkspace == "" {
+			writeError(w, http.StatusForbidden, "workspace member required")
+			return
+		}
 	}
 	agentID := chi.URLParam(r, "agentId")
 	if agentID == "" {
@@ -1064,7 +1087,7 @@ func (h *Handler) GetSiliconBoardAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	since := sinceFromDays(now, days-1, loc)
 
-	agent, err := h.readSiliconAgentByID(ctx, agentID)
+	agent, err := h.readSiliconAgentByID(ctx, agentID, agentWorkspace)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "agent not found")
@@ -1098,7 +1121,13 @@ func (h *Handler) GetSiliconBoardAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	runStats, err := h.readSiliconRunStats(ctx, since, nil)
+	var scopeWorkspaceIDs []pgtype.UUID
+	if !access.canViewAllWorkspaces() {
+		if wsID, err := parseUUIDLoose(access.WorkspaceID); err == nil {
+			scopeWorkspaceIDs = []pgtype.UUID{wsID}
+		}
+	}
+	runStats, err := h.readSiliconRunStats(ctx, since, scopeWorkspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board agent run stats unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board agent")

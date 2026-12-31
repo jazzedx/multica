@@ -1839,6 +1839,20 @@ Seams in upstream files:
 | `server/migrations/20261225015508_platform_admin_backfill.{up,down}.sql` | one-time seed of the admin workspace's owners/admins into `global_admin` (`appointed_by` = migration source marker) | Low, idempotent |
 | `server/internal/handler/company_usage_fork_test.go` | fixture seeds the admin workspace's owner/admin into `global_admin`, matching the migration; access tests follow the gate semantics | Low, test only |
 
+## 平台组看板权限（VTX-586）
+
+看板 → 平台下的三个看板（平台管理、AI 协同交付看板、硅基人协作看板）对所有工作区角色开放；平台管理员（`global_admin` / 根）可查看全部工作区数据，其他角色只能查看当前请求工作区的数据。原 `platform_admin_gate` 仍发布但不再拦截入口或接口。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/company_admin_workspace.go` | `boardAccess(r)` 解析平台管理员身份与当前工作区成员资格，`filterWorkspacesForAccess` 按身份收窄工作区 | Low，新函数 |
+| `server/internal/handler/company_usage_fork.go` | `GetCompanyAccess` 对所有工作区成员返回 `available=true`；`GetCompanyMemberActivity` 非平台管理员强制 `scope=当前工作区`、忽略公司筛选，平台管理员保持原逻辑 | Medium，权限行为变更 |
+| `server/internal/handler/ai_delivery_board_fork.go`、`silicon_board_fork.go` | 三个看板接口对工作区成员开放；非平台管理员工作区列表/筛选/数据仅当前工作区，请求其他工作区返回 403；硅基人智能体详情校验所属工作区 | Medium，权限行为变更 |
+| `packages/custom-overview/platform-board/use-platform-board-access.ts` | 访问层始终允许，读取 `is_platform_admin` 决定是否展示全工作区筛选 | Low |
+| `packages/custom-overview/{platform-board,ai-delivery-board,silicon-board}` | 非平台管理员隐藏公司/工作区筛选并固定请求当前工作区，补充当前工作区口径文案与权限提示 | Low |
+| `packages/views/feature-map/registry.ts`、`packages/views/layout/guest-sections.ts` | 三个平台看板入口不再受 `platformAdmin` 限制，并对访客开放 | Low |
+| `apps/docs/content/docs/boards{,.zh}.mdx` | 看板权限说明 | Docs only |
+
 ## 任务上下文一键导出（VTX-411）
 
 任务详情页可一键导出任务的完整上下文，便于切换到其他 Agent CLI 继续执行。导出文档为 Markdown，包含任务字段与完整描述、项目与说明、当前工作流步骤及其指令、父子任务、完整评论串（含回复、置顶/已解决/已删除标记，作者与时间）以及最近 20 条执行记录。渲染逻辑（线程树、Markdown 排版、文件名清洗）全部放在 `server/internal/custom/issueexport/`，处理器与 CLI 只是薄适配。

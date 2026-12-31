@@ -326,11 +326,13 @@ describe("visibleFeatures", () => {
     expect(visible).toContain("settings_mcp");
   });
 
-  it("shows the platform boards to everyone while the gate is off and to platform administrators only while it is on", () => {
+  it("shows the platform boards to every role regardless of the platform admin gate", () => {
     for (const id of ["boards_platform_admin", "boards_ai_delivery", "boards_silicon"] as const) {
       const entry = featureEntry(id);
-      expect(isFeatureVisible(entry, viewer("member"))).toBe(true);
-      expect(isFeatureVisible(entry, viewer("member", { flags: { [PLATFORM_ADMIN_GATE_FLAG]: true } }))).toBe(false);
+      for (const role of ["owner", "admin", "member", "guest"] as const) {
+        expect(isFeatureVisible(entry, viewer(role))).toBe(true);
+        expect(isFeatureVisible(entry, viewer(role, { flags: { [PLATFORM_ADMIN_GATE_FLAG]: true } }))).toBe(true);
+      }
       expect(
         isFeatureVisible(
           entry,
