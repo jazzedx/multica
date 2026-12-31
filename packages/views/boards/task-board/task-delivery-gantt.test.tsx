@@ -184,12 +184,34 @@ describe("TaskDeliveryGantt", () => {
     expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toHaveClass("opacity-15");
   });
 
-  it("changes the timeline scale with the zoom toggle", async () => {
+  it("normalizes every task to the 0–100% timeline", () => {
     const { container } = setup();
-    const segment = container.querySelector('[data-gantt-segment="a:review:0"]') as HTMLElement;
-    const dayWidth = Number.parseFloat(segment.style.width);
-    await userEvent.click(screen.getByRole("button", { name: "Week" }));
-    expect(Number.parseFloat(segment.style.width)).toBeLessThan(dayWidth);
+    expect(screen.getByText("0%")).toBeInTheDocument();
+    expect(screen.getByText("100%")).toBeInTheDocument();
+    const aReview = container.querySelector('[data-gantt-segment="a:review:0"]') as HTMLElement;
+    const aDev = container.querySelector('[data-gantt-segment="a:dev:0"]') as HTMLElement;
+    expect(Number.parseFloat(aReview.style.width)).toBeGreaterThan(Number.parseFloat(aDev.style.width));
+    expect(Number.parseFloat(aDev.style.width)).toBeGreaterThan(0);
+    const cTodo = container.querySelector('[data-gantt-segment="c:todo:0"]') as HTMLElement;
+    expect(Number.parseFloat(cTodo.style.width)).toBeGreaterThan(90);
+  });
+
+  it("highlights the hovered stage across rows and dims the rest", async () => {
+    const { container } = setup();
+    const review = container.querySelector('[data-gantt-segment="a:review:0"]') as HTMLElement;
+    await act(async () => {
+      fireEvent.mouseEnter(review);
+    });
+    expect(container.querySelector('[data-gantt-segment="a:review:0"]')).not.toHaveClass("opacity-15");
+    expect(container.querySelector('[data-gantt-segment="a:dev:0"]')).toHaveClass("opacity-15");
+    expect(container.querySelector('[data-gantt-segment="b:review:0"]')).not.toHaveClass("opacity-15");
+    expect(container.querySelector('[data-gantt-segment="b:dev:0"]')).toHaveClass("opacity-15");
+    expect(container.querySelector('[data-stage="review"]')).not.toHaveClass("opacity-15");
+    expect(container.querySelector('[data-stage="dev"]')).toHaveClass("opacity-15");
+    await act(async () => {
+      fireEvent.mouseLeave(review);
+    });
+    expect(container.querySelector('[data-gantt-segment="a:dev:0"]')).not.toHaveClass("opacity-15");
   });
 
   it("shows a stage's duration and dates on hover", async () => {
