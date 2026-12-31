@@ -24,6 +24,18 @@ export type DeliveryGanttCalendar = {
 
 export type DeliveryGanttRange = { start: number; end: number };
 
+export type NormalizedDeliveryGanttSegment = {
+  id: string;
+  statusKey: string;
+  /** Position on the 0..100% task timeline. */
+  startPct: number;
+  endPct: number;
+  startMs: number;
+  endMs: number;
+  durationMs: number;
+  inProgress: boolean;
+};
+
 export type DeliveryGanttTick = {
   at: number;
   label?: string;
@@ -59,6 +71,32 @@ export function buildDeliveryGanttSegments(row: DeliveryChartRow): DeliveryGantt
   }
   out.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
   return out;
+}
+
+/**
+ * A task's stages on a 0..100% timeline: every task fills the full axis, so a
+ * two-hour task and a month-long task stay comparable.
+ */
+export function buildNormalizedDeliveryGanttSegments(row: DeliveryChartRow): NormalizedDeliveryGanttSegment[] {
+  const segments = buildDeliveryGanttSegments(row);
+  const total = segments.reduce((sum, segment) => sum + segment.durationMs, 0);
+  if (!(total > 0)) return [];
+  let cursor = 0;
+  return segments.map((segment) => {
+    const width = (segment.durationMs / total) * 100;
+    const startPct = cursor;
+    cursor += width;
+    return {
+      id: segment.id,
+      statusKey: segment.statusKey,
+      startPct,
+      endPct: cursor,
+      startMs: segment.startMs,
+      endMs: segment.endMs,
+      durationMs: segment.durationMs,
+      inProgress: segment.inProgress,
+    };
+  });
 }
 
 /** The calendar range covering every task's stage spans, padded by a day. */

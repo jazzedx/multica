@@ -94,6 +94,16 @@ describe("GanttChart", () => {
     expect(popup).toHaveTextContent("Stage one 3h");
   });
 
+  it("reports the hovered segment and clears on leave", () => {
+    const onSegmentHover = vi.fn();
+    const { container } = render(chart({ onSegmentHover }));
+    const segment = container.querySelector('[data-gantt-segment="a-1"]') as HTMLElement;
+    fireEvent.mouseEnter(segment);
+    expect(onSegmentHover).toHaveBeenCalledWith(expect.objectContaining({ id: "a-1" }));
+    fireEvent.mouseLeave(segment);
+    expect(onSegmentHover).toHaveBeenLastCalledWith(null);
+  });
+
   it("renders month bands above the ticks and keeps the last label", () => {
     const { container } = render(
       chart({

@@ -5,6 +5,7 @@ import type { DeliveryChartRow } from "./task-delivery-chart-model";
 import {
   buildDeliveryGanttAxis,
   buildDeliveryGanttSegments,
+  buildNormalizedDeliveryGanttSegments,
   buildDeliveryGanttTicks,
   deliveryGanttDefaultZoom,
   deliveryGanttRange,
@@ -59,6 +60,19 @@ describe("delivery Gantt model", () => {
       endMs: Date.parse("2026-12-10T01:00:00Z"),
       durationMs: HOUR,
     });
+  });
+
+  it("normalizes a task's stages to a 0–100% timeline in chronological order", () => {
+    const segments = buildNormalizedDeliveryGanttSegments(
+      row("a", [
+        { start: "2026-12-10T02:00:00Z", end: "2026-12-10T03:00:00Z", status: "review" },
+        { start: "2026-12-10T00:00:00Z", end: "2026-12-10T02:00:00Z", status: "dev" },
+      ]),
+    );
+    expect(segments.map((segment) => segment.statusKey)).toEqual(["dev", "review"]);
+    expect(segments[0]).toMatchObject({ startPct: 0, endPct: 50 });
+    expect(segments[1]).toMatchObject({ startPct: 50, endPct: 100 });
+    expect(segments[segments.length - 1]?.endPct).toBeCloseTo(100);
   });
 
   it("covers the earliest and latest spans with a day of padding", () => {

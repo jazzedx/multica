@@ -26,6 +26,8 @@ export type GanttSegment = {
   end: number;
   /** A background token class (for example `bg-chart-cat-1`). */
   tone?: string;
+  /** Optional grouping key (for example the stage) reported on hover. */
+  group?: string;
   tooltip?: ReactNode;
   ariaLabel?: string;
   inProgress?: boolean;
@@ -70,6 +72,7 @@ export function GanttChart({
   scrollToToday = false,
   fitWidth = false,
   segmentGap = 2,
+  onSegmentHover,
   className,
 }: {
   range: GanttRange;
@@ -101,6 +104,8 @@ export function GanttChart({
   fitWidth?: boolean;
   /** Pixels between adjacent segments, so stage boundaries stay visible. */
   segmentGap?: number;
+  /** Called with the segment under the pointer, and null when it leaves. */
+  onSegmentHover?: (segment: GanttSegment | null) => void;
   className?: string;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -345,6 +350,7 @@ export function GanttChart({
                             xOf={xOf}
                             timelineWidth={timelineWidth}
                             gap={segmentGap}
+                            onHover={onSegmentHover}
                           />
                         ))}
                       </div>
@@ -377,11 +383,13 @@ function GanttSegmentBar({
   xOf,
   timelineWidth,
   gap,
+  onHover,
 }: {
   segment: GanttSegment;
   xOf: (at: number) => number;
   timelineWidth: number;
   gap: number;
+  onHover?: (segment: GanttSegment | null) => void;
 }) {
   const rawLeft = Math.max(0, xOf(segment.start));
   const rawRight = Math.min(timelineWidth, xOf(segment.end));
@@ -407,6 +415,8 @@ function GanttSegmentBar({
         data-gantt-segment={segment.id}
         className={className}
         style={{ left, width }}
+        onMouseEnter={() => onHover?.(segment)}
+        onMouseLeave={() => onHover?.(null)}
       >
         {marker}
       </span>
@@ -422,6 +432,8 @@ function GanttSegmentBar({
             tabIndex={-1}
             className={className}
             style={{ left, width }}
+            onMouseEnter={() => onHover?.(segment)}
+            onMouseLeave={() => onHover?.(null)}
           />
         }
       >

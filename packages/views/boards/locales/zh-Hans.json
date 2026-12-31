@@ -358,6 +358,7 @@
       "tooltip_entered": "进入 {{time}}",
       "tooltip_left": "离开 {{time}}",
       "tooltip_current": "进行中",
+      "tooltip_span": "{{from}} → {{to}}",
       "tooltip_visits": "往返 {{count}} 次",
       "stale": "超过 2 天无活动",
       "row_aria": "{{identifier}} {{title}}，总时长 {{total}}，卡点 {{stage}}",
