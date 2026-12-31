@@ -32,7 +32,7 @@ import {
   type DeliveryChartData,
 } from "./task-delivery-chart-model";
 import { buildNormalizedDeliveryGanttSegments } from "./task-delivery-gantt-model";
-import { TaskDeliveryStageMatrix } from "./task-delivery-stage-matrix";
+import { TaskDeliveryStageSummary } from "./task-delivery-stage-summary";
 import { TaskDeliveryStageTable } from "./task-delivery-stage-table";
 import { stageTone } from "./task-stage-data";
 
@@ -273,7 +273,7 @@ export function TaskDeliveryGantt({
 
         {summary.totalMs > 0 ? (
           <div className="space-y-2">
-            <TaskDeliveryStageMatrix
+            <TaskDeliveryStageSummary
               stages={summaryStages}
               stageTones={stageTones}
               stageLabel={stageLabel}
