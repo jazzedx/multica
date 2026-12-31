@@ -355,5 +355,6 @@
     "line_delta": "±行",
     "line_delta_note": "未过滤生成文件",
     "models_more": "+{{n}}"
-  }
+  },
+  "scope_line_workspace": "当前工作区 · {{name}}"
 }

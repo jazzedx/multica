@@ -112,7 +112,28 @@ func TestGetAiDeliveryBoardAccess(t *testing.T) {
 	}
 
 	resp = f.request(t, testHandler.GetAiDeliveryBoard, f.member, f.adminID, "ai-delivery-board")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("member status = %d, want 200; body = %s", resp.Code, resp.Body.String())
+	}
+	var memberBody struct {
+		Workspace      string `json:"workspace"`
+		WorkspaceTotal int64  `json:"workspaceTotal"`
+		Workspaces     []struct {
+			ID string `json:"id"`
+		} `json:"workspaces"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &memberBody); err != nil {
+		t.Fatalf("decode member response: %v", err)
+	}
+	if memberBody.Workspace != f.adminID {
+		t.Fatalf("member workspace = %q, want own workspace %s", memberBody.Workspace, f.adminID)
+	}
+	if memberBody.WorkspaceTotal != 1 || len(memberBody.Workspaces) != 1 || memberBody.Workspaces[0].ID != f.adminID {
+		t.Fatalf("member workspaces = %+v total %d, want only %s", memberBody.Workspaces, memberBody.WorkspaceTotal, f.adminID)
+	}
+	// A non-administrator asking for another workspace is refused.
+	resp = f.request(t, testHandler.GetAiDeliveryBoard, f.member, f.adminID, "ai-delivery-board?workspace="+f.otherID)
 	if resp.Code != http.StatusForbidden {
-		t.Fatalf("member status = %d, want 403; body = %s", resp.Code, resp.Body.String())
+		t.Fatalf("member other workspace status = %d, want 403; body = %s", resp.Code, resp.Body.String())
 	}
 }

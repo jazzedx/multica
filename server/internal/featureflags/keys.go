@@ -46,10 +46,10 @@ const (
 	// ExperienceFeedbackV1 gates the workspace Feedback Hub (list, workflow,
 	// rail entry). Off by default until Vertex dogfoods the slice.
 	ExperienceFeedbackV1 = "experience_feedback_v1"
-	// PlatformAdminGate gates the platform management board (VTX-380): the
-	// board's sidebar entry, its route and the company usage APIs. Off by
-	// default so the board can be walked through by any signed-in user; when
-	// on, all three layers answer only to platform administrators (VTX-345).
+	// PlatformAdminGate historically gated the platform management board
+	// (VTX-380). Since VTX-586 the three platform-group boards are open to
+	// every workspace member and scope their data by platform administrator
+	// status; the flag stays published for compatibility.
 	PlatformAdminGate = "platform_admin_gate"
 	// MulticaV1 gates Multica 1.0 workspace-scoped rollout capabilities (starting
 	// with the dual-pane Project workbench and shared by subsequent 1.0 slices)

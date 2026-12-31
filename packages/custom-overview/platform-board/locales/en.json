@@ -355,5 +355,6 @@
     "line_delta": "± lines",
     "line_delta_note": "Generated files not filtered",
     "models_more": "+{{n}}"
-  }
+  },
+  "scope_line_workspace": "Current workspace · {{name}}"
 }

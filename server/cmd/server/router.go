@@ -3332,10 +3332,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.With(handler.RequireHumanActor).Get("/member-activity", h.GetDashboardMemberActivity)
 			})
 
-			// Company usage (VTX-310): the member activity of every workspace,
-			// for the owners and admins of the admin workspace only. The
-			// handlers check the workspace and the role; the routes refuse
-			// machine credentials.
+			// Company usage (VTX-310): the platform-group boards. Every
+			// workspace member may call them (VTX-586); platform administrators
+			// see every workspace, everyone else only the request workspace.
+			// The routes refuse machine credentials.
 			r.Route("/api/company", func(r chi.Router) {
 				r.Use(handler.RequireHumanActor)
 				r.Get("/access", h.GetCompanyAccess)

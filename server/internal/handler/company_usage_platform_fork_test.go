@@ -48,8 +48,8 @@ func TestCompanyAccess_GateOnPlatformAdminOutsideAdminWorkspace(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("gate on: platform admin member-activity status = %d, want 200: %s", w.Code, w.Body.String())
 	}
-	if f.access(t, f.outsider, f.otherID) {
-		t.Error("gate on: a plain member must not see the entry")
+	if !f.access(t, f.outsider, f.otherID) {
+		t.Error("gate on: a plain member must still see the entry, scoped to their workspace")
 	}
 }
 

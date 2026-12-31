@@ -529,35 +529,40 @@ type companyWorkspaceMemberCodeRow struct {
 	deletions    int64
 }
 
-// GetCompanyAccess serves GET /api/company/access. It answers available=false
-// (not an error) when the platform administrator gate is on and the caller is
-// neither a platform administrator nor an owner/admin of the legacy admin
-// workspace. With the gate off every signed-in user may see the entry. The
+// GetCompanyAccess serves GET /api/company/access. Every member of the
+// request's workspace may open the platform management board (VTX-586); the
 // route also refuses machine credentials.
 func (h *Handler) GetCompanyAccess(w http.ResponseWriter, r *http.Request) {
-	_, _, available, err := h.platformAdminViewer(r)
+	access, err := h.boardAccess(r)
 	if err != nil {
 		slog.Warn("company access unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to check company access")
 		return
 	}
-	writeJSON(w, http.StatusOK, CompanyAccessResponse{Available: available})
+	writeJSON(w, http.StatusOK, CompanyAccessResponse{Available: access.allowed()})
 }
 
 // GetCompanyMemberActivity serves GET /api/company/member-activity: the
 // company-wide totals, daily trend and per-workspace detail, filtered by the
-// `company` and `scope` parameters and cut over `days`. Platform
-// administrators only when the gate is on; everyone else gets 403. The route
-// also refuses machine credentials.
+// `company` and `scope` parameters and cut over `days`. Every workspace member
+// may open it; a platform administrator sees every workspace, while everyone
+// else is confined to the workspace of the request (VTX-586). The route also
+// refuses machine credentials.
 func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Request) {
-	admin, _, available, err := h.platformAdminViewer(r)
+	access, err := h.boardAccess(r)
 	if err != nil {
 		slog.Warn("company member activity denied", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load company member activity")
 		return
 	}
-	if !available {
-		writeError(w, http.StatusForbidden, "platform admins only")
+	if !access.allowed() {
+		writeError(w, http.StatusForbidden, "workspace member required")
+		return
+	}
+	admin, _, err := h.companyAdminWorkspace(r.Context())
+	if err != nil {
+		slog.Warn("company admin workspace unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load company member activity")
 		return
 	}
 	days := memberActivityDefaultDays
@@ -574,6 +579,11 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		writeCompanyBadRequest(w, "company must be one of all, poisson, hustcad, other")
 		return
 	}
+	if !access.canViewAllWorkspaces() {
+		// A non-administrator only ever sees the request workspace, so the
+		// cross-workspace company filter does not narrow it.
+		company = platformusage.CompanyAll
+	}
 	ctx := r.Context()
 	allWorkspaces, err := h.Queries.ListCompanyWorkspaces(ctx)
 	if err != nil {
@@ -588,14 +598,23 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 	for _, ws := range allWorkspaces {
 		knownWorkspaces[uuidToString(ws.ID)] = struct{}{}
 	}
-	scope, ok := platformusage.ParseScope(r.URL.Query().Get("scope"), knownWorkspaces)
-	if !ok {
-		writeCompanyBadRequest(w, "scope must be all, mine or a workspace id")
-		return
+	var scope platformusage.Scope
+	if access.canViewAllWorkspaces() {
+		scope, ok = platformusage.ParseScope(r.URL.Query().Get("scope"), knownWorkspaces)
+		if !ok {
+			writeCompanyBadRequest(w, "scope must be all, mine or a workspace id")
+			return
+		}
+	} else {
+		if access.WorkspaceID == "" {
+			writeError(w, http.StatusForbidden, "workspace member required")
+			return
+		}
+		scope = platformusage.Scope{Kind: platformusage.ScopeWorkspace, WorkspaceID: access.WorkspaceID}
 	}
 	viewerUUID, err := util.ParseUUID(requestUserID(r))
 	if err != nil {
-		writeError(w, http.StatusForbidden, "platform admins only")
+		writeError(w, http.StatusForbidden, "workspace member required")
 		return
 	}
 	roles, err := h.Queries.ListUserWorkspaceRoles(ctx, viewerUUID)
@@ -626,6 +645,9 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 	// until every repository's activity page has been opened once.
 	for id, role := range viewerRoles {
 		if role == "" || role == "guest" {
+			continue
+		}
+		if !access.canViewAllWorkspaces() && id != access.WorkspaceID {
 			continue
 		}
 		if wsID, err := parseUUIDLoose(id); err == nil {
