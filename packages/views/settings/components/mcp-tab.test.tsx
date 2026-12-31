@@ -192,21 +192,6 @@ describe("McpTab", () => {
     expect(screen.queryByRole("combobox", { name: "Installed adapter" })).toBeNull();
   });
 
-  it("offers the built-in WeLink notification server and saves its minimal config", async () => {
-    const user = userEvent.setup();
-    render(<McpTab />, { wrapper: Wrapper });
-    await user.click(screen.getByRole("button", { name: /Add server/ }));
-    await user.click(screen.getByRole("button", { name: /^WeLink notifications/ }));
-    await user.type(screen.getByLabelText("Server name"), "welink-notify");
-    await user.click(screen.getByRole("button", { name: "Add" }));
-    await waitFor(() =>
-      expect(mockCreate).toHaveBeenCalledWith({
-        name: "welink-notify",
-        config: { type: "welink" },
-      }),
-    );
-  });
-
   it("preserves the write-only config during a route edit", async () => {
     const user = userEvent.setup();
     render(<McpTab />, { wrapper: Wrapper });

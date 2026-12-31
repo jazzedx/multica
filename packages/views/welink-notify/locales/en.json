@@ -118,6 +118,7 @@
     "member_also_in": "Currently in {{groups}}"
   },
   "log": {
+    "agent_source": "Agent",
     "kpi": {
       "sent": "Sent today",
       "failed": "Failed",
@@ -141,6 +142,7 @@
     "status": {
       "queued": "Queued",
       "sent": "Sent",
+      "simulated": "Simulated",
       "failed": "Failed",
       "expired": "Expired"
     },

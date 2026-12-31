@@ -663,10 +663,7 @@
       "save_failed_toast": "No se ha podido guardar la config de MCP",
       "redacted_title": "Configurado: oculto a tu vista",
       "redacted_hint": "Solo el propietario del agente o un administrador del espacio de trabajo pueden leer esta configuración.",
-      "dialog_json_help": "Edita la configuración completa del servidor como JSON.",
-      "dialog_type_welink": "Notificaciones de WeLink",
-      "dialog_type_welink_hint": "Integrado: envía a la cuenta WeLink del miembro que inició la ejecución",
-      "dialog_type_welink_note": "El destinatario y la identidad se resuelven desde la ejecución del agente; no se necesita URL ni secreto."
+      "dialog_json_help": "Edita la configuración completa del servidor como JSON."
     },
     "runtime_config": {
       "mode_label": "Modo de enrutado",

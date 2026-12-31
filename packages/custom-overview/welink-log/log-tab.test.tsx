@@ -76,3 +76,88 @@ it("renders the four statuses, full payload and groups and resets cursors on fil
   expect(params.has("start")).toBe(true);
   expect(params.get("workspace_id")).toBe("ws-1");
 });
+
+it("distinguishes agent-authored deliveries and marks simulated sends", async () => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const i18n = createInstance();
+  await i18n.init({
+    lng: "en",
+    resources: {
+      en: {
+        common: { loading: "Loading" },
+        "welink-notify": {
+          mock_sender_notice: "Mock upstream: simulated records are never sent to the real WeLink.",
+          events: {
+            agent_notification: { label: "Agent notifications" },
+            ops_alert: { label: "Operations alerts" },
+          },
+          log: {
+            status: { queued: "Queued", sent: "Sent", simulated: "Simulated", failed: "Failed", expired: "Expired" },
+            agent_source: "Agent",
+          },
+        },
+        "welink-log": {
+          refresh: "Refresh",
+          failed: "Failed to load",
+          export_failed: "Export failed",
+          log: {
+            kpi: { sent: "Sent today", failed: "Failed", queued: "Queued", expired: "Expired" },
+            filters: { all_events: "All events", all_groups: "All groups", all_status: "All statuses", date: "Date" },
+            export_csv: "Export CSV",
+            columns: { time: "Time", event: "Event", groups: "Groups", content: "Content", status: "Status" },
+            status: { queued: "Queued", sent: "Sent", failed: "Failed", expired: "Expired" },
+            empty: "No deliveries",
+            empty_filtered: "No deliveries",
+            waiting: "Waiting",
+            expired_hint: "Expired",
+            attempts: "Attempt {{count}}",
+            code: "Code {{code}}",
+          },
+        },
+      },
+    },
+  });
+  const today = { sent: 1, queued: 0, failed: 0, expired: 0 };
+  request.mockResolvedValue({
+    today,
+    items: [{
+      id: "d-agent",
+      status: "sent",
+      source: "agent",
+      agent_id: "agent-1",
+      agent_name: "WeLink助手",
+      task_id: "task-1",
+      recipient_id: "u-2",
+      recipient_name: "Li Si",
+      event: "agent_notification",
+      code: "0",
+      content: "验收简报",
+      attempts: 1,
+      created_at: "2026-12-31T09:39:53Z",
+      delivered_at: "2026-12-31T09:39:53Z",
+    }],
+    next: "",
+  });
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <TooltipProvider>
+          <WelinkLogTab workspaceId="ws-1" groups={groups} simulated />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  await screen.findByTestId("welink-log-row-d-agent");
+  const row = screen.getByTestId("welink-log-row-d-agent");
+  expect(row.textContent).toContain("WeLink助手");
+  expect(row.textContent).toContain("Agent notifications");
+  expect(row.textContent).not.toContain("Li Si");
+  expect(screen.getByTestId("welink-log-status-d-agent").textContent).toBe("Simulated");
+  expect(screen.getByTestId("welink-log-simulated-notice").textContent).toContain("Mock upstream");
+  // The agent notification event is offered in the log filter.
+  expect(screen.getByTestId("welink-log-filter-event")).toBeTruthy();
+});

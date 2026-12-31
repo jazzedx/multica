@@ -494,8 +494,8 @@ func TestWelinkNotifyConfig_EventsCatalog(t *testing.T) {
 	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.Events) != 3 {
-		t.Fatalf("events = %d, want the three catalog events", len(resp.Events))
+	if len(resp.Events) != 2 {
+		t.Fatalf("events = %d, want the two catalog events", len(resp.Events))
 	}
 	byEvent := map[string]welink.EventDefinition{}
 	for _, def := range resp.Events {
@@ -509,9 +509,8 @@ func TestWelinkNotifyConfig_EventsCatalog(t *testing.T) {
 	if !ok || blocked.Label == "" || blocked.Template.Title == "" {
 		t.Errorf("blocked_task catalog = %+v, want label and template", blocked)
 	}
-	agentNotification, ok := byEvent[welink.EventAgentNotification]
-	if !ok || agentNotification.Label == "" || agentNotification.Template.Title == "" {
-		t.Errorf("agent_notification catalog = %+v, want label and template", agentNotification)
+	if _, ok := byEvent[welink.EventAgentNotification]; ok {
+		t.Errorf("agent_notification must stay out of the policy/template catalog: %+v", byEvent[welink.EventAgentNotification])
 	}
 	// An unknown event is refused.
 	bad := f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{{Event: "unknown"}})
@@ -541,8 +540,8 @@ func TestWelinkNotifyTemplates_SaveAndReadBack(t *testing.T) {
 	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.Templates) != 3 {
-		t.Fatalf("templates = %d, want defaults for every catalog event", len(resp.Templates))
+	if len(resp.Templates) != 2 {
+		t.Fatalf("templates = %d, want defaults for both policy events", len(resp.Templates))
 	}
 	if resp.Templates[0].Title == "" || len(resp.Templates[0].Body) == 0 {
 		t.Errorf("default template = %+v, want title and body", resp.Templates[0])

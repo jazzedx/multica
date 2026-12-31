@@ -405,7 +405,6 @@ export function McpTab() {
         initial={{ relayId: routingServer.relay_id ?? null, personal: routingServer.personal_auth === true }} onClose={() => setRoutingServer(null)}
         onSave={async (draft) => { await updateServer.mutateAsync({ serverId: routingServer.id, relay_id: draft.relayId, personal_auth: draft.personal }); }} />}
       <McpServerDialog
-        builtinWelink
         additionalFields={!editingServer ? (config, saving) => supportsRelay(config) && <div className="mt-4"><RelayAccessFields wsId={wsId} service="mcp" draft={access} onChange={setAccess} disabled={saving} /></div> : undefined}
         open={editorOpen && canManage}
         server={dialogServer}

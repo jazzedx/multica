@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -155,6 +156,32 @@ func welinkMCPToolCall(t *testing.T, token, tool string, args map[string]any) (b
 	return isError, structured
 }
 
+// welinkMCPToolCallSoft is the goroutine-safe variant of welinkMCPToolCall:
+// it never touches *testing.T, so concurrent callers can collect results and
+// let the test goroutine assert.
+func welinkMCPToolCallSoft(token, tool string, args map[string]any) (bool, map[string]any, int) {
+	body, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": tool, "arguments": args},
+	})
+	if err != nil {
+		return true, map[string]any{"code": "encode"}, 0
+	}
+	req := httptest.NewRequest(http.MethodPost, "https://multica.test/api/welink/mcp", bytes.NewReader(body))
+	req.TLS = &tls.ConnectionState{}
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	testHandler.WelinkMCP(w, req)
+	var out map[string]any
+	if w.Body.Len() > 0 {
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+	}
+	result, _ := out["result"].(map[string]any)
+	structured, _ := result["structuredContent"].(map[string]any)
+	isError, _ := result["isError"].(bool)
+	return isError, structured, w.Code
+}
+
 func (f welinkMCPFixture) queueCount(t *testing.T) int {
 	t.Helper()
 	var n int
@@ -202,7 +229,7 @@ func TestWelinkMCP_SendToSelfQueryAndDeliver(t *testing.T) {
 		t.Fatalf("send rejected: %v", sent)
 	}
 	deliveryID, _ := sent["delivery_id"].(string)
-	if deliveryID == "" || sent["status"] != "queued" || sent["duplicate"] != false {
+	if deliveryID == "" || sent["status"] != "queued" || sent["duplicate"] != false || sent["simulated"] != true {
 		t.Fatalf("send result = %v", sent)
 	}
 
@@ -256,11 +283,14 @@ func TestWelinkMCP_SendToSelfQueryAndDeliver(t *testing.T) {
 		t.Fatalf("mock upstream calls = %+v", calls)
 	}
 	isErr, got = welinkMCPToolCall(t, token, welinkmcp.ToolGetDelivery, map[string]any{"delivery_id": deliveryID})
-	if isErr || got["status"] != "accepted" || got["accepted_at"] == nil {
-		t.Fatalf("accepted query = %v", got)
+	if isErr || got["status"] != "simulated" || got["simulated"] != true || got["simulated_at"] == nil || got["note"] == nil {
+		t.Fatalf("simulated query = %v", got)
+	}
+	if _, hasAccepted := got["accepted_at"]; hasAccepted {
+		t.Fatalf("mock delivery must not report accepted_at: %v", got)
 	}
 	if _, hasReason := got["reason"]; hasReason {
-		t.Fatalf("accepted delivery should not carry a reason: %v", got)
+		t.Fatalf("simulated delivery should not carry a reason: %v", got)
 	}
 
 	// The delivery log exposes the agent source.
@@ -268,7 +298,7 @@ func TestWelinkMCP_SendToSelfQueryAndDeliver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(deliveries) != 1 || deliveries[0].Source != "agent" || deliveries[0].AgentID != f.agent || deliveries[0].TaskID != f.aliceTask || deliveries[0].Status != welink.LogStatusSent {
+	if len(deliveries) != 1 || deliveries[0].Source != "agent" || deliveries[0].AgentID != f.agent || deliveries[0].AgentName != "WeLink assistant" || deliveries[0].TaskID != f.aliceTask || deliveries[0].Status != welink.LogStatusSent {
 		t.Fatalf("delivery log = %+v", deliveries)
 	}
 }
@@ -591,11 +621,100 @@ func TestWelinkMCP_BuiltinServerSettingsIntegration(t *testing.T) {
 	if transport, _ := testHandler.workspaceMcpServerLabels(server); transport != "welink" {
 		t.Fatalf("transport = %q, want welink", transport)
 	}
-	if protocol, err := testHandler.probeWorkspaceMcpServer(ctx, nil, server, []byte(`{"type":"welink"}`)); err != nil || protocol == "" {
-		t.Fatalf("probe = %q, %v", protocol, err)
+	// The built-in entry is a legacy JSON config now: the generic probe/tool
+	// listing does not special-case it, and no UI option offers it.
+	if _, err := testHandler.probeWorkspaceMcpServer(ctx, nil, server, []byte(`{"type":"welink"}`)); err == nil {
+		t.Fatal("legacy welink config should not be probed as a generic HTTP server")
 	}
-	tools, err := testHandler.listWorkspaceMcpTools(ctx, nil, server, []byte(`{"type":"welink"}`))
-	if err != nil || len(tools) != 2 {
-		t.Fatalf("tools = %v, %v", tools, err)
+}
+
+func TestWelinkMCPDeliveryStatusMarksMock(t *testing.T) {
+	if got := welinkMCPDeliveryStatus(welink.QueueStatusSent, 1, "", false); got != "accepted" {
+		t.Fatalf("real sent status = %q, want accepted", got)
+	}
+	if got := welinkMCPDeliveryStatus(welink.QueueStatusSent, 1, "", true); got != "simulated" {
+		t.Fatalf("mock sent status = %q, want simulated", got)
+	}
+	if got := welinkMCPDeliveryStatus(welink.QueueStatusPending, 1, "timeout", true); got != "retrying" {
+		t.Fatalf("retrying status = %q, want retrying", got)
+	}
+}
+
+func TestWelinkMCP_ConcurrentDistinctKeysRespectRateLimit(t *testing.T) {
+	f := newWelinkMCPFixture(t, "concurrent-rate")
+	f.bind(t, f.alice, "wl-alice")
+	token := welinkMCPTokenForTask(t, f.aliceTask)
+
+	const total = welink.AgentNotificationRatePerMinute + 10
+	var wg sync.WaitGroup
+	results := make([]map[string]any, total)
+	errs := make([]bool, total)
+	for i := 0; i < total; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			isErr, structured, code := welinkMCPToolCallSoft(token, welinkmcp.ToolSendNotification, map[string]any{
+				"title": "并发限频", "content": fmt.Sprintf("消息 %d", index), "idempotency_key": fmt.Sprintf("key-%d", index),
+			})
+			if code != http.StatusOK {
+				structured = map[string]any{"code": fmt.Sprintf("http_%d", code)}
+			}
+			errs[index], results[index] = isErr, structured
+		}(i)
+	}
+	wg.Wait()
+	created, limited := 0, 0
+	for i := 0; i < total; i++ {
+		if errs[i] {
+			if results[i]["code"] == "rate_limited" {
+				limited++
+				continue
+			}
+			t.Fatalf("unexpected error: %v", results[i])
+		}
+		created++
+	}
+	if created != welink.AgentNotificationRatePerMinute || limited != 10 {
+		t.Fatalf("created=%d limited=%d, want %d/%d", created, limited, welink.AgentNotificationRatePerMinute, 10)
+	}
+	if n := f.queueCount(t); n != welink.AgentNotificationRatePerMinute {
+		t.Fatalf("queue rows = %d, want %d", n, welink.AgentNotificationRatePerMinute)
+	}
+}
+
+func TestWelinkMCP_ConcurrentSameKeyDeduplicates(t *testing.T) {
+	f := newWelinkMCPFixture(t, "concurrent-same")
+	f.bind(t, f.alice, "wl-alice")
+	token := welinkMCPTokenForTask(t, f.aliceTask)
+
+	const total = 8
+	var wg sync.WaitGroup
+	ids := make([]string, total)
+	errs := make([]bool, total)
+	for i := 0; i < total; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			isErr, res, code := welinkMCPToolCallSoft(token, welinkmcp.ToolSendNotification, map[string]any{
+				"title": "同键重试", "content": "只应有一条", "idempotency_key": "same-concurrent-key",
+			})
+			if code != http.StatusOK {
+				isErr = true
+			}
+			id, _ := res["delivery_id"].(string)
+			errs[index], ids[index] = isErr, id
+		}(i)
+	}
+	wg.Wait()
+	for i := 0; i < total; i++ {
+		if errs[i] || ids[i] == "" {
+			t.Fatalf("call %d failed", i)
+		}
+		if ids[i] != ids[0] {
+			t.Fatalf("same key returned different deliveries: %v", ids)
+		}
+	}
+	if n := f.queueCount(t); n != 1 {
+		t.Fatalf("queue rows = %d, want 1", n)
 	}
 }

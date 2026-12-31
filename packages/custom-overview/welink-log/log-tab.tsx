@@ -9,7 +9,7 @@ import { TruncatedTooltip } from "@multica/ui/components/common/truncated-toolti
 import { useT } from "@multica/views/i18n";
 import { useWelinkLogT } from "./i18n";
 import { loadPage } from "./queries";
-import { Download, RefreshCw } from "@multica/ui/icons";
+import { Bot, Download, RefreshCw } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import {
@@ -21,10 +21,10 @@ import {
 } from "@multica/ui/components/ui/select";
 import type {
   WelinkNotifyDelivery,
-  WelinkNotifyEvent,
+  WelinkNotifyDeliveryEvent,
   WelinkRecipientGroup,
 } from "@multica/core/welink-notify";
-import { WELINK_NOTIFY_EVENTS } from "@multica/core/welink-notify";
+import { WELINK_NOTIFY_DELIVERY_EVENTS } from "@multica/core/welink-notify";
 import { useWelinkNotifyT, EventIcon, RecipientChips, StatusDot } from "@multica/views/welink-notify";
 
 type LogStatus = "queued" | "sent" | "failed" | "expired";
@@ -41,6 +41,10 @@ function statusKey(status: string): LogStatus {
   if (status === "failed") return "failed";
   if (status === "expired") return "expired";
   return "queued";
+}
+
+function agentNameOf(delivery: WelinkNotifyDelivery): string {
+  return delivery.agent_name?.trim() || "";
 }
 
 /** The notification content (queue payload); legacy rows only carry message. */
@@ -78,11 +82,15 @@ function csvCell(value: string): string {
 export function WelinkLogTab({
   workspaceId,
   groups,
+  simulated = false,
 }: {
   workspaceId: string;
   groups: WelinkRecipientGroup[];
+  simulated?: boolean;
 }) {
   const { t } = useWelinkNotifyT();
+  const eventLabel = (event: string) =>
+    t(($) => $.events[event as WelinkNotifyDeliveryEvent]?.label ?? event);
   const today = localDateKey(new Date());
   const [eventFilter, setEventFilter] = useState("all");
   const [groupFilter, setGroupFilter] = useState("all");
@@ -157,10 +165,14 @@ export function WelinkLogTab({
       lines.push(...page.items.map((delivery) =>
         [
           formatDateTime(delivery.delivered_at ?? delivery.created_at),
-          t(($) => $.events[delivery.event as WelinkNotifyEvent]?.label ?? delivery.event),
+          delivery.source === "agent"
+            ? `${eventLabel(delivery.event)} · ${agentNameOf(delivery) || t(($) => $.log.agent_source)}`
+            : eventLabel(delivery.event),
           groupsFor(delivery).join("、"),
           primaryContent(delivery),
-          t(($) => $.log.status[statusKey(delivery.status)]),
+          delivery.source === "agent" && simulated && statusKey(delivery.status) === "sent"
+            ? t(($) => $.log.status.simulated)
+            : t(($) => $.log.status[statusKey(delivery.status)]),
         ]
           .map(csvCell)
           .join(","),
@@ -211,7 +223,7 @@ export function WelinkLogTab({
         <Select
           items={[
             { value: "all", label: t(($) => $.log.filters.all_events) },
-            ...WELINK_NOTIFY_EVENTS.map((event) => ({
+            ...WELINK_NOTIFY_DELIVERY_EVENTS.map((event) => ({
               value: event,
               label: t(($) => $.events[event].label),
             })),
@@ -224,13 +236,13 @@ export function WelinkLogTab({
               {() =>
                 eventFilter === "all"
                   ? t(($) => $.log.filters.all_events)
-                  : t(($) => $.events[eventFilter as WelinkNotifyEvent].label)
+                  : t(($) => $.events[eventFilter as WelinkNotifyDeliveryEvent].label)
               }
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t(($) => $.log.filters.all_events)}</SelectItem>
-            {WELINK_NOTIFY_EVENTS.map((event) => (
+            {WELINK_NOTIFY_DELIVERY_EVENTS.map((event) => (
               <SelectItem key={event} value={event}>
                 {t(($) => $.events[event].label)}
               </SelectItem>
@@ -326,6 +338,15 @@ export function WelinkLogTab({
         </Button>
       </div>
 
+      {simulated ? (
+        <p
+          className="text-caption text-muted-foreground"
+          data-testid="welink-log-simulated-notice"
+        >
+          {t(($) => $.mock_sender_notice)}
+        </p>
+      ) : null}
+
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card" data-testid="welink-log-table">
         <BoardTableScroll
           size="fill"
@@ -333,11 +354,11 @@ export function WelinkLogTab({
           tableClassName="min-w-[48rem] text-left"
           colGroup={
             <colgroup>
-              <col className="w-[11%]" />
-              <col className="w-[13%]" />
-              <col className="w-[22%]" />
-              <col className="w-[26%]" />
-              <col className="w-[28%]" />
+              <col className="w-[10%]" />
+              <col className="w-[19%]" />
+              <col className="w-[16%]" />
+              <col className="w-[24%]" />
+              <col className="w-[31%]" />
             </colgroup>
           }
           headerRow={
@@ -379,12 +400,27 @@ export function WelinkLogTab({
                     {formatTime(delivery.created_at)}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="flex items-center gap-2 text-label text-foreground">
-                      <EventIcon event={delivery.event} />
-                      <span className="truncate">
-                        {t(($) => $.events[delivery.event as WelinkNotifyEvent]?.label ?? delivery.event)}
+                    {delivery.source === "agent" ? (
+                      <span className="flex min-w-0 items-center gap-2 text-label text-foreground">
+                        <Bot
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-info"
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">
+                            {agentNameOf(delivery) || t(($) => $.log.agent_source)}
+                          </span>
+                          <span className="block truncate text-caption text-muted-foreground">
+                            {eventLabel(delivery.event)}
+                          </span>
+                        </span>
                       </span>
-                    </span>
+                    ) : (
+                      <span className="flex items-center gap-2 text-label text-foreground">
+                        <EventIcon event={delivery.event} />
+                        <span className="truncate">{eventLabel(delivery.event)}</span>
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <RecipientChips
@@ -405,7 +441,9 @@ export function WelinkLogTab({
                         data-testid={`welink-log-status-${delivery.id}`}
                       >
                         <StatusDot tone={STATUS_TONE[status]} />
-                        {t(($) => $.log.status[status])}
+                        {simulated && status === "sent"
+                          ? t(($) => $.log.status.simulated)
+                          : t(($) => $.log.status[status])}
                       </span>
                       <p className="text-caption text-muted-foreground">
                         {status === "queued"

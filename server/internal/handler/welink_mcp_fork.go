@@ -197,18 +197,6 @@ func (h *Handler) WelinkMCP(w http.ResponseWriter, r *http.Request) {
 	welinkmcp.New(backend).ServeHTTP(w, r)
 }
 
-// WelinkMCPTools returns the built-in server's tool inventory for the settings
-// page's tool list, without needing a run token.
-func WelinkMCPTools() []map[string]any {
-	return welinkmcp.ToolList()
-}
-
-// WelinkMCPProtocolVersion is what the settings connection test reports for
-// the built-in server.
-func WelinkMCPProtocolVersion() string {
-	return "2025-06-18"
-}
-
 type welinkMCPBackend struct {
 	h   *Handler
 	run poissonRun
@@ -256,7 +244,12 @@ func (b *welinkMCPBackend) SendNotification(ctx context.Context, args welinkmcp.
 	if key == "" {
 		key = welinkMCPDefaultKey(b.run.Task, args)
 	}
-	result, err := welink.EnqueueAgentNotification(ctx, h.DB, h.WelinkConfig, welink.AgentNotificationInput{
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	result, err := welink.EnqueueAgentNotification(ctx, tx, h.WelinkConfig, welink.AgentNotificationInput{
 		WorkspaceID:     b.run.Workspace,
 		RecipientUserID: b.run.User,
 		AgentID:         b.run.Agent,
@@ -264,16 +257,21 @@ func (b *welinkMCPBackend) SendNotification(ctx context.Context, args welinkmcp.
 		IdempotencyKey:  key,
 		Message:         welink.Message{Title: args.Title, Content: args.Content, URLPath: urlPath},
 	})
-	if errors.Is(err, welink.ErrAgentNotificationRateLimited) {
-		return nil, &welinkmcp.ToolError{Code: "rate_limited", Message: "Too many notifications were sent to this member in the last minute; retry shortly."}
-	}
 	if err != nil {
+		if errors.Is(err, welink.ErrAgentNotificationRateLimited) {
+			return nil, &welinkmcp.ToolError{Code: "rate_limited", Message: "Too many notifications were sent to this member in the last minute; retry shortly."}
+		}
 		return nil, err
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	simulated := h.welinkSenderMode() == "mock"
 	return map[string]any{
 		"delivery_id": result.ID,
-		"status":      welinkMCPDeliveryStatus(result.Status, 0, ""),
+		"status":      welinkMCPDeliveryStatus(result.Status, 0, "", simulated),
 		"duplicate":   result.Duplicate,
+		"simulated":   simulated,
 	}, nil
 }
 
@@ -288,12 +286,17 @@ func (b *welinkMCPBackend) GetDelivery(ctx context.Context, deliveryID string) (
 	if row == nil {
 		return nil, &welinkmcp.ToolError{Code: "delivery_not_found", Message: "No delivery with this id belongs to the initiating member in this workspace."}
 	}
+	simulated := b.h.welinkSenderMode() == "mock"
 	out := map[string]any{
 		"delivery_id": row.ID,
-		"status":      welinkMCPDeliveryStatus(row.Status, row.Attempts, row.LastError),
+		"status":      welinkMCPDeliveryStatus(row.Status, row.Attempts, row.LastError, simulated),
 		"attempts":    row.Attempts,
+		"simulated":   simulated,
 		"created_at":  row.CreatedAt.UTC().Format(time.RFC3339),
 		"updated_at":  row.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+	if simulated && row.Status == welink.QueueStatusSent {
+		out["note"] = "Mock upstream: the card was recorded locally and was not sent to WeLink."
 	}
 	if reason, code := welinkMCPReason(row); reason != "" {
 		out["reason"] = reason
@@ -302,7 +305,11 @@ func (b *welinkMCPBackend) GetDelivery(ctx context.Context, deliveryID string) (
 		}
 	}
 	if row.DeliveredAt != nil {
-		out["accepted_at"] = row.DeliveredAt.UTC().Format(time.RFC3339)
+		if simulated {
+			out["simulated_at"] = row.DeliveredAt.UTC().Format(time.RFC3339)
+		} else {
+			out["accepted_at"] = row.DeliveredAt.UTC().Format(time.RFC3339)
+		}
 	}
 	if row.NextAttemptAt != nil && row.Status == welink.QueueStatusPending {
 		out["next_attempt_at"] = row.NextAttemptAt.UTC().Format(time.RFC3339)
@@ -313,7 +320,7 @@ func (b *welinkMCPBackend) GetDelivery(ctx context.Context, deliveryID string) (
 // welinkMCPDeliveryStatus maps queue status to the MCP-facing lifecycle:
 // queued/retrying (waiting), accepted (WeLink accepted; not read), failed,
 // expired.
-func welinkMCPDeliveryStatus(status string, attempts int, lastError string) string {
+func welinkMCPDeliveryStatus(status string, attempts int, lastError string, simulated bool) string {
 	switch status {
 	case welink.QueueStatusPending:
 		if attempts > 0 || strings.TrimSpace(lastError) != "" {
@@ -321,6 +328,9 @@ func welinkMCPDeliveryStatus(status string, attempts int, lastError string) stri
 		}
 		return "queued"
 	case welink.QueueStatusSent:
+		if simulated {
+			return "simulated"
+		}
 		return "accepted"
 	case welink.QueueStatusFailed:
 		return "failed"

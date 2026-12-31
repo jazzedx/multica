@@ -115,11 +115,6 @@ func (h *Handler) probeWorkspaceMcpServer(ctx context.Context, r *http.Request, 
 			return "", mcpprobe.ErrRejected
 		}
 		return "", mcpprobe.OpenStream(ctx, entry.URL, entry.Headers)
-	case welinkMCPTransport:
-		if !welinkMCPConfigValid(config) {
-			return "", mcpprobe.ErrRejected
-		}
-		return WelinkMCPProtocolVersion(), nil
 	}
 	if !server.RelayID.Valid {
 		if transport != "http" || !relayHTTPS(entry.URL) {

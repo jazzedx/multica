@@ -177,7 +177,11 @@ func (h *Handler) SaveWelinkInstallation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if h.WelinkBox == nil {
-		writeErrorCode(w, http.StatusServiceUnavailable, "welink_secret_key_missing", "MULTICA_WELINK_SECRET_KEY is not configured on the server")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"error": "MULTICA_WELINK_SECRET_KEY is not configured on the server",
+			"code":  "welink_secret_key_missing",
+			"stage": "config",
+		})
 		return
 	}
 	sealed, err := h.WelinkBox.Seal([]byte(appSecret))
@@ -235,29 +239,49 @@ func (h *Handler) TestWelinkInstallation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if h.WelinkBox == nil {
-		writeErrorCode(w, http.StatusServiceUnavailable, "welink_secret_key_missing", "MULTICA_WELINK_SECRET_KEY is not configured on the server")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"error": "MULTICA_WELINK_SECRET_KEY is not configured on the server",
+			"code":  "welink_secret_key_missing",
+			"stage": "config",
+		})
 		return
 	}
 	ctx := r.Context()
 	inst, err := welink.LoadInstallation(ctx, h.DB, h.WelinkBox)
 	if err != nil {
 		slog.Warn("welink installation load failed", append(logger.RequestAttrs(r), "error", err)...)
-		writeErrorCode(w, http.StatusInternalServerError, "welink_installation_unreadable", "failed to read the stored WeLink credentials")
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"error": "failed to read the stored WeLink credentials",
+			"code":  "welink_installation_unreadable",
+			"stage": "config",
+		})
 		return
 	}
 	if inst == nil || inst.AppID == "" || inst.AppSecret == "" {
-		writeErrorCode(w, http.StatusBadRequest, "welink_not_configured", "save the WeLink app credentials first")
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": "save the WeLink app credentials first",
+			"code":  "welink_not_configured",
+			"stage": "config",
+		})
 		return
 	}
 	userID := requestUserID(r)
 	binding, err := welink.LoadBinding(ctx, h.DB, userID)
 	if err != nil {
 		slog.Warn("welink binding lookup failed", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusInternalServerError, "failed to load the WeLink binding")
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"error": "failed to load the WeLink binding",
+			"code":  "welink_binding_unreadable",
+			"stage": "binding",
+		})
 		return
 	}
 	if binding == nil || binding.Status == welinkBindingUnbound || binding.WelinkUserID == "" {
-		writeErrorCode(w, http.StatusBadRequest, "welink_not_bound", "bind your WeLink account before running the connection test")
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": "bind your WeLink account before running the connection test",
+			"code":  "welink_not_bound",
+			"stage": "binding",
+		})
 		return
 	}
 	upstream := h.welinkRealForCredentials(inst.AppID, inst.AppSecret)
@@ -284,6 +308,7 @@ func (h *Handler) TestWelinkInstallation(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"error":  result.ErrMsg,
 			"code":   code,
+			"stage":  "service",
 			"status": welinkInstallationNotConnected,
 		})
 		return
@@ -296,11 +321,12 @@ func (h *Handler) TestWelinkInstallation(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "failed to activate the WeLink installation")
 		return
 	}
-	writeJSON(w, http.StatusOK, WelinkInstallationResponse{
-		Status:    welinkInstallationActive,
-		AppID:     inst.AppID,
-		HasSecret: true,
-		Sender:    h.welinkSenderMode(),
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":     welinkInstallationActive,
+		"app_id":     inst.AppID,
+		"has_secret": true,
+		"sender":     h.welinkSenderMode(),
+		"stage":      "service",
 	})
 }
 

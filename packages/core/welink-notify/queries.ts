@@ -9,8 +9,16 @@ import { parseWithFallback } from "../api/schema";
  * the account menu read (VTX-345).
  */
 
-export const WELINK_NOTIFY_EVENTS = ["ops_alert", "blocked_task", "agent_notification"] as const;
+// Events a notification policy or template can be configured for. Agent
+// notifications are delivered directly to the initiating member and are not
+// policy-driven, so they stay out of this list.
+export const WELINK_NOTIFY_EVENTS = ["ops_alert", "blocked_task"] as const;
 export type WelinkNotifyEvent = (typeof WELINK_NOTIFY_EVENTS)[number];
+
+// Every event that can appear in the delivery log, including agent-authored
+// notifications that bypass policies.
+export const WELINK_NOTIFY_DELIVERY_EVENTS = ["ops_alert", "blocked_task", "agent_notification"] as const;
+export type WelinkNotifyDeliveryEvent = (typeof WELINK_NOTIFY_DELIVERY_EVENTS)[number];
 
 export const WELINK_ALERT_LEVELS = ["critical", "warning", "info"] as const;
 export type WelinkAlertLevel = (typeof WELINK_ALERT_LEVELS)[number];
@@ -135,6 +143,10 @@ export const DeliverySchema = z
     title: z.string().catch(""),
     content: z.string().catch(""),
     attempts: z.number().catch(0),
+    source: z.string().catch("policy"),
+    agent_id: z.string().optional().catch(""),
+    agent_name: z.string().optional().catch(""),
+    task_id: z.string().optional().catch(""),
     next_attempt_at: z.string().nullable().catch(null),
     delivered_at: z.string().nullable().catch(null),
     created_at: z.string().catch(""),

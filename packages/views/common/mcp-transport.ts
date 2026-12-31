@@ -11,8 +11,6 @@ export function mcpTransportLabel(transport: string): string {
       return "Streamable HTTP";
     case "sse":
       return "SSE";
-    case "welink":
-      return "WeLink";
     default:
       return transport.trim() || "Unknown";
   }

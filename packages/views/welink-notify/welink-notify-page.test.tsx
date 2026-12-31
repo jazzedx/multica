@@ -284,6 +284,17 @@ it("creates a new policy as an inline row and cancels it", async () => {
   await waitFor(() => expect(screen.getByTestId("welink-policy-new")).toBeTruthy());
   await userEvent.click(screen.getByTestId("welink-policy-new"));
   expect(screen.getByTestId("welink-policy-edit-event")).toBeTruthy();
+  // A new ops alert policy starts on the ops default window, not "once".
+  expect(screen.getByTestId("welink-policy-edit-frequency").textContent).toContain("Dedupe same key 2h");
+  // The unsaved row does not borrow a recent delivery time from the event.
+  const newRow = screen.getByTestId(/^welink-policy-row-new-/);
+  expect(newRow.textContent).not.toContain("09:52");
+  expect(newRow.textContent).toContain("—");
+  // Agent notifications are not policy events.
+  await userEvent.click(screen.getByTestId("welink-policy-edit-event"));
+  expect(await screen.findByRole("option", { name: "Operations alerts" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "Blocked tasks" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "Agent notifications" })).toBeNull();
   await userEvent.click(screen.getByTestId("welink-policy-cancel"));
   expect(screen.queryByTestId("welink-policy-edit-event")).toBeNull();
 });

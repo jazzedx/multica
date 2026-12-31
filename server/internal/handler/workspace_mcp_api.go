@@ -78,11 +78,6 @@ func mcpLabelsOf(entry json.RawMessage) (transport, adapter string) {
 				}
 			}
 			return declared, ""
-		case "welink":
-			if len(e.URL) == 0 && len(e.Command) == 0 {
-				return declared, ""
-			}
-			return declared, ""
 		case "local", "stdio":
 			return "stdio", ""
 		case "remote", "http", "streamable-http":
