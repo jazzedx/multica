@@ -223,7 +223,7 @@ export interface AiDeliverySnapshot {
   todayMerged?: number;
 }
 
-export const AI_DELIVERY_AUTO_REFRESH_MS = 5_000;
+export const AI_DELIVERY_AUTO_REFRESH_MS = 180_000;
 
 export function isOnlineStatus(status: AiDeliveryAgentStatus): boolean {
   return status === "online";

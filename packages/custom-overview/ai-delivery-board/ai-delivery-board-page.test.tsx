@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -99,14 +99,12 @@ it("redirects away when the platform admin gate refuses access", async () => {
   expect(screen.queryByTestId("board-content")).toBeNull();
 });
 
-it("renders the board for an allowed viewer and toggles auto refresh", async () => {
+it("renders the board for an allowed viewer without manual refresh controls", async () => {
   render(page(<AiDeliveryBoardPage />));
   await waitFor(() => expect(screen.getByTestId("board-content")).toBeTruthy());
   expect(screen.getAllByText("智能体").length).toBeGreaterThan(0);
   expect(screen.getByTestId("live-sync")).toBeTruthy();
-  const toggle = screen.getByTestId("ai-auto-refresh");
-  expect(toggle.getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(toggle);
-  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByTestId("ai-refresh")).toBeNull();
+  expect(screen.queryByTestId("ai-auto-refresh")).toBeNull();
   expect(screen.getByTestId("ai-fullscreen")).toBeTruthy();
 });

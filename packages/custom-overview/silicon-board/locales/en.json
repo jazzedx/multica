@@ -3,7 +3,7 @@
   "live": "Live",
   "scope_line": "All workspaces · {{n}}",
   "permission_hint": "Platform admins only",
-  "refresh_hint": "Refreshes every minute",
+  "refresh_hint": "Refreshes every 3 minutes",
   "refresh": "Refresh",
   "auto_refresh": "Auto refresh",
   "loading": "Loading the silicon board",

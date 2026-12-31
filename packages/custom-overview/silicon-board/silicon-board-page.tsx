@@ -27,7 +27,6 @@ export function SiliconBoardPage() {
   const navigation = useNavigation();
   const paths = useWorkspacePaths();
   const access = usePlatformBoardAccess();
-  const [autoRefresh, setAutoRefresh] = useState(true);
   const [workspace, setWorkspace] = useState("all");
 
   useEffect(() => {
@@ -72,21 +71,11 @@ export function SiliconBoardPage() {
             updatedAt={query.dataUpdatedAt}
             syncing={query.isFetching}
             onRefresh={refresh}
-            autoRefresh={autoRefresh}
+            autoRefresh
             intervalMs={SILICON_BOARD_AUTO_REFRESH_MS}
             intervalLabel={t(($) => $.refresh_hint)}
           />
         ) : null}
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <Button
-            variant={autoRefresh ? "brand" : "outline"}
-            size="sm"
-            aria-pressed={autoRefresh}
-            onClick={() => setAutoRefresh((value) => !value)}
-          >
-            {t(($) => $.auto_refresh)}
-          </Button>
-        </div>
       </div>
     </PageHeader>
   );

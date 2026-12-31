@@ -4,7 +4,7 @@
   "scope_line": "All workspaces · {{n}}",
   "permission": "Platform admin only",
   "permission_hint": "Visible to platform administrators only",
-  "refresh_hint": "Refreshes every 5 seconds",
+  "refresh_hint": "Refreshes every 3 minutes",
   "refresh": "Refresh",
   "auto_refresh": "Auto refresh",
   "fullscreen": "Fullscreen",
