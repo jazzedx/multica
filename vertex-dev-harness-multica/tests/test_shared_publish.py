@@ -73,7 +73,10 @@ class SharedPublishTest(unittest.TestCase):
         self.assertEqual(api.leader['runtime_id'], 'new')
         self.assertEqual(api.leader['skills'], [])
         self.assertEqual(api.leader['instructions'], api.squad['instructions'])
-        for name in ('ones_search_tasks', 'confluence_search_pages', 'confluence_get_page', 'sonarqube_search_projects', 'sonarqube_get_quality_gate'):
+        for name in ('apps_list', 'apps_search_tools', 'apps_get_tool', 'apps_run_tool',
+                     'ONES_ONES_SEARCH_TASKS', 'CONFLUENCE_CONFLUENCE_SEARCH_PAGES', 'CONFLUENCE_CONFLUENCE_GET_PAGE',
+                     'SONARQUBE_SEARCH_MY_SONARQUBE_PROJECTS', 'SONARQUBE_GET_PROJECT_QUALITY_GATE_STATUS',
+                     'DEVOPS_DEVOPS_LIST_APPS', 'RBT_REVIEWBOARD_GET_REVIEW'):
             self.assertIn(name, api.leader['instructions'])
         for value in ('VERTEX_DOMAIN_', 'invoke-service', 'ssh-dev', 'poisson-query', 'skills-src/'):
             self.assertNotIn(value, api.leader['instructions'])

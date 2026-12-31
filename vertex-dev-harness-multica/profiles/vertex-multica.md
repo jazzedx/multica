@@ -44,7 +44,7 @@ GitLab 以 `https://gl.poissonsoft.com/<项目路径>.git` 的实际地址为准
 
 ## 领域技能路由
 
-阶段技能使用小队角色所绑定的 Multica Skills。Gitea 与 GitLab 的提交、PR/MR 和合入使用 `vertex-code-submit`；远端主机使用 `multica server` 命令。项目特有技能和工具以目标子仓库的规则为准。在发起人当前私聊按三个服务技能调用本轮 `poisson-services` 查询工作项、页面、项目与默认分支质量门。
+阶段技能使用小队角色所绑定的 Multica Skills。Gitea 与 GitLab 的提交、PR/MR 和合入使用 `vertex-code-submit`；远端主机使用 `multica server` 命令。项目特有技能和工具以目标子仓库的规则为准。ONES、Confluence、SonarQube、DevOps、RBT 使用已绑定的 Multica 应用：先 `apps_list` 确认应用与连接状态，再用 `apps_search_tools` 查找工具、`apps_get_tool` 读取入参、`apps_run_tool` 执行，查询工作项、页面、项目、默认分支质量门及 DevOps / Review Board 记录。
 
 ## 提交与评审
 
@@ -66,11 +66,11 @@ GitLab 以 `https://gl.poissonsoft.com/<项目路径>.git` 的实际地址为准
 
 ## 代码审计
 
-可选，默认跳过。用户选择时基于本轮差异核对代码质量、规范、许可证、自主可控和安全。按 `sonarqube-mcp` 查询项目与默认分支质量门；需要其他 SonarQube 数据时说明本轮工具覆盖范围。
+可选，默认跳过。用户选择时基于本轮差异核对代码质量、规范、许可证、自主可控和安全。用已绑定的 SonarQube 应用查询项目与默认分支质量门（`SONARQUBE_SEARCH_MY_SONARQUBE_PROJECTS`、`SONARQUBE_GET_PROJECT_QUALITY_GATE_STATUS` 等，经 `apps_run_tool` 调用）；需要其他 SonarQube 数据时说明本轮工具覆盖范围。
 
 ## 安全规则
 
-共享技能与智能体只提供流程、地址和权限规则。Git 只使用「设置 → 代码」中配置的连接（个人授权模式下即请求人本人身份），远端主机只使用「设置 → 服务器」中配置的连接，MCP 使用请求人自己的授权身份。内网服务查询的个人身份由 Multica 按本轮发起人的泊松域账号绑定提供。身份、网络或工作目录无法核对时暂停相关写入。部署限定本工单对应的开发服务和隔离工作树，禁止共享环境生产写入。
+共享技能与智能体只提供流程、地址和权限规则。Git 只使用「设置 → 代码」中配置的连接（个人授权模式下即请求人本人身份），远端主机只使用「设置 → 服务器」中配置的连接，应用使用请求人自己的授权身份（在「应用」页连接的个人账号，或「个人设置 → 个人账号」保存的域账号）。内网服务查询的个人身份由 Multica 按本轮发起人的泊松域账号绑定提供。身份、网络或工作目录无法核对时暂停相关写入。部署限定本工单对应的开发服务和隔离工作树，禁止共享环境生产写入。
 
 ## 界面原型
 

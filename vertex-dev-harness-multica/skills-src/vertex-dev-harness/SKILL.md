@@ -90,7 +90,7 @@ AI 原生的研发节奏很快，流程只保留对结果有用的部分：开�
 1. 意图不清楚时先问一句，清楚就直接改。
 2. 运行相关的检查（单元测试、lint、类型检查），必要时本机自检界面。
 3. 向用户展示改动和检查输出。
-4. 用户需要时按项目配置「提交与评审」提交。有 ONES 工作项时，经用户同意，用 `post_issue_comment` 发一条评论：改动、提交与评审链接、验证结果。
+4. 用户需要时按项目配置「提交与评审」提交。有 ONES 工作项时，经用户同意，用 ONES 应用的 `post_issue_comment` 发一条评论：改动、提交与评审链接、验证结果。
 
 改动涉及接口、数据表、配置、部署文件、权限、依赖或多个仓库时，不再按小改动处理。
 
@@ -198,7 +198,7 @@ python "<本技能目录>\scripts\vdh_figure.py" render "<工作项目录>"
 3. 页面有截图时，发布后按计划用 `wiki_upload_file` 插入正文。
 4. 在 ONES 工作项下用 `post_issue_comment` 发一条评论，逐行列出本次新建或更新的页面标题与链接。
 
-页面结构、标题、上传参数与工具说明见 [ones.md](references/ones.md)。
+以上工具通过已绑定的 ONES 应用调用：先 `apps_list` 确认应用与连接状态，再用 `apps_search_tools` 查找工具、`apps_get_tool` 读取入参、`apps_run_tool` 执行；工具 slug 带 `ONES_` 前缀（如 `ONES_CREATE_PAGE`、`ONES_WIKI_UPLOAD_FILE`、`ONES_POST_ISSUE_COMMENT`）。应用未绑定或账号未连接时，用 `apps_request_connection` 发起连接并结束本轮。页面结构、标题、上传参数与工具说明见 [ones.md](references/ones.md)。
 
 ## 安全规则
 

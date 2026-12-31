@@ -8,9 +8,9 @@
 
 ## 在 Multica 使用本人泊松域账号
 
-部署原生功能后，从可信 HTTPS 入口登录 Multica，打开**个人设置 → 泊松域账号**，填写本人的泊松域账号和密码并保存。凭据跟随 Multica 用户，可在同一部署的不同工作区和智能体的新运行中使用。账号变更或授权失效时回到此处更新，解除绑定后个人查询停止。请只在设置表单输入密码。
+从可信 HTTPS 入口登录 Multica，在「应用」页以个人账号连接 ONES、Confluence、DevOps、SonarQube、RBT（连接时可直接使用已保存的个人账号），或在**个人设置 → 个人账号**保存本人的泊松域账号和密码。凭据跟随 Multica 用户，可在同一部署的不同工作区和智能体的新运行中使用。账号变更或授权失效时回到对应位置更新，解除连接后个人查询停止。请只在设置表单输入密码。
 
-在与队长的新私聊里说「列出我负责的 ONES 工作项」「搜索 Confluence 的上线手册」「读页面 12345」「找 SonarQube 的演示项目」或「查该项目的质量门」。共享队长使用当前任务的 `poisson-services`。平台根据任务发起人选取个人身份。个人结果留在私聊，适合团队公开的结论再由请求人决定是否放进工单。[五项查询和队长协作协议](shared/leader.md)
+在与队长的新私聊里说「列出我负责的 ONES 工作项」「搜索 Confluence 的上线手册」「读页面 12345」「找 SonarQube 的演示项目」或「查该项目的质量门」。智能体通过已绑定的 Multica 应用（`apps_list` / `apps_search_tools` / `apps_get_tool` / `apps_run_tool`）查询，平台根据任务发起人选取个人身份。个人结果留在私聊，适合团队公开的结论再由请求人决定是否放进工单。[五项查询和队长协作协议](shared/leader.md)
 
 ## 用小队处理工单
 
@@ -30,7 +30,8 @@ Multica 小队使用的技能全部在本目录 `skills-src/` 归档，代码仓
 | [vertex-code-submit](skills-src/vertex-code-submit/SKILL.md) | 提交到 Gitea / GitLab，发起并合入 PR/MR |
 | [ui-prototype](skills-src/ui-prototype/SKILL.md) | 界面原型 |
 | [ui-ux-design](skills-src/ui-ux-design/SKILL.md) | 界面设计评审 |
-| [ones-mcp](skills-src/ones-mcp/SKILL.md)、[ones-mcp-plus](skills-src/ones-mcp-plus/SKILL.md)、[confluence-mcp](skills-src/confluence-mcp/SKILL.md)、[sonarqube-mcp](skills-src/sonarqube-mcp/SKILL.md) | 个人域账号连接说明 |
+
+ONES、Confluence、DevOps、SonarQube、RBT 通过 Multica「应用」页以个人账号连接，由 Multica 应用网关（`multica_apps`）提供工具，不再使用工作区中转 MCP 服务，也不再单独发布 MCP 技能。技能正文统一写应用名与调用顺序，不写凭据。
 
 `ai-visual-test` 和 `team-code-submit` 不在 Multica 发布，仍以 `vertex-dev-harness/extra-skills/` 为准。
 
@@ -38,7 +39,7 @@ Multica 小队使用的技能全部在本目录 `skills-src/` 归档，代码仓
 
 发布时从 `Vertex-Harness` 读取运行时 ID、模型、思考、并发与服务等级。当前基准为个人私有的 DeepSeek Harness（YRF13311B），模型 `codex/codex%2Fgpt-6.2-astra`，High，并发 6。小队智能体的调用权限跟随该私有运行时的所有者。其他成员可将共享技能绑定到自己的 Multica 智能体与独立运行时，使用本人获授权的公司账号。团队共用小队需要部署按请求者隔离的运行环境或经本人授权的分发方式。
 
-在 YRF13311B 上，用户通过当前 Multica 私聊的 `poisson-services` 查询 ONES、Confluence 与 SonarQube。用户本人在个人设置绑定账号，工具由平台按本轮发起人提供。代码合入按[代码提交技能](skills-src/vertex-code-submit/SKILL.md)执行。
+在 YRF13311B 上，用户通过已绑定的 Multica 应用（ONES、Confluence、SonarQube、DevOps、RBT）查询。用户在「应用」页以个人账号连接，或在个人设置保存常用域账号，工具由平台按本轮发起人提供。代码合入按[代码提交技能](skills-src/vertex-code-submit/SKILL.md)执行。
 
 服务器和代码托管的凭据只由管理员在 Multica「设置 → 服务器」「设置 → 代码」中维护，智能体通过 `multica server`、代理 Git 远端和 `multica repo pr` 使用，**不经手密码**。共享技能发布到 Multica 公共工作区，任何凭据都不得写入技能正文。
 

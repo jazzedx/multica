@@ -61,15 +61,17 @@ trivy convert --format cyclonedx --output audit-sbom.cdx.json audit-trivy.json
 
 ## SonarQube
 
-| 用途 | MCP 工具 |
-|---|---|
-| 查找项目 | `search_my_sonarqube_projects` |
-| 本机分析改动文件 | `analyze_code_snippet` |
-| 质量门 | `get_project_quality_gate_status` |
-| 问题 | `search_sonar_issues_in_projects`（分支用 `branch`，评审用 `pullRequest`） |
-| 安全热点 | `search_security_hotspots`、`show_security_hotspot` |
-| 重复代码 | `get_duplications`、`search_duplicated_files` |
-| 覆盖率 | `get_component_measures`、`search_files_by_coverage` |
-| 规则说明 | `show_rule` |
+SonarQube 已改为 Multica 应用连接。先 `apps_list` 确认 SonarQube 应用已绑定且账号已连接，再用 `apps_search_tools`（`app: "sonarqube"`）查找工具，用 `apps_get_tool` 读取入参，最后用 `apps_run_tool` 执行。工具 slug 带 `SONARQUBE_` 前缀，以 `apps_search_tools` 返回为准；下表为常用工具名。
 
-项目键按项目配置「仓库」或仓库中的 `sonar-project.properties`、`pom.xml` 查找；找不到时用 `search_my_sonarqube_projects` 按仓库名搜索。修改问题或热点的状态（`change_sonar_issue_status`、`change_security_hotspot_status`）会影响团队共享的数据，先取得用户同意。
+| 用途 | SonarQube 应用工具（`SONARQUBE_` 前缀） |
+|---|---|
+| 查找项目 | `SONARQUBE_SEARCH_MY_SONARQUBE_PROJECTS` |
+| 本机分析改动文件 | `SONARQUBE_ANALYZE_CODE_SNIPPET`（应用提供时） |
+| 质量门 | `SONARQUBE_GET_PROJECT_QUALITY_GATE_STATUS` |
+| 问题 | `SONARQUBE_SEARCH_SONAR_ISSUES_IN_PROJECTS`（分支用 `branch`，评审用 `pullRequest`） |
+| 安全热点 | `SONARQUBE_SEARCH_SECURITY_HOTSPOTS`、`SONARQUBE_SHOW_SECURITY_HOTSPOT` |
+| 重复代码 | `SONARQUBE_GET_DUPLICATIONS`、`SONARQUBE_SEARCH_DUPLICATED_FILES` |
+| 覆盖率 | `SONARQUBE_GET_COMPONENT_MEASURES`、`SONARQUBE_SEARCH_FILES_BY_COVERAGE` |
+| 规则说明 | `SONARQUBE_SHOW_RULE` |
+
+项目键按项目配置「仓库」或仓库中的 `sonar-project.properties`、`pom.xml` 查找；找不到时用 `SONARQUBE_SEARCH_MY_SONARQUBE_PROJECTS` 按仓库名搜索。修改问题或热点的状态（`SONARQUBE_CHANGE_SONAR_ISSUE_STATUS`、`SONARQUBE_CHANGE_SECURITY_HOTSPOT_STATUS`）会影响团队共享的数据，先取得用户同意。应用未绑定、账号未连接或没有所需工具时，用 `apps_request_connection` 发起连接或请人在 Multica「应用」页连接，并在报告中写明改用仓库的静态检查与独立评审。
