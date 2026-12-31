@@ -12,6 +12,7 @@ import {
   companyOfEmail,
   completionRate,
   dateTickIndexes,
+  dateTickIndexesForWidth,
   daysUntil,
   agentUsageRows,
   codeLinesText,
@@ -167,6 +168,33 @@ describe("axis rules", () => {
   it("ticks dates every 2 days over 7 and every 5 over 30", () => {
     expect(dateTickIndexes(7)).toEqual([0, 2, 4, 6]);
     expect(dateTickIndexes(30)).toEqual([0, 5, 10, 15, 20, 25, 29]);
+  });
+
+  it("keeps the design stride at the design width and adapts to wide or narrow plots", () => {
+    expect(dateTickIndexesForWidth(30, 1144, 1144)).toEqual(dateTickIndexes(30));
+    expect(dateTickIndexesForWidth(7, 1144, 1144)).toEqual(dateTickIndexes(7));
+    const wide = dateTickIndexesForWidth(30, 2484, 1144);
+    expect(wide[0]).toBe(0);
+    expect(wide[wide.length - 1]).toBe(29);
+    expect(wide.length).toBeGreaterThan(dateTickIndexes(30).length);
+    const narrow = dateTickIndexesForWidth(30, 500, 1144);
+    expect(narrow[0]).toBe(0);
+    expect(narrow[narrow.length - 1]).toBe(29);
+    expect(narrow.length).toBeLessThan(dateTickIndexes(30).length);
+  });
+
+  it("never crowds the final date tick", () => {
+    for (const days of [7, 14, 30, 90]) {
+      for (const plotWidth of [300, 500, 800, 1144, 1600, 2484]) {
+        const ticks = dateTickIndexesForWidth(days, plotWidth, 1144);
+        expect(ticks[0]).toBe(0);
+        expect(ticks[ticks.length - 1]).toBe(days - 1);
+        const step = plotWidth / Math.max(days - 1, 1);
+        for (let i = 1; i < ticks.length; i += 1) {
+          expect((ticks[i]! - ticks[i - 1]!) * step).toBeGreaterThanOrEqual(48);
+        }
+      }
+    }
   });
 });
 
