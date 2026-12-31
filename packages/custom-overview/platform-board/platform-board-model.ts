@@ -160,6 +160,31 @@ export function dateTickIndexes(days: number): number[] {
   return out;
 }
 
+/**
+ * Date ticks for a plot drawn at `plotWidth` pixels: the default stride holds
+ * at the design width, wider canvases show more dates and narrower ones fewer,
+ * so the axis keeps the same label spacing instead of stretching apart.
+ */
+export function dateTickIndexesForWidth(
+  days: number,
+  plotWidth: number,
+  designPlotWidth: number,
+): number[] {
+  if (days <= 0) return [];
+  const baseStride = days <= 7 ? 2 : 5;
+  const ratio = designPlotWidth > 0 && plotWidth > 0 ? designPlotWidth / plotWidth : 1;
+  const stride = Math.max(1, Math.round(baseStride * ratio));
+  const step = days > 1 ? plotWidth / (days - 1) : plotWidth;
+  const out: number[] = [];
+  for (let i = 0; i < days; i += stride) out.push(i);
+  if (out[out.length - 1] !== days - 1) {
+    // Drop a label that would crowd the final one.
+    if (out.length > 1 && (days - 1 - out[out.length - 1]!) * step < 48) out.pop();
+    out.push(days - 1);
+  }
+  return out;
+}
+
 export type TrendKey = "members" | "created" | "completed" | "commits";
 export const TREND_KEYS: readonly TrendKey[] = ["members", "created", "completed", "commits"];
 
