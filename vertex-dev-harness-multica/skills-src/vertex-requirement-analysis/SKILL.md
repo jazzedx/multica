@@ -17,8 +17,8 @@ metadata:
 
 ### 1. 读取需求来源
 
-- 有 ONES 工作项时，用 ONES MCP 读取描述、评论和附件（调用顺序见 `vertex-dev-harness` 的 `references/harness-notes.md`），记下工作项链接与迭代。
-- 没有 ONES 工作项时，请人提供编号；人要求新建时，经同意用 `create_new_issue` 创建。没有接入 ONES 时，请人粘贴内容。
+- 有 ONES 工作项时，用已绑定的 ONES 应用读取描述、评论和附件（先 `apps_list` → `apps_search_tools` → `apps_get_tool` → `apps_run_tool`，调用顺序见 `vertex-dev-harness` 的 `references/harness-notes.md`），记下工作项链接与迭代。
+- 没有 ONES 工作项时，请人提供编号；人要求新建时，经同意用 ONES 应用的 `create_new_issue` 创建。ONES 应用未绑定或账号未连接时，用 `apps_request_connection` 发起连接并结束本轮，或请人粘贴内容。
 - 原始需求中的关键信息直接写进总结；需要看图的截图或设计稿保存到工作项的 `images/`，在总结中插入。Excel、PDF 不保存，写明来源（ONES 附件名或链接）。
 
 ### 2. 调研现状

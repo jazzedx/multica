@@ -18,16 +18,16 @@
 
 ## 使用的工具
 
-| 工具 | 来源 | 用途 |
+| 工具（ONES 应用内，`ONES_` 前缀） | 来源 | 用途 |
 |---|---|---|
-| `search_pages_by_title`、`get_list_of_space_pages`、`get_page_details` | 官方 ONES MCP | 查找迭代页面与已有页面、读回页面 |
-| `create_page` | 官方 ONES MCP | 新建页面 |
-| `wiki_read_page`、`wiki_edit_page` | ones-mcp-plus | 读取块目录与 `base_revision`，在原页面上更新 |
-| `wiki_upload_file`、`wiki_operation_status` | ones-mcp-plus | 在正文中插入截图；结果不明时查询，不重复上传 |
-| `wiki_read_page_tree`、`wiki_move_page` | ones-mcp-plus | 核对并调整阶段页的顺序（需要网页登录会话） |
-| `post_issue_comment` | 官方 ONES MCP | 在 ONES 工作项下发评论 |
+| `ONES_SEARCH_PAGES_BY_TITLE`、`ONES_GET_LIST_OF_SPACE_PAGES`、`ONES_GET_PAGE_DETAILS` | ONES 应用（官方工具集） | 查找迭代页面与已有页面、读回页面 |
+| `ONES_CREATE_PAGE` | ONES 应用（官方工具集） | 新建页面 |
+| `ONES_WIKI_READ_PAGE`、`ONES_WIKI_EDIT_PAGE` | ONES 应用（知识库工具） | 读取块目录与 `base_revision`，在原页面上更新 |
+| `ONES_WIKI_UPLOAD_FILE`、`ONES_WIKI_OPERATION_STATUS` | ONES 应用（知识库工具） | 在正文中插入截图；结果不明时查询，不重复上传 |
+| `ONES_WIKI_READ_PAGE_TREE`、`ONES_WIKI_MOVE_PAGE` | ONES 应用（知识库工具） | 核对并调整阶段页的顺序（需要网页登录会话） |
+| `ONES_POST_ISSUE_COMMENT` | ONES 应用（官方工具集） | 在 ONES 工作项下发评论 |
 
-ones-mcp-plus 的安装方式见项目配置「项目概况」。没有接入时不能更新页面和插入截图，先请人安装。
+以上工具通过 `multica_apps` 网关调用：先 `apps_list` 确认 ONES 应用已绑定且账号已连接，用 `apps_search_tools` 查找工具，再用 `apps_get_tool` 读取入参，最后用 `apps_run_tool` 执行（工具 slug 以 `apps_search_tools` 返回为准）。ONES 应用未绑定或账号未连接时，用 `apps_request_connection` 发起连接并结束本轮，或请人在 Multica「应用」页连接；没有连接时不能更新页面和插入截图。
 
 ## 页面位置与标题
 

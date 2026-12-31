@@ -237,7 +237,7 @@ def check_profile(profile: Profile) -> list[str]:
     if profile.meta.get("ones_archive") not in (None, *ARCHIVE_MODES):
         errors.append(f"ones_archive 只能是 {'、'.join(ARCHIVE_MODES)}：confirm 每次归档前取得用户同意，auto 预先授权在本工作项的页面下新建或更新")
     if profile.meta.get("extra_skills") is not None and not is_string_list(profile.meta["extra_skills"]):
-        errors.append("extra_skills 必须是扩展技能名的列表，例如 [ones-mcp, team-code-submit]")
+        errors.append("extra_skills 必须是扩展技能名的列表，例如 [team-code-submit]")
     for key in SERVICE_URL_KEYS:
         value = profile.meta.get(key)
         if value is not None and not (isinstance(value, str) and re.fullmatch(r"https?://\S+", value)):

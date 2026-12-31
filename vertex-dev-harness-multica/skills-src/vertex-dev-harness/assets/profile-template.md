@@ -11,8 +11,8 @@ ones_root: "研发空间 / 版本研发"
 ones_templates: "研发空间 / 版本研发 / 研发文档模板"
 # 每个阶段的文档完成后归档到 ONES。confirm：每次发布前取得用户同意；auto：预先授权，只在本工作项的页面下新建或更新，发布后告诉用户链接
 ones_archive: confirm
-# 随方法论一起安装的扩展技能（vertex-dev-harness/extra-skills/ 下的目录名），不需要时删除
-extra_skills: [ones-mcp, ones-mcp-plus, team-code-submit]
+# 随方法论一起安装的扩展技能（vertex-dev-harness/extra-skills/ 下的目录名），不需要时删除；在 Multica 中 ONES、Confluence、DevOps、SonarQube、RBT 通过「应用」页连接，无需 MCP 扩展技能
+extra_skills: [team-code-submit]
 # 扩展技能的脚本读取的服务地址，不使用对应平台时删除
 ones_site: https://ones.example.com
 sonarqube_site: https://sonar.example.com
@@ -44,8 +44,8 @@ audit:
 
 ## 项目概况
 
-<!-- 工作区结构、ONES 工作项编号与迭代、ONES 文档归档目录（研发目录、迭代页面如何确定、哪些位置不能放工作项页面）、代码托管与代码质量平台（例如 GitLab 组、SonarQube 地址与连接方式）、跨仓库的关键事实。团队有写得好的概要设计时，写一行「概要设计范例」给出页面位置，写概要设计前先参考它。
-使用 ones-mcp、ones-mcp-plus 时加小节「### ONES 连接」：ONES 站点与 MCP 地址、登录账号类型、mcp.json 所在的工作区根、ones-mcp-plus 运行目录、网络要求。 -->
+<!-- 工作区结构、ONES 工作项编号与迭代、ONES 文档归档目录（研发目录、迭代页面如何确定、哪些位置不能放工作项页面）、代码托管与代码质量平台（例如 GitLab 组、SonarQube 项目与连接方式）、跨仓库的关键事实。团队有写得好的概要设计时，写一行「概要设计范例」给出页面位置，写概要设计前先参考它。
+在 Multica 中，ONES、Confluence、DevOps、SonarQube、RBT 通过「应用」页以个人账号连接，由 Multica 应用网关提供工具（`apps_list` / `apps_search_tools` / `apps_get_tool` / `apps_run_tool`）；需要补充站点信息时写站点地址与账号类型，不写密码或令牌。本地 Harness 使用 ones-mcp、ones-mcp-plus 扩展技能时加小节「### ONES 连接」：ONES 站点与 MCP 地址、登录账号类型、mcp.json 所在的工作区根、ones-mcp-plus 运行目录、网络要求。 -->
 
 ## 仓库
 

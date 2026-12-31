@@ -68,10 +68,10 @@ python "<本技能目录>\scripts\audit.py" scan <仓库> --out "$env:TEMP\vdh-a
 
 ### 3. 代码质量
 
-- **SonarQube**（连接方式与项目见项目配置）：
-  - 改动文件用 `analyze_code_snippet` 逐个在本机分析，不需要先推送；
+- **SonarQube**（通过已绑定的 SonarQube 应用查询，先 `apps_list` → `apps_search_tools` → `apps_get_tool` → `apps_run_tool`，工具清单见 [tools.md](references/tools.md)）：
+  - 应用提供 `analyze_code_snippet` 时，改动文件可逐个在本机分析，不需要先推送；
   - 分支或评审已经在 SonarQube 分析过时，用 `get_project_quality_gate_status`、`search_sonar_issues_in_projects` 查看质量门与新增问题，用 `get_duplications` 查看重复代码。
-  - 没有接入 SonarQube 时，在报告中写明，改用仓库的静态检查与独立评审。
+  - 没有接入 SonarQube 应用时，在报告中写明，改用仓库的静态检查与独立评审；账号未连接时用 `apps_request_connection` 发起连接并结束本轮。
 - **独立评审**：按 [review-checklist.md](references/review-checklist.md) 评审差异。最好委派只读子智能体，在没有开发上下文的环境中评审，任务书见下文。
 
 ### 4. 编程规范
@@ -81,7 +81,7 @@ python "<本技能目录>\scripts\audit.py" scan <仓库> --out "$env:TEMP\vdh-a
 
 ### 5. 代码安全
 
-- SonarQube 的安全问题与安全热点（`search_security_hotspots`），逐个复核，结论写明「已修复」「安全，理由……」或「接受风险」。
+- SonarQube 的安全问题与安全热点（`search_security_hotspots`，应用工具 slug 为 `SONARQUBE_SEARCH_SECURITY_HOTSPOTS`），逐个复核，结论写明「已修复」「安全，理由……」或「接受风险」。
 - 独立评审中的安全部分：注入、越权、敏感信息泄露、不安全的反序列化、SSRF、路径穿越、智能体工具权限等。
 - 方案威胁分析中的缓解措施由验收 Checklist 验证；审计检查实现中有没有新的缺陷。
 

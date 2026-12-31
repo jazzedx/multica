@@ -18,9 +18,13 @@ MARKER = "vertex-dev-harness-multica"
 SHARED_MARKER = f"<!-- {MARKER}:shared-native -->"
 RUNTIME_FIELDS = ("runtime_id", "model", "thinking_level", "max_concurrent_tasks", "service_tier")
 IDENTITY = (
-    "以请求人自己的泊松域账号操作。ONES / Confluence / SonarQube 通过智能体已绑定的工作区中转 MCP 工具查询"
-    "（ones、ones-plus、confluence、sonarqube），在私聊或工单任务中只传查询条件，不索取凭据。"
-    "工具未注入或调用失败时报告具体阻塞。只向请求者返回该账号有权查看的结果；日志与回复不复制密码或令牌。"
+    "以请求人自己的泊松域账号操作。ONES / Confluence / SonarQube 已配置为 Multica 应用并绑定到本智能体，"
+    "DevOps、RBT 也通过 Multica 应用连接，不再使用工作区中转 MCP 服务（ones、ones-plus、confluence、sonarqube）："
+    "先调用 `apps_list` 查看已绑定的应用与连接状态，用 `apps_search_tools` 按意图查找工具，"
+    "用 `apps_get_tool` 读取入参定义，再用 `apps_run_tool` 执行；在私聊或工单任务中只传查询条件，不索取凭据。"
+    "应用未绑定、账号未连接或调用失败时报告具体阻塞（应用名与缺失的工具能力）；"
+    "账号未连接时用 `apps_request_connection` 发起连接并结束本轮，等待连接完成后的新运行。"
+    "只向请求者返回该账号有权查看的结果；日志与回复不复制密码或令牌。"
 )
 
 MCP_SERVER_NAMES = {
@@ -198,7 +202,7 @@ def agent_instructions(role, protocol):
 
 
 def publish_mcp_bindings(api, workspace_id, roles, agents, apply):
-    """Bind workspace relay MCP servers listed on each role (by server name)."""
+    """Clear legacy relay MCP bindings; site apps (ones, confluence, sonarqube, devops, rbt) replace them."""
     library = indexed(api.request("GET", f"/api/workspaces/{workspace_id}/mcp-servers"), "name")
     for role in roles:
         desired_names = role.get("mcp_servers") or []
@@ -221,7 +225,7 @@ def publish_mcp_bindings(api, workspace_id, roles, agents, apply):
         observed = {item["name"]: item for item in api.request("GET", base)}
         if set(observed) != want_names or any(not observed[n].get("enabled", True) for n in want_names):
             raise RuntimeError(f"智能体 {role['name']} MCP 绑定读回失败")
-        print(f"MCP {role['name']} · {', '.join(desired_names) or '无'}", flush=True)
+        print(f"旧 MCP 绑定 {role['name']} · {', '.join(desired_names) or '无'}", flush=True)
 
 
 def archive_removed_skills(api, apply, *, expect_absent=False):

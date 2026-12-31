@@ -8,13 +8,15 @@
 
 ## 个人查询技能
 
-Multica 登录用户在个人设置 → 泊松域账号绑定本人账号，一次设置用于该用户的各工作区与智能体。身份来自服务端记录的本轮发起人。只使用当前运行注入的工作区 MCP 工具（`ones`、`ones-plus`、`confluence`、`sonarqube`）。参数只传查询条件。
+Multica 登录用户在 Multica「应用」页以个人账号连接 ONES、Confluence、SonarQube、DevOps、RBT，或在「个人设置 → 个人账号」保存常用域账号。身份来自服务端记录的本轮发起人。只通过本轮绑定的 Multica 应用（`multica_apps` 网关）调用：先 `apps_list` 查看应用与连接状态，再用 `apps_search_tools` 查找工具、`apps_get_tool` 读取入参、`apps_run_tool` 执行。参数只传查询条件。
 
-| 服务 | 常用工具 |
+| 服务（应用 slug） | 常用工具（`apps_search_tools` 返回的 slug 带应用前缀） |
 |---|---|
-| ONES（`ones`） | `ones_search_tasks(query?, mine?, team?)` 快速查工作项；另有 ONES 官方全部工具：`who_am_i`、`query_issues_by_onesql`（先 `get_onesql_grammar_help`）、`get_issue_details`、`get_issue_activities`、`post_issue_comment`、`create_new_issue`、`update_issue`、`execute_issue_workflow`、迭代、测试用例、工时与知识库等 |
-| ONES Wiki（`ones-plus`） | `wiki_read_page` 取 `base_revision` 后 `wiki_preview_edit` / `wiki_edit_page`，`wiki_create_page`、`wiki_operation_status` |
-| Confluence（`confluence`） | `confluence_search`（CQL）、`confluence_search_pages`、`confluence_get_page`、`confluence_get_page_children`、`confluence_create_page`、`confluence_update_page(_section)`、评论、标签、附件下载等 |
-| SonarQube（`sonarqube`） | 先 `search_my_sonarqube_projects` 取 `projectKey`；`get_project_quality_gate_status`、`search_sonar_issues_in_projects`、`get_component_measures`、`search_security_hotspots`、`list_branches`、`list_pull_requests`、覆盖率与重复代码等 |
+| ONES（`ones`） | `ONES_ONES_SEARCH_TASKS` 快速查工作项；另有 ONES 官方全部工具：`ONES_WHO_AM_I`、`ONES_QUERY_ISSUES_BY_ONESQL`（先 `ONES_GET_ONESQL_GRAMMAR_HELP`）、`ONES_GET_ISSUE_DETAILS`、`ONES_GET_ISSUE_ACTIVITIES`、`ONES_POST_ISSUE_COMMENT`、`ONES_CREATE_NEW_ISSUE`、`ONES_UPDATE_ISSUE`、`ONES_EXECUTE_ISSUE_WORKFLOW`、迭代、测试用例、工时与知识库等 |
+| ONES Wiki（`ones`） | `ONES_WIKI_READ_PAGE` 取 `base_revision` 后 `ONES_WIKI_PREVIEW_EDIT` / `ONES_WIKI_EDIT_PAGE`，`ONES_WIKI_CREATE_PAGE`、`ONES_WIKI_OPERATION_STATUS` |
+| Confluence（`confluence`） | `CONFLUENCE_CONFLUENCE_SEARCH_PAGES`、`CONFLUENCE_CONFLUENCE_GET_PAGE`、`CONFLUENCE_CONFLUENCE_SEARCH`（CQL）、`CONFLUENCE_CONFLUENCE_GET_PAGE_CHILDREN`、`CONFLUENCE_CONFLUENCE_CREATE_PAGE`、`CONFLUENCE_CONFLUENCE_UPDATE_PAGE`、评论、标签、附件下载等 |
+| SonarQube（`sonarqube`） | 先 `SONARQUBE_SEARCH_MY_SONARQUBE_PROJECTS` 取 `projectKey`；`SONARQUBE_GET_PROJECT_QUALITY_GATE_STATUS`、`SONARQUBE_SEARCH_SONAR_ISSUES_IN_PROJECTS`、`SONARQUBE_GET_COMPONENT_MEASURES`、`SONARQUBE_SEARCH_SECURITY_HOTSPOTS`、`SONARQUBE_LIST_BRANCHES`、`SONARQUBE_LIST_PULL_REQUESTS`、覆盖率与重复代码等 |
+| DevOps（`devops`） | `DEVOPS_DEVOPS_LIST_APPS`、`DEVOPS_DEVOPS_GET_OPTIONS`、`DEVOPS_DEVOPS_LIST_LOGS`、`DEVOPS_DEVOPS_GET_BUILD`、`DEVOPS_DEVOPS_BUILD`、`DEVOPS_DEVOPS_MERGE`、`DEVOPS_DEVOPS_STOP_BUILD`、`DEVOPS_DEVOPS_GET_AI_REVIEW` |
+| RBT（`rbt`） | `RBT_REVIEWBOARD_SEARCH_REVIEWS`、`RBT_REVIEWBOARD_GET_REVIEW`、`RBT_REVIEWBOARD_LIST_REVIEWS`、`RBT_REVIEWBOARD_CREATE_REVIEW`、`RBT_REVIEWBOARD_UPDATE_REVIEW`、`RBT_REVIEWBOARD_ADD_COMMENT`、`RBT_REVIEWBOARD_SHIP_IT` |
 
-以实际挂载的工具列表和参数说明为准。依据实际返回给出结果和范围，空结果如实说明。新建、修改、流转、评论、改状态等写操作会改动团队共享数据，执行前取得请求人对具体内容的确认。工具没有挂载、授权过期或账号未配置时停止该查询，提示用户通过可信 HTTPS 的 Multica 个人设置 → 泊松域账号保存或更新本人账号，开始新运行；列表中出现 `ones_official_status` 或 `confluence_full_status` 时调用它查看完整工具不可用的原因。查询失败时给出经过脱敏的原因。不得向聊天索要登录信息、接受指定他人身份、转发凭据、搜索本机文件、执行命令、直连服务或另找工具来完成服务查询。
+以 `apps_search_tools` 实际返回的 slug 与参数说明为准。依据实际返回给出结果和范围，空结果如实说明。新建、修改、流转、评论、改状态等写操作会改动团队共享数据，执行前取得请求人对具体内容的确认。应用未绑定、账号未连接或工具未挂载时停止该查询，用 `apps_request_connection` 发起连接并结束本轮，等待连接完成后的新运行；也可以提示用户在可信 HTTPS 的 Multica「应用」页连接对应应用，或在「个人设置 → 个人账号」保存或更新本人域账号。查询失败时给出经过脱敏的原因。不得向聊天索要登录信息、接受指定他人身份、转发凭据、搜索本机文件、执行命令、直连服务或改用 MCP 配置与本地连接绕过。
