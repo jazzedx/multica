@@ -37,6 +37,7 @@
     "hustcad": "Hustcad",
     "other": "Other"
   },
+  "kpi_aria": "Core metrics",
   "kpi": {
     "active_members": "Active members",
     "of_members": "/ {{n}} people",

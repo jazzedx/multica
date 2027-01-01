@@ -1987,6 +1987,20 @@ Seams in upstream files:
 | `packages/custom-overview/overview/{usage-board.tsx,visual/usage-plot.tsx}` | 参考费用 KPI 增加费用帮助气泡；费用格式与平台管理一致 | Low. 仅展示层。 |
 | `packages/custom-overview/reference-rates/`、`packages/custom-overview/package.json` | 新增参考费率表弹窗与 `?` 气泡组件，导出 `./reference-rates` | Low. 新 fork-owned 模块。 |
 
+## 三看板顶部 KPI 统一与活跃成员（VTX-601）
+
+平台管理、AI 协同交付和硅基人协作三个看板顶部改为同一组七项 KPI：智能体、所选周期代码、累计代码、所选周期合入、成本费用、交付进度、活跃成员。服务端用同一个 KPI 组装函数输出这组卡片，平台管理看板按自身的公司/范围/周期筛选计算同一口径；活跃成员沿用成员活跃的四项行为去重口径。三个看板共用同一 KPI 组件与费用估算补全逻辑。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/board_kpis_fork.go`、`board_kpis_fork_test.go` | 共用 KPI 组装（七项）与活跃成员、智能体状态读取；平台管理 KPI 并发读取 | Low. 新文件，复用既有统计查询。 |
+| `server/internal/handler/{ai_delivery_board_fork.go,silicon_board_fork.go,company_usage_fork.go}` | 三个看板改用共用 KPI 组装；问题计数支持按工作区过滤；平台管理响应增加 `kpis`、`models_total`、`today_merged` | Medium. 既有看板响应新增字段。 |
+| `server/internal/custom/platformusage/visibility.go` | 新增 `TotalsReader`，与统计事务的 `Totals` 口径一致 | Low. 纯追加。 |
+| `packages/core/company-usage/queries.ts` | 成员活动响应 schema 增加 `kpis`、`models_total`、`today_merged` | Low. 纯追加字段。 |
+| `packages/custom-overview/board-kpis.ts`、`ai-delivery-board/{queries.ts,kpi-row.tsx,kpi-row.css,icons.tsx}`、`silicon-board/silicon-board-model.ts` | 费用 KPI 补全抽为共用函数；KPI 组件改为七列共用样式并增加用户图标与 `active-members` | Low. 展示层重构，三看板共用。 |
+| `packages/custom-overview/platform-board/{platform-board-page.tsx,locales/*.json}` | 平台管理顶部 KPI 改用共用组件与服务端 `kpis`，移除原五项本地 KPI | Medium. 顶部 KPI 区替换。 |
+| `packages/custom-overview/{ai-delivery-board,silicon-board}/*.css` | 移除各看板独立的 KPI 网格样式，统一由 `kpi-row.css` 提供 | Low. 样式归并。 |
+
 ## 任务上下文一键导出（VTX-411）
 
 任务详情页可一键导出任务的完整上下文，便于切换到其他 Agent CLI 继续执行。导出文档为 Markdown，包含任务字段与完整描述、项目与说明、当前工作流步骤及其指令、父子任务、完整评论串（含回复、置顶/已解决/已删除标记，作者与时间）以及最近 20 条执行记录。渲染逻辑（线程树、Markdown 排版、文件名清洗）全部放在 `server/internal/custom/issueexport/`，处理器与 CLI 只是薄适配。

@@ -330,6 +330,12 @@ type CompanyMemberActivityResponse struct {
 	// ProjectRows is every non-archived project of the covered workspaces,
 	// sorted by risk (VTX-380).
 	ProjectRows []platformusage.ProjectRow `json:"project_rows"`
+	// KPIs is the shared seven-cell KPI band of the three boards (VTX-601).
+	KPIs []AiDeliveryKpi `json:"kpis"`
+	// ModelsTotal is the all-time model usage behind the cost KPI's
+	// cumulative figure; TodayMerged is the selected period's merged changes.
+	ModelsTotal []CompanyModelUsage `json:"models_total"`
+	TodayMerged int64               `json:"today_merged"`
 }
 
 // companyActivityCount is one person's count of one measure on one day in one
@@ -712,6 +718,10 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 	}
 	resp := buildCompanyMemberActivity(workspaces, people, viewerRoles, dates, measures)
 	applyCompanyCurrentExtras(&resp, extras)
+	kpiData := h.readPlatformBoardKpis(ctx, workspaceIDs, tz, loc, now, since, days, resp.Totals.ActiveMembers, resp.Totals.Members)
+	resp.KPIs = kpiData.KPIs
+	resp.ModelsTotal = kpiData.ModelsTotal
+	resp.TodayMerged = kpiData.TodayMerged
 	resp.Company = string(company)
 	resp.Scope = scope.Echo()
 	resp.Timezone = tz

@@ -3,8 +3,7 @@ import { z } from "zod";
 import { api } from "@multica/core/api";
 import { parseWithFallback } from "@multica/core/api/schema";
 import { CompanyModelUsageSchema } from "@multica/core/company-usage";
-import { formatEstimatedCostUsd } from "@multica/views/runtimes/utils";
-import { totalModelCost } from "../platform-board/platform-board-model";
+import { enrichBoardCostKpi } from "../board-kpis";
 import {
   AI_DELIVERY_AUTO_REFRESH_MS,
   type AiDeliverySnapshot,
@@ -254,23 +253,12 @@ const snapshotSchema = z
 
 /** Prices the real model-usage rows with the shared reference rate table. */
 function enrichAiDeliveryBoard(snapshot: AiDeliverySnapshot): AiDeliverySnapshot {
-  const periodCost = totalModelCost(snapshot.modelsToday ?? []);
-  const totalCost = totalModelCost(snapshot.modelsTotal ?? []);
-  const periodMerged = snapshot.todayMerged ?? 0;
-  const kpis = snapshot.kpis.map((kpi) => {
-    if (kpi.key !== "cost") return kpi;
-    const perMerge =
-      periodCost != null && periodMerged > 0 ? formatEstimatedCostUsd(periodCost / periodMerged) : "—";
-    return {
-      ...kpi,
-      value: periodCost == null ? "—" : formatEstimatedCostUsd(periodCost),
-      unit: undefined,
-      side: [
-        { label: "累计费用", value: totalCost == null ? "—" : formatEstimatedCostUsd(totalCost) },
-        { label: "单次合入", value: perMerge },
-      ],
-    };
-  });
+  const kpis = enrichBoardCostKpi(
+    snapshot.kpis,
+    snapshot.modelsToday ?? [],
+    snapshot.modelsTotal ?? [],
+    snapshot.todayMerged ?? 0,
+  );
   return { ...snapshot, kpis };
 }
 

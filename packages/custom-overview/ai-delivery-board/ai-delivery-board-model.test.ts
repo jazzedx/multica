@@ -4,8 +4,9 @@ import { AI_DELIVERY_MOCK } from "./ai-delivery-board-mock";
 import { AI_DELIVERY_AUTO_REFRESH_MS, isOnlineStatus } from "./ai-delivery-board-model";
 
 describe("AI delivery board mock snapshot", () => {
-  it("has the six KPIs and the six-stage overview", () => {
-    expect(AI_DELIVERY_MOCK.kpis).toHaveLength(6);
+  it("has the seven KPIs and the six-stage overview", () => {
+    expect(AI_DELIVERY_MOCK.kpis).toHaveLength(7);
+    expect(AI_DELIVERY_MOCK.kpis.map((kpi) => kpi.key)).toContain("active-members");
     expect(AI_DELIVERY_MOCK.stageNav.stages.map((stage) => stage.key)).toEqual([
       "01",
       "02",

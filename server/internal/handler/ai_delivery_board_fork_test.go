@@ -58,8 +58,8 @@ func TestGetAiDeliveryBoardAccess(t *testing.T) {
 	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if len(body.KPIs) != 6 {
-		t.Fatalf("kpis = %d, want 6", len(body.KPIs))
+	if len(body.KPIs) != 7 {
+		t.Fatalf("kpis = %d, want 7", len(body.KPIs))
 	}
 	if len(body.Pipeline) == 0 {
 		t.Fatal("pipeline is missing")

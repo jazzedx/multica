@@ -1,5 +1,6 @@
 import type { CompanyUsageModel } from "@multica/core/company-usage";
-import { estimateCacheSavings, formatEstimatedCostUsd } from "@multica/views/runtimes/utils";
+import { estimateCacheSavings } from "@multica/views/runtimes/utils";
+import { enrichBoardCostKpi } from "../board-kpis";
 import { totalModelCost, totalModelTokens } from "../platform-board/platform-board-model";
 import type { AiDeliveryKpi } from "../ai-delivery-board/ai-delivery-board-model";
 
@@ -175,23 +176,12 @@ export function shortDur(minutes: number): string {
 
 /** Prices the real model-usage rows with the shared reference rate table. */
 function enrichCostKpis(snapshot: SiliconBoardSnapshot): AiDeliveryKpi[] {
-  const periodCost = totalModelCost(snapshot.modelsToday ?? []);
-  const totalCost = totalModelCost(snapshot.modelsTotal ?? []);
-  const periodMerged = snapshot.todayMerged ?? 0;
-  return (snapshot.kpis ?? []).map((kpi) => {
-    if (kpi.key !== "cost") return kpi;
-    const perMerge =
-      periodCost != null && periodMerged > 0 ? formatEstimatedCostUsd(periodCost / periodMerged) : "—";
-    return {
-      ...kpi,
-      value: periodCost == null ? "—" : formatEstimatedCostUsd(periodCost),
-      unit: undefined,
-      side: [
-        { label: "累计费用", value: totalCost == null ? "—" : formatEstimatedCostUsd(totalCost) },
-        { label: "单次合入", value: perMerge },
-      ],
-    };
-  });
+  return enrichBoardCostKpi(
+    snapshot.kpis ?? [],
+    snapshot.modelsToday ?? [],
+    snapshot.modelsTotal ?? [],
+    snapshot.todayMerged ?? 0,
+  );
 }
 
 export function buildSiliconBoardView(snapshot: SiliconBoardSnapshot): SiliconBoardViewModel {
