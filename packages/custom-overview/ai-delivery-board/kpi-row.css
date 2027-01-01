@@ -16,6 +16,50 @@
   border-left: 0;
 }
 
+/* Shared progress ring so every board renders the same stroke and centered label. */
+.kpi-band-wrap .progress-ring {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.kpi-band-wrap .progress-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.kpi-band-wrap .progress-ring-track {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 8;
+}
+
+.kpi-band-wrap .progress-ring-fill {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dasharray 200ms ease-out;
+}
+
+.kpi-band-wrap .progress-ring-value {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 500 var(--text-caption) var(--font-mono);
+  line-height: 1;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+.kpi-band-wrap .progress-ring.is-sm .progress-ring-value {
+  font-size: var(--text-caption);
+}
+
 @container (max-width: 1199px) {
   .kpi-band-wrap .kpi-band {
     grid-template-columns: repeat(4, minmax(0, 1fr));

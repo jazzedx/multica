@@ -21,6 +21,15 @@ export const AI_DELIVERY_MOCK = {
       ],
     },
     {
+      key: "active-members",
+      label: "成员数",
+      value: "198",
+      unit: "人",
+      icon: "users",
+      tone: "cyan",
+      side: [{ label: "活跃", value: "42 人" }],
+    },
+    {
       key: "today-output",
       label: "今日代码",
       value: "3,860",
@@ -73,15 +82,6 @@ export const AI_DELIVERY_MOCK = {
       tone: "purple",
       ring: 68,
       side: [{ label: "已交付", value: "30 / 44 项" }],
-    },
-    {
-      key: "active-members",
-      label: "活跃成员",
-      value: "42",
-      unit: "人",
-      icon: "users",
-      tone: "cyan",
-      side: [{ label: "成员总数", value: "198" }],
     },
   ],
 

@@ -186,6 +186,15 @@ function boardKpis() {
       side: [{ label: "运行中", value: "5", tone: "green" }, { label: "空闲", value: "19" }],
     },
     {
+      key: "active-members",
+      label: "成员数",
+      value: "198",
+      unit: "人",
+      icon: "users",
+      tone: "cyan",
+      side: [{ label: "活跃", value: "150 人" }],
+    },
+    {
       key: "today-output",
       label: "30天代码",
       value: "1.50",
@@ -231,15 +240,6 @@ function boardKpis() {
       tone: "purple",
       ring: 80,
       side: [{ label: "已交付", value: "72 / 90 项" }],
-    },
-    {
-      key: "active-members",
-      label: "活跃成员",
-      value: "150",
-      unit: "人",
-      icon: "users",
-      tone: "cyan",
-      side: [{ label: "成员总数", value: "198" }],
     },
   ];
 }
@@ -1349,18 +1349,18 @@ it("renders the shared seven-cell KPI band from the server (VTX-601)", async () 
   const keys = Array.from(document.querySelectorAll("[data-kpi]")).map((node) => node.getAttribute("data-kpi"));
   expect(keys).toEqual([
     "agents",
+    "active-members",
     "today-output",
     "total-output",
     "today-merge",
     "cost",
     "progress",
-    "active-members",
   ]);
   const active = screen.getByTestId("kpi-active-members");
-  expect(active.textContent).toContain("活跃成员");
-  expect(active.textContent).toContain("150");
-  expect(active.textContent).toContain("成员总数");
+  expect(active.textContent).toContain("成员数");
   expect(active.textContent).toContain("198");
+  expect(active.textContent).toContain("活跃");
+  expect(active.textContent).toContain("150");
 });
 
 it("expands and collapses the remaining workspaces in tasks, models and members (VTX-482)", async () => {
