@@ -17,7 +17,7 @@ func TestBoardsShareKpiBand(t *testing.T) {
 		"creator_id": f.member,
 	})
 
-	wantKeys := []string{"agents", "today-output", "total-output", "today-merge", "cost", "progress", "active-members"}
+	wantKeys := []string{"agents", "active-members", "today-output", "total-output", "today-merge", "cost", "progress"}
 	check := func(name string, w *httptest.ResponseRecorder) []AiDeliveryKpi {
 		t.Helper()
 		if w.Code != http.StatusOK {
@@ -37,12 +37,15 @@ func TestBoardsShareKpiBand(t *testing.T) {
 				t.Errorf("%s kpi[%d] = %q, want %q", name, i, body.KPIs[i].Key, key)
 			}
 		}
-		active := body.KPIs[len(body.KPIs)-1]
-		if active.Value == "" || active.Value == "—" || active.Value == "0" {
-			t.Errorf("%s active members = %q, want a positive count", name, active.Value)
+		members := body.KPIs[1]
+		if members.Value == "" || members.Value == "—" || members.Value == "0" {
+			t.Errorf("%s members = %q, want a positive count", name, members.Value)
 		}
-		if active.Label != "活跃成员" {
-			t.Errorf("%s active members label = %q, want 活跃成员", name, active.Label)
+		if members.Label != "成员数" {
+			t.Errorf("%s members label = %q, want 成员数", name, members.Label)
+		}
+		if len(members.Side) != 1 || members.Side[0].Label != "活跃" || members.Side[0].Value == "—" {
+			t.Errorf("%s active side = %+v, want 活跃 count", name, members.Side)
 		}
 		return body.KPIs
 	}
@@ -52,8 +55,11 @@ func TestBoardsShareKpiBand(t *testing.T) {
 		t.Fatal("platform active members is nil")
 	}
 	platformKPIs := check("member-activity", f.request(t, testHandler.GetCompanyMemberActivity, f.owner, f.adminID, "member-activity?days=1&tz=UTC"))
-	if got, want := platformKPIs[len(platformKPIs)-1].Value, formatInt(*platformResp.Totals.ActiveMembers); got != want {
-		t.Errorf("platform active members KPI = %q, want totals active members %q", got, want)
+	if got, want := platformKPIs[1].Value, formatInt(platformResp.Totals.Members); got != want {
+		t.Errorf("platform members KPI = %q, want totals members %q", got, want)
+	}
+	if got, want := platformKPIs[1].Side[0].Value, formatInt(*platformResp.Totals.ActiveMembers)+" 人"; got != want {
+		t.Errorf("platform active side = %q, want %q", got, want)
 	}
 
 	check("ai-delivery-board", f.request(t, testHandler.GetAiDeliveryBoard, f.owner, f.adminID, "ai-delivery-board?period=today&tz=UTC"))

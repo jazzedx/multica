@@ -81,16 +81,17 @@ func buildBoardKpis(in boardKpiInputs) []AiDeliveryKpi {
 		delivered = fmt.Sprintf("%d / %d 项", *in.IssueDone, open)
 	}
 
-	activeValue := "—"
-	activeUnit := ""
-	if in.ActiveMembers != nil {
-		activeValue = formatInt(*in.ActiveMembers)
-		activeUnit = "人"
-	}
-	activeSide := []AiDeliveryKpiSide{}
+	membersValue := "—"
+	membersUnit := ""
 	if in.Members != nil {
-		activeSide = append(activeSide, AiDeliveryKpiSide{Label: "成员总数", Value: formatInt(*in.Members)})
+		membersValue = formatInt(*in.Members)
+		membersUnit = "人"
 	}
+	activeValue := "—"
+	if in.ActiveMembers != nil {
+		activeValue = formatInt(*in.ActiveMembers) + " 人"
+	}
+	membersSide := []AiDeliveryKpiSide{{Label: "活跃", Value: activeValue}}
 
 	return []AiDeliveryKpi{
 		{
@@ -99,6 +100,10 @@ func buildBoardKpis(in boardKpiInputs) []AiDeliveryKpi {
 				{Label: "运行中", Value: boardFormatInt(in.Working), Tone: "green"},
 				{Label: "空闲", Value: boardFormatInt(in.Idle)},
 			},
+		},
+		{
+			Key: "active-members", Label: "成员数", Value: membersValue, Unit: membersUnit, Icon: "users", Tone: "cyan",
+			Side: membersSide,
 		},
 		{
 			Key: "today-output", Label: fmt.Sprintf("%s代码", in.PeriodLabel), Value: periodValue, Unit: periodUnit, Icon: "code", Tone: "green",
@@ -125,10 +130,6 @@ func buildBoardKpis(in boardKpiInputs) []AiDeliveryKpi {
 		{
 			Key: "progress", Label: "交付进度", Value: progressValue, Unit: "%", Icon: "target", Tone: "purple", Ring: ring,
 			Side: []AiDeliveryKpiSide{{Label: "已交付", Value: delivered}},
-		},
-		{
-			Key: "active-members", Label: "活跃成员", Value: activeValue, Unit: activeUnit, Icon: "users", Tone: "cyan",
-			Side: activeSide,
 		},
 	}
 }

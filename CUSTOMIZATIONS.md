@@ -1989,7 +1989,7 @@ Seams in upstream files:
 
 ## 三看板顶部 KPI 统一与活跃成员（VTX-601）
 
-平台管理、AI 协同交付和硅基人协作三个看板顶部改为同一组七项 KPI：智能体、所选周期代码、累计代码、所选周期合入、成本费用、交付进度、活跃成员。服务端用同一个 KPI 组装函数输出这组卡片，平台管理看板按自身的公司/范围/周期筛选计算同一口径；活跃成员沿用成员活跃的四项行为去重口径。三个看板共用同一 KPI 组件与费用估算补全逻辑。
+平台管理、AI 协同交付和硅基人协作三个看板顶部改为同一组七项 KPI：智能体、成员数、所选周期代码、累计代码、所选周期合入、成本费用、交付进度。服务端用同一个 KPI 组装函数输出这组卡片，平台管理看板按自身的公司/范围/周期筛选计算同一口径；成员数展示成员总数，活跃成员沿用成员活跃的四项行为去重口径，作为卡片下方小字展示。三个看板共用同一 KPI 组件、进度环样式与费用估算补全逻辑。
 
 | File | Change | Risk |
 | --- | --- | --- |
@@ -1997,7 +1997,7 @@ Seams in upstream files:
 | `server/internal/handler/{ai_delivery_board_fork.go,silicon_board_fork.go,company_usage_fork.go}` | 三个看板改用共用 KPI 组装；问题计数支持按工作区过滤；平台管理响应增加 `kpis`、`models_total`、`today_merged` | Medium. 既有看板响应新增字段。 |
 | `server/internal/custom/platformusage/visibility.go` | 新增 `TotalsReader`，与统计事务的 `Totals` 口径一致 | Low. 纯追加。 |
 | `packages/core/company-usage/queries.ts` | 成员活动响应 schema 增加 `kpis`、`models_total`、`today_merged` | Low. 纯追加字段。 |
-| `packages/custom-overview/board-kpis.ts`、`ai-delivery-board/{queries.ts,kpi-row.tsx,kpi-row.css,icons.tsx}`、`silicon-board/silicon-board-model.ts` | 费用 KPI 补全抽为共用函数；KPI 组件改为七列共用样式并增加用户图标与 `active-members` | Low. 展示层重构，三看板共用。 |
+| `packages/custom-overview/board-kpis.ts`、`ai-delivery-board/{queries.ts,kpi-row.tsx,kpi-row.css,icons.tsx}`、`silicon-board/silicon-board-model.ts` | 费用 KPI 补全抽为共用函数；KPI 组件改为七列共用样式，进度环样式放入 `kpi-row.css` 供三看板共用，成员数卡片位于智能体之后并以下方小字展示活跃数 | Low. 展示层重构，三看板共用。 |
 | `packages/custom-overview/platform-board/{platform-board-page.tsx,locales/*.json}` | 平台管理顶部 KPI 改用共用组件与服务端 `kpis`，移除原五项本地 KPI | Medium. 顶部 KPI 区替换。 |
 | `packages/custom-overview/{ai-delivery-board,silicon-board}/*.css` | 移除各看板独立的 KPI 网格样式，统一由 `kpi-row.css` 提供 | Low. 样式归并。 |
 
