@@ -12,7 +12,7 @@ import type {
   CompanyWorkspaceMemberCode,
   CompanyWorkspaceMemberStat,
 } from "@multica/core/company-usage";
-import { estimateCost } from "@multica/views/runtimes/utils";
+import { estimateCost, formatEstimatedCostUsd } from "@multica/views/runtimes/utils";
 
 // Pure rules of the platform management board (VTX-380). Everything the
 // server computes stays as sent: the board only groups, sorts and formats.
@@ -20,8 +20,8 @@ import { estimateCost } from "@multica/views/runtimes/utils";
 /** The platform board refreshes itself every three minutes in the header. */
 export const PLATFORM_BOARD_AUTO_REFRESH_MS = 3 * 60_000;
 
-/** Periods offered by the board; the old overview also offered 90 days. */
-export const PLATFORM_BOARD_PERIODS = [7, 30, 90] as const;
+/** Periods offered by the board; 1 day is today, and the board opens on it. */
+export const PLATFORM_BOARD_PERIODS = [1, 7, 30, 90] as const;
 export type PlatformBoardPeriod = (typeof PLATFORM_BOARD_PERIODS)[number];
 
 export interface PlatformBoardParams {
@@ -31,7 +31,7 @@ export interface PlatformBoardParams {
 }
 
 export const DEFAULT_PLATFORM_BOARD_PARAMS: PlatformBoardParams = {
-  days: 30,
+  days: 1,
   company: "all",
   scope: "all",
 };
@@ -664,8 +664,7 @@ export function formatPercent1(ratio: number): string {
 
 /** USD with thousands separators: ≥$100 whole dollars, below that two decimals. */
 export function formatUsdGrouped(n: number): string {
-  if (n >= 100) return `$${Math.round(n).toLocaleString("en-US")}`;
-  return `$${n.toFixed(2)}`;
+  return formatEstimatedCostUsd(n);
 }
 
 /** One provider/model-family line of the model detail table. */

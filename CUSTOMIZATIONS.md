@@ -1974,6 +1974,19 @@ Seams in upstream files:
 | `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/layout/guest-sections.ts` | 入口和页面遵循统一的访客限制 | Low |
 | `apps/docs/content/docs/boards*.mdx` | 各语言看板权限说明 | Docs only |
 
+## 看板时间范围与费用估算口径统一（VTX-599）
+
+平台管理看板的时间范围增加「今日」并默认展示今日；平台管理、用量与成本、AI 协同交付和硅基人协作看板统一按同一份参考费率表估算费用、统一以美元展示，并在费用估算 KPI 的 `?` 气泡中提供参考费率表入口。费率表组件与文案位于 `packages/custom-overview/reference-rates/`（`reference-rates` 命名空间，仅 en / zh-Hans，其余语言回退英文）。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/runtimes/utils.ts` | 导出 `formatEstimatedCostUsd`（统一的费用估算美元格式）与 `listReferenceRates`（读取内置参考费率表） | Low. 纯追加导出，不改既有估算逻辑。 |
+| `packages/core/company-usage/queries.ts` | `CompanyUsagePeriod` 接受 `1`（今日），供平台管理看板请求 `days=1` | Low. 仅类型放宽；公司用量页周期选项不变。 |
+| `packages/custom-overview/platform-board/platform-board-model.ts`、`platform-board-page.tsx`、`locales/{en,zh-Hans}.json` | 周期增加 1 天并默认 1 天；费用类 KPI 帮助气泡改用带参考费率表入口的组件 | Low. 纯前端展示与默认值。 |
+| `packages/custom-overview/ai-delivery-board/{queries.ts,kpi-row.tsx,ai-delivery-board-view.tsx}`、`silicon-board/{silicon-board-model.ts,silicon-board-view.tsx}`、各自 `locales/{en,zh-Hans}.json` | 成本 KPI 主值改为所选周期费用、按美元展示（累计费用/单次合入保留为副指标），并接入费用帮助气泡 | Low. 仅展示口径与文案。 |
+| `packages/custom-overview/overview/{usage-board.tsx,visual/usage-plot.tsx}` | 参考费用 KPI 增加费用帮助气泡；费用格式与平台管理一致 | Low. 仅展示层。 |
+| `packages/custom-overview/reference-rates/`、`packages/custom-overview/package.json` | 新增参考费率表弹窗与 `?` 气泡组件，导出 `./reference-rates` | Low. 新 fork-owned 模块。 |
+
 ## 任务上下文一键导出（VTX-411）
 
 任务详情页可一键导出任务的完整上下文，便于切换到其他 Agent CLI 继续执行。导出文档为 Markdown，包含任务字段与完整描述、项目与说明、当前工作流步骤及其指令、父子任务、完整评论串（含回复、置顶/已解决/已删除标记，作者与时间）以及最近 20 条执行记录。渲染逻辑（线程树、Markdown 排版、文件名清洗）全部放在 `server/internal/custom/issueexport/`，处理器与 CLI 只是薄适配。

@@ -117,6 +117,7 @@ import {
 } from "./platform-board-charts";
 import { platformBoardOptions } from "./queries";
 import { usePlatformBoardAccess } from "./use-platform-board-access";
+import { CostHelpTip } from "../reference-rates";
 
 type SectionId = "activity" | "members" | "agents" | "tasks" | "projects" | "models" | "code";
 type AggregateKey = "tasks" | "models" | "members";
@@ -134,7 +135,7 @@ const COMPOSITION_COLORS = {
   cacheWrite: "var(--chart-cat-4)",
 } as const;
 
-const DEFAULT_PARAMS: PlatformBoardParams = { days: 30, company: "all", scope: SCOPE_ALL };
+const DEFAULT_PARAMS: PlatformBoardParams = { days: 1, company: "all", scope: SCOPE_ALL };
 
 /**
  * Platform management board (VTX-380): the usage of every workspace the
@@ -538,11 +539,13 @@ function PeriodControl({
               : "text-muted-foreground",
           )}
         >
-          {days === 7
-            ? t(($) => $.controls.period_7)
-            : days === 90
-              ? t(($) => $.controls.period_90)
-              : t(($) => $.controls.period_30)}
+          {days === 1
+            ? t(($) => $.controls.period_today)
+            : days === 7
+              ? t(($) => $.controls.period_7)
+              : days === 90
+                ? t(($) => $.controls.period_90)
+                : t(($) => $.controls.period_30)}
         </button>
       ))}
     </div>
@@ -698,6 +701,7 @@ function PlatformBoardReport({
           icon={<Coins aria-hidden="true" className="size-3.5" />}
           label={t(($) => $.kpi.cost)}
           help={t(($) => $.kpi.cost_help)}
+          rateHelp
           value={cost === null ? t(($) => $.unavailable) : formatUsdGrouped(cost)}
           sub={
             unitCost === null
@@ -939,6 +943,7 @@ function KpiCell({
   icon,
   label,
   help,
+  rateHelp = false,
   value,
   detail,
   sub,
@@ -949,6 +954,7 @@ function KpiCell({
   icon: ReactNode;
   label: string;
   help?: string;
+  rateHelp?: boolean;
   value: string;
   detail?: string;
   sub?: string;
@@ -961,7 +967,7 @@ function KpiCell({
       <dt className="flex items-center gap-1.5 text-caption font-medium text-muted-foreground">
         {icon}
         {label}
-        {help ? <HelpTip text={help} /> : null}
+        {help ? rateHelp ? <CostHelpTip text={help} /> : <HelpTip text={help} /> : null}
       </dt>
       <dd
         className={cn(
@@ -998,6 +1004,7 @@ function SectionKpi({
   unit,
   sub,
   help,
+  rateHelp = false,
   warn = false,
 }: {
   label: string;
@@ -1006,13 +1013,14 @@ function SectionKpi({
   unit?: string;
   sub?: string;
   help?: string;
+  rateHelp?: boolean;
   warn?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-1 border-border px-3 py-2 md:border-l md:first:border-l-0">
       <dt className="flex items-center gap-1 text-caption text-muted-foreground">
         {label}
-        {help ? <HelpTip text={help} /> : null}
+        {help ? rateHelp ? <CostHelpTip text={help} /> : <HelpTip text={help} /> : null}
       </dt>
       <dd className={cn("m-0 flex items-baseline gap-1 text-title font-medium tabular-nums", warn && "text-warning")}>
         {valueNode ?? value}
@@ -2284,6 +2292,7 @@ function ModelsBody({
           label={t(($) => $.models.kpi.cost)}
           value={cost === null ? t(($) => $.unavailable) : formatUsdGrouped(cost)}
           help={t(($) => $.models.kpi.cost_help)}
+          rateHelp
         />
         <SectionKpi
           label={t(($) => $.models.kpi.models)}
@@ -2295,6 +2304,7 @@ function ModelsBody({
           value={unitCost === null ? t(($) => $.unavailable) : formatUsdGrouped(unitCost)}
           unit="/ M"
           help={t(($) => $.models.kpi.unit_cost_help)}
+          rateHelp
         />
       </SectionKpis>
       <SubTitle>{t(($) => $.models.composition_title)}</SubTitle>

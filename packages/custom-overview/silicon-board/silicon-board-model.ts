@@ -1,5 +1,5 @@
 import type { CompanyUsageModel } from "@multica/core/company-usage";
-import { estimateCacheSavings } from "@multica/views/runtimes/utils";
+import { estimateCacheSavings, formatEstimatedCostUsd } from "@multica/views/runtimes/utils";
 import { totalModelCost, totalModelTokens } from "../platform-board/platform-board-model";
 import type { AiDeliveryKpi } from "../ai-delivery-board/ai-delivery-board-model";
 
@@ -173,33 +173,21 @@ export function shortDur(minutes: number): string {
   return h ? `${h}h${r ? `${r}m` : ""}` : `${r}m`;
 }
 
-function formatMoney(value: number): { value: string; unit: string } {
-  if (value >= 10000) return { value: `¥${(value / 10000).toFixed(2)}`, unit: "万元" };
-  return { value: `¥${Math.round(value).toLocaleString("zh-CN")}`, unit: "元" };
-}
-
-function formatMoneyShort(value: number): string {
-  const money = formatMoney(value);
-  return money.unit === "万元" ? `${money.value} 万` : money.value;
-}
-
-/** Prices the real model-usage rows with the same rate table as the platform board. */
+/** Prices the real model-usage rows with the shared reference rate table. */
 function enrichCostKpis(snapshot: SiliconBoardSnapshot): AiDeliveryKpi[] {
-  const todayCost = totalModelCost(snapshot.modelsToday ?? []);
+  const periodCost = totalModelCost(snapshot.modelsToday ?? []);
   const totalCost = totalModelCost(snapshot.modelsTotal ?? []);
-  const todayMerged = snapshot.todayMerged ?? 0;
+  const periodMerged = snapshot.todayMerged ?? 0;
   return (snapshot.kpis ?? []).map((kpi) => {
     if (kpi.key !== "cost") return kpi;
-    const periodLabel = kpi.side[0]?.label ?? "今日";
-    const todayText = todayCost == null ? "—" : formatMoneyShort(todayCost);
-    const totalMoney = totalCost == null ? { value: "—", unit: "元" } : formatMoney(totalCost);
-    const perMerge = todayCost != null && todayMerged > 0 ? formatMoneyShort(todayCost / todayMerged) : "—";
+    const perMerge =
+      periodCost != null && periodMerged > 0 ? formatEstimatedCostUsd(periodCost / periodMerged) : "—";
     return {
       ...kpi,
-      value: totalMoney.value,
-      unit: totalMoney.unit,
+      value: periodCost == null ? "—" : formatEstimatedCostUsd(periodCost),
+      unit: undefined,
       side: [
-        { label: periodLabel, value: todayText },
+        { label: "累计费用", value: totalCost == null ? "—" : formatEstimatedCostUsd(totalCost) },
         { label: "单次合入", value: perMerge },
       ],
     };

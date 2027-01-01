@@ -34,6 +34,7 @@ import {
   modelShares,
   nonCacheTokens,
   parseModelFamily,
+  DEFAULT_PLATFORM_BOARD_PARAMS,
   PLATFORM_BOARD_PERIODS,
   projectUsageRows,
   tokenComposition,
@@ -364,8 +365,9 @@ describe("platform board refresh cadence", () => {
 });
 
 describe("retired overview measures (VTX-416)", () => {
-  it("offers 7, 30 and 90 days like the retired overview", () => {
-    expect([...PLATFORM_BOARD_PERIODS]).toEqual([7, 30, 90]);
+  it("offers today, 7, 30 and 90 days and defaults to today", () => {
+    expect([...PLATFORM_BOARD_PERIODS]).toEqual([1, 7, 30, 90]);
+    expect(DEFAULT_PLATFORM_BOARD_PARAMS.days).toBe(1);
   });
 
   it("sums the four token kinds", () => {

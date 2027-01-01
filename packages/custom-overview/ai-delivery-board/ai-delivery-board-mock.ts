@@ -56,13 +56,12 @@ export const AI_DELIVERY_MOCK = {
     {
       key: "cost",
       label: "成本费用",
-      value: "¥8,640",
-      unit: "元",
+      value: "$8,640",
       icon: "cost",
       tone: "red",
       side: [
-        { label: "今日", value: "¥386" },
-        { label: "单次合入", value: "¥65" },
+        { label: "累计费用", value: "$9,026" },
+        { label: "单次合入", value: "$65" },
       ],
     },
     {

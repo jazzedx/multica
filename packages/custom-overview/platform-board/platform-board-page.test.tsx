@@ -455,7 +455,7 @@ it("sends company, scope and period as request parameters", async () => {
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("company-select")).toBeTruthy());
   const initial = state.request.mock.calls.map(([path]) => String(path)).find((path) => path.includes("member-activity"));
-  expect(initial).toContain("days=30");
+  expect(initial).toContain("days=1");
   expect(initial).toContain("company=all");
   expect(initial).toContain("scope=all");
 
@@ -512,7 +512,7 @@ it("shows the board live-sync control in the header and drops the refresh icon b
 
   const controls = screen.getByTestId("board-controls");
   expect(within(controls).queryByRole("button", { name: /refresh/i })).toBeNull();
-  expect(within(controls).getAllByRole("button")).toHaveLength(3);
+  expect(within(controls).getAllByRole("button")).toHaveLength(4);
 
   const before = state.request.mock.calls.length;
   fireEvent.click(sync);
@@ -773,7 +773,7 @@ it("keeps a non-administrator on the board, scoped to their own workspace", asyn
   expect(state.replace).not.toHaveBeenCalled();
   expect(screen.queryByTestId("company-select")).toBeNull();
   expect(screen.queryByTestId("scope-select")).toBeNull();
-  expect(screen.getByTestId("period-30")).toBeTruthy();
+  expect(screen.getByTestId("period-1")).toBeTruthy();
   const request = state.request.mock.calls.map(([path]) => String(path)).find((path) => path.includes("member-activity"));
   expect(request).toContain("scope=ws-1");
   expect(request).toContain("company=all");
@@ -1190,6 +1190,21 @@ it("shows the estimated cost as the page-level headline with unit cost as the su
   const headline = cell.querySelector("dd")?.textContent ?? "";
   expect(headline).toMatch(/^\$[0-9.,]+/);
   expect(cell.textContent).toContain("kpi.cost_per_million");
+});
+
+it("opens the reference rate table from the estimated cost help bubble", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("kpi-cost")).toBeTruthy());
+  const help = within(screen.getByTestId("kpi-cost")).getByTestId("cost-help-tip");
+  fireEvent.mouseEnter(help);
+  fireEvent.focus(help);
+  const open = await screen.findByTestId("open-reference-rates");
+  fireEvent.click(open);
+  const table = await screen.findByTestId("reference-rate-table");
+  expect(within(table).getByText("claude-opus-5-5")).toBeTruthy();
+  expect(within(table).getByText("deepseek-v4.1-flash")).toBeTruthy();
+  expect(screen.getByTestId("reference-rate-search")).toBeTruthy();
 });
 
 it("merges routed model families, collapses the detail table to seven columns and expands rows (VTX-481)", async () => {

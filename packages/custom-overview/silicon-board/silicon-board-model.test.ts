@@ -108,8 +108,11 @@ describe("buildSiliconBoardView", () => {
     expect(view.kpis.map((kpi) => kpi.key)).toEqual(["agents", "cost"]);
     expect(view.kpis[0]?.value).toBe("5");
     const cost = view.kpis[1];
-    expect(cost?.value).not.toBe("—");
-    expect(cost?.side[0]?.label).toBe("今日");
+    expect(cost?.value).toBe("$0.01");
+    expect(cost?.unit).toBeUndefined();
+    expect(cost?.side[0]?.label).toBe("累计费用");
+    expect(cost?.side[0]?.value).toBe("$0.00");
+    expect(cost?.side[1]?.value).toBe("<$0.01");
   });
 });
 

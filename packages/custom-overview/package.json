@@ -18,7 +18,8 @@
     "./platform": "./platform/index.ts",
     "./platform-board": "./platform-board/index.ts",
     "./ai-delivery-board": "./ai-delivery-board/index.ts",
-    "./silicon-board": "./silicon-board/index.ts"
+    "./silicon-board": "./silicon-board/index.ts",
+    "./reference-rates": "./reference-rates/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",

@@ -20,7 +20,7 @@ import {
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
 import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { useLocale, useT } from "@multica/views/i18n";
-import { formatUsd } from "@multica/views/runtimes/utils";
+import { formatEstimatedCostUsd } from "@multica/views/runtimes/utils";
 import { formatTokenCount, type UsageFacts } from "../usage-model";
 import { formatLatency } from "../time-model";
 import { PlotButton, PlotFrame, PlotJump } from "@multica/views/common/plot-frame";
@@ -47,8 +47,7 @@ const colors = {
 
 export function formatUsageCost(cost: Pick<UsageFacts, "costUsd" | "costCoverage">) {
   if (cost.costCoverage === "unknown") return "—";
-  if (cost.costUsd > 0 && cost.costUsd < 0.01) return "<$0.01";
-  return formatUsd(cost.costUsd);
+  return formatEstimatedCostUsd(cost.costUsd);
 }
 
 function costTick(amount: number) {

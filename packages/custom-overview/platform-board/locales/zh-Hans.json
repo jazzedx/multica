@@ -21,6 +21,7 @@
     "scope_mine": "我所在的工作区",
     "scope_workspace": "具体工作区",
     "period_label": "周期",
+    "period_today": "今日",
     "period_7": "近 7 天",
     "period_30": "近 30 天",
     "period_90": "近 90 天"

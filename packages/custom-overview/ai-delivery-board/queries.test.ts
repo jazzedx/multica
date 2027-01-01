@@ -36,11 +36,11 @@ describe("getAiDeliveryBoard", () => {
     const snapshot = await getAiDeliveryBoard({ tz: "UTC" });
     expect(state.request).toHaveBeenCalledWith("/api/company/ai-delivery-board?tz=UTC");
     const cost = snapshot.kpis.find((kpi) => kpi.key === "cost");
-    expect(cost?.value).toBe("¥2");
-    expect(cost?.unit).toBe("元");
+    expect(cost?.value).toBe("$1.00");
+    expect(cost?.unit).toBeUndefined();
     expect(cost?.side).toEqual([
-      { label: "今日", value: "¥1" },
-      { label: "单次合入", value: "¥1" },
+      { label: "累计费用", value: "$2.00" },
+      { label: "单次合入", value: "$0.50" },
     ]);
   });
 
