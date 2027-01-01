@@ -189,9 +189,9 @@ describe("feature registry", () => {
     );
     expect(hrefs).toEqual({
       boards_platform_admin: "/acme/boards?view=platform",
-      boards_ai_delivery: "/acme/boards?view=ai-delivery",
+      boards_ai_delivery: "/acme/boards",
       boards_silicon: "/acme/boards?view=silicon",
-      boards_delivery: "/acme/boards",
+      boards_delivery: "/acme/boards?view=delivery",
       boards_efficiency: "/acme/boards?view=task",
       boards_missions: "/acme/overview?board=missions",
       boards_pipeline: "/acme/boards?view=pipeline",
@@ -251,7 +251,7 @@ describe("feature registry", () => {
     expect(at(`${ws.overview()}?board=unknown`)).toBeNull();
     expect(at(`${ws.overview()}?board=agents&scope=global`)).toBeNull();
     expect(at(`${ws.boards()}?view=agents`)).toBe("boards_efficiency");
-    expect(at(`${ws.boards()}?tab=list`)).toBe("boards_delivery");
+    expect(at(`${ws.boards()}?tab=list`)).toBe("boards_ai_delivery");
     expect(at(`${ws.settings()}/servers`)).toBe("settings_servers");
     expect(at(`${ws.settings()}?tab=tokens`)).toBe("settings_access");
     expect(at(`${ws.settings()}?tab=multica-mcp`)).toBe("settings_access");

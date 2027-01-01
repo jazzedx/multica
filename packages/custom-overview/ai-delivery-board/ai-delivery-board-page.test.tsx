@@ -95,7 +95,7 @@ afterEach(cleanup);
 it("redirects away when the platform admin gate refuses access", async () => {
   state.allowed = false;
   render(page(<AiDeliveryBoardPage />));
-  await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/acme/boards"));
+  await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/acme/boards?view=delivery"));
   expect(screen.queryByTestId("board-content")).toBeNull();
 });
 

@@ -14,7 +14,7 @@ Na barra lateral, clique em **Quad.** para abrir o painel **Quadros**, organizad
 
 Proprietários, administradores e membros podem abrir os três quadros da seção Platform no espaço de trabalho atual. Somente administradores da plataforma podem ver todos os espaços de trabalho. As restrições de acesso a projetos, agentes e conversas privadas continuam em vigor. Convidados não podem abrir esses quadros.
 
-**Code activity** (`/repositories`) e **Servidores** (`/servers`) não têm mais entrada própria na barra lateral: ficam na seção **Engineering & ops**, no mesmo endereço. **Usage & cost** agora fica na seção **Engineering & ops**; **Workspace overview** e **My workbench** foram removidos, e entrar em **Quadros** agora abre **Project delivery** (`/boards`).
+**Code activity** (`/repositories`) e **Servidores** (`/servers`) não têm mais entrada própria na barra lateral: ficam na seção **Engineering & ops**, no mesmo endereço. **Usage & cost** agora fica na seção **Engineering & ops**; **Workspace overview** e **My workbench** foram removidos, e entrar em **Quadros** agora abre **AI delivery board** (`/boards`).
 
 A página **Painéis** reúne quatro visões do mesmo espaço de trabalho.
 
@@ -23,7 +23,7 @@ A página **Painéis** reúne quatro visões do mesmo espaço de trabalho.
 - **Code activity** (antigo painel de pipeline) — a atividade dos repositórios vinculados: commits, merges, quanto tempo uma mudança espera por revisão e as solicitações de merge abertas.
 - **Ops board** — a saúde dos servidores conectados: alcançabilidade, picos de CPU, memória e disco, e os alertas que pedem atenção (os servidores são conectados em **Configurações → Server connections**).
 
-Cada visão tem seu próprio endereço, então um link enviado abre a mesma: `/boards?view=delivery`. Trocar de visão não mexe no resto da query string, e `/boards` sem `view` abre **Project delivery**. Cada painel se atualiza por conta própria — o painel de entrega consulta o servidor cerca de uma vez por minuto — e a linha de sincronização no cabeçalho atualiza na hora quando você clica nela.
+Cada visão tem seu próprio endereço, então um link enviado abre a mesma: `/boards?view=delivery`. Trocar de visão não mexe no resto da query string, e `/boards` sem `view` abre **AI delivery board**. Cada painel se atualiza por conta própria — o painel de entrega consulta o servidor cerca de uma vez por minuto — e a linha de sincronização no cabeçalho atualiza na hora quando você clica nela.
 
 ## Entrega de projetos
 

@@ -14,7 +14,7 @@ Dans la barre latérale, cliquez sur **Tabl.** pour ouvrir le panneau **Tableaux
 
 Les propriétaires, les administrateurs et les membres peuvent consulter les trois tableaux de la section Platform pour leur espace de travail actuel. Seuls les administrateurs de la plateforme peuvent voir tous les espaces de travail. Les restrictions d’accès aux projets, agents et conversations privés restent en vigueur. Les invités ne peuvent pas ouvrir ces tableaux.
 
-**Code activity** (`/repositories`) et **Serveurs** (`/servers`) n'ont plus leur propre entrée dans la barre latérale : ils se trouvent dans la section **Engineering & ops**, à la même adresse. **Usage & cost** est désormais dans la section **Engineering & ops** ; **Workspace overview** et **My workbench** ont été supprimés, et entrer dans **Tableaux** ouvre désormais **Project delivery** (`/boards`).
+**Code activity** (`/repositories`) et **Serveurs** (`/servers`) n'ont plus leur propre entrée dans la barre latérale : ils se trouvent dans la section **Engineering & ops**, à la même adresse. **Usage & cost** est désormais dans la section **Engineering & ops** ; **Workspace overview** et **My workbench** ont été supprimés, et entrer dans **Tableaux** ouvre désormais **AI delivery board** (`/boards`).
 
 La page **Tableaux** propose quatre vues du même espace de travail.
 
@@ -23,7 +23,7 @@ La page **Tableaux** propose quatre vues du même espace de travail.
 - **Code activity** (anciennement tableau du pipeline) — l'activité sur les dépôts liés : commits, fusions, temps d'attente d'une modification avant revue, et pull requests ouvertes.
 - **Ops board** — la santé des serveurs connectés : joignabilité, pics de CPU, de mémoire et de disque, et les alertes à traiter (les serveurs se connectent dans **Paramètres → Server connections**).
 
-Chaque vue a sa propre adresse, donc un lien que vous envoyez ouvre la même : `/boards?view=delivery`. Changer de vue laisse le reste de la chaîne de requête intact, et `/boards` sans `view` ouvre **Project delivery**. Chaque tableau se rafraîchit de son côté — le tableau de livraison interroge le serveur environ une fois par minute — et la ligne de synchronisation de l'en-tête se rafraîchit immédiatement quand vous cliquez dessus.
+Chaque vue a sa propre adresse, donc un lien que vous envoyez ouvre la même : `/boards?view=delivery`. Changer de vue laisse le reste de la chaîne de requête intact, et `/boards` sans `view` ouvre **AI delivery board**. Chaque tableau se rafraîchit de son côté — le tableau de livraison interroge le serveur environ une fois par minute — et la ligne de synchronisation de l'en-tête se rafraîchit immédiatement quand vous cliquez dessus.
 
 ## Livraison de projets
 

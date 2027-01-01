@@ -225,19 +225,19 @@ describe("palette Go to group", () => {
     // A legacy name that only the registry knows still finds the board row.
     type("流水线看板");
     expect(allRows().filter((row) => row.startsWith("Code activity"))).toHaveLength(1);
-    type("项目交付");
-    expect(groupRows("Pages").some((row) => row.startsWith("Project delivery"))).toBe(true);
-    expect(groupRows(GO_TO).some((row) => row.startsWith("Project delivery"))).toBe(false);
+    type("AI 协同交付看板");
+    expect(groupRows("Pages").some((row) => row.startsWith("AI delivery board"))).toBe(true);
+    expect(groupRows(GO_TO).some((row) => row.startsWith("AI delivery board"))).toBe(false);
   });
 
   it("gives a Pages row the registry's icon for the same destination", () => {
     renderPalette();
-    type("project delivery");
-    const row = screen.getAllByRole("option").find((node) => node.textContent === "Project delivery");
+    type("ai delivery board");
+    const row = screen.getAllByRole("option").find((node) => node.textContent === "AI delivery board");
     const icon = row?.querySelector("svg")?.getAttribute("class") ?? "";
-    // The Boards panel and feature map draw Project delivery with Package,
+    // The Boards panel and feature map draw the AI delivery board with Bot,
     // not the Overview's LayoutDashboard.
-    expect(icon).toMatch(/icon-package/);
+    expect(icon).toMatch(/icon-bot/);
     expect(icon).not.toMatch(/layout-dashboard/);
   });
 
@@ -250,7 +250,7 @@ describe("palette Go to group", () => {
     expect(rows.some((row) => /^(平台管理|项目交付|交付效率|任务拆解|智能体协作|小队动态|任务时间线|代码活动|用量与成本)/.test(row))).toBe(true);
     expect(rows.length).toBeGreaterThan(1);
     // A row that matched on its own name stays ahead of place matches.
-    expect(rows[0]).toMatch(/^(AI 协同交付看板|硅基人看板|运维看板)/);
+    expect(rows[0]).toMatch(/^(硅基人协作看板|运维看板)/);
     type("基础设施");
     expect(groupRows("前往").some((row) => row.startsWith("中转站"))).toBe(true);
   });

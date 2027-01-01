@@ -17,9 +17,9 @@ import {
 } from "./board-views";
 
 describe("boardViewFromParam", () => {
-  it("defaults to project delivery", () => {
-    expect(boardViewFromParam(null)).toBe("delivery");
-    expect(boardViewFromParam("nonsense")).toBe("delivery");
+  it("defaults to the AI delivery board", () => {
+    expect(boardViewFromParam(null)).toBe("ai-delivery");
+    expect(boardViewFromParam("nonsense")).toBe("ai-delivery");
   });
 
   it("maps legacy views to task", () => {
@@ -33,15 +33,15 @@ describe("boardViewFromParam", () => {
     expect(boardViewFromParam("ops")).toBe("ops");
   });
 
-  it("accepts delivery and still falls back to delivery for anything else", () => {
+  it("accepts delivery and still falls back to the default board for anything else", () => {
     expect(boardViewFromParam("delivery")).toBe("delivery");
-    expect(boardViewFromParam("deliveries")).toBe("delivery");
-    expect(boardViewFromParam("")).toBe("delivery");
+    expect(boardViewFromParam("deliveries")).toBe("ai-delivery");
+    expect(boardViewFromParam("")).toBe("ai-delivery");
   });
 
   it("falls back to the default board for the retired workbench view", () => {
     expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery", "platform", "ai-delivery", "silicon"]);
-    expect(boardViewFromParam("workbench")).toBe("delivery");
+    expect(boardViewFromParam("workbench")).toBe("ai-delivery");
   });
 
   it("accepts the platform management view", () => {
@@ -51,8 +51,8 @@ describe("boardViewFromParam", () => {
 
   it("accepts the AI delivery view", () => {
     expect(boardViewFromParam("ai-delivery")).toBe("ai-delivery");
-    expect(boardViewSearch("ai-delivery")).toBe("?view=ai-delivery");
-    expect(aiDeliveryBoardSearch()).toBe("?view=ai-delivery");
+    expect(boardViewSearch("ai-delivery")).toBe("");
+    expect(aiDeliveryBoardSearch()).toBe("");
   });
 
   it("accepts the silicon view", () => {
@@ -74,12 +74,14 @@ describe("taskTabFromParam", () => {
 });
 
 describe("boardViewSearch", () => {
-  it("omits params for the default delivery board", () => {
-    expect(boardViewSearch("delivery")).toBe("");
-    expect(deliveryBoardSearch()).toBe("");
+  it("omits params for the default AI delivery board", () => {
+    expect(boardViewSearch("ai-delivery")).toBe("");
+    expect(aiDeliveryBoardSearch()).toBe("");
   });
 
   it("includes view when needed", () => {
+    expect(boardViewSearch("delivery")).toBe("?view=delivery");
+    expect(deliveryBoardSearch()).toBe("?view=delivery");
     expect(boardViewSearch("pipeline")).toBe("?view=pipeline");
     expect(pipelineBoardSearch()).toBe("?view=pipeline");
     expect(boardViewSearch("ops")).toBe("?view=ops");

@@ -1946,7 +1946,7 @@ Seams in upstream files:
 | `packages/views/locales/{en,zh-Hans,zh-Hant}/overview.json` | `nav_overview`: Workspace overview / 工作区总览 / 工作區總覽 | Low |
 | `packages/views/layout/app-rail.tsx` | removes the old `CompanyUsageRailEntry` mount | Low |
 | `packages/views/company-usage/company-usage-rail.tsx`, `index.ts` | old rail entry removed (file + its test deleted; export dropped) | Low |
-| `packages/views/package.json` | exports `./common/use-viewing-timezone`, `./boards/board-live-sync` and `./boards/board-accordion-section` for the custom board | Low |
+| `packages/views/package.json` | exports `./common/use-viewing-timezone`, `./boards/board-live-sync`, `./boards/board-accordion-section` and `./boards/board-views` (the AI delivery board redirects to the Project delivery board when access is refused) for the custom board | Low |
 | `packages/views/boards/board-live-sync.tsx` | optional `intervalMs` prop (default unchanged) so the platform board header runs the shared breathing light + hourglass on its own 3-minute cycle | Low, additive |
 | `packages/views/boards/board-accordion-section.tsx` | new shared board section accordion (Base UI `Collapsible`, height + opacity motion); the platform board and the task/ops boards use it so every section expands and collapses the same way (VTX-426) | Low, new shared component |
 | `apps/web/app/[workspaceSlug]/(dashboard)/boards/page.tsx` | thin route adapter: renders `BoardsPage` with `platformView={<PlatformBoardPage />}` | Low |
