@@ -14,7 +14,7 @@ description: 看板面板把所有看板以及 Code activity、伺服器分成�
 
 工作區擁有者、管理員和成員可以查看目前工作區的三個平台看板。只有平台管理員可以查看所有工作區。私人專案、智慧體和對話仍受原有權限限制。訪客無法開啟這三個看板。
 
-**Code activity**（`/repositories`）和**伺服器**（`/servers`）不再單獨佔一個側邊欄入口，改放在 **Engineering & ops** 分組裡，網址不變。**Usage & cost** 已移到 **Engineering & ops** 分組；**Workspace overview** 和 **My workbench** 已移除，進入**看板**預設開啟 **Project delivery**（`/boards`）。
+**Code activity**（`/repositories`）和**伺服器**（`/servers`）不再單獨佔一個側邊欄入口，改放在 **Engineering & ops** 分組裡，網址不變。**Usage & cost** 已移到 **Engineering & ops** 分組；**Workspace overview** 和 **My workbench** 已移除，進入**看板**預設開啟 **AI delivery board**（`/boards`）。
 
 **看板**頁面有四個檢視，看的是同一份工作區資料：
 
@@ -23,7 +23,7 @@ description: 看板面板把所有看板以及 Code activity、伺服器分成�
 - **Code activity**（原「流水線看板」）——已連結程式碼倉庫上的活動：提交、合併、變更等待審查的時長，以及未完成的合併請求。
 - **Ops board**——已接入伺服器的健康狀況：可達性、CPU／記憶體／磁碟峰值，以及需要處理的告警（伺服器在**設定 → Server connections**中接入）。
 
-每個檢視都有自己的網址，送出的連結開啟的就是同一個檢視：`/boards?view=delivery`。切換檢視只改 `view`，查詢字串其餘部分保留；`/boards` 不帶 `view` 時開啟 **Project delivery**。各看板自行重新整理——交付看板約每分鐘拉取一次——點頁首的同步資訊可立即重新整理。
+每個檢視都有自己的網址，送出的連結開啟的就是同一個檢視：`/boards?view=delivery`。切換檢視只改 `view`，查詢字串其餘部分保留；`/boards` 不帶 `view` 時開啟 **AI delivery board**。各看板自行重新整理——交付看板約每分鐘拉取一次——點頁首的同步資訊可立即重新整理。
 
 ## 專案交付
 

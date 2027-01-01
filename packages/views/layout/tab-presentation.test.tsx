@@ -554,7 +554,8 @@ describe("useTabPresentation — restored issue tabs", () => {
 
 describe("registry-named surfaces", () => {
   it.each([
-    ["/acme/boards", "Project delivery"],
+    ["/acme/boards", "AI delivery board"],
+    ["/acme/boards?view=delivery", "Project delivery"],
     ["/acme/boards?view=task", "Delivery efficiency"],
     ["/acme/boards?view=ops", "Ops board"],
     ["/acme/overview", "Overview"],

@@ -88,14 +88,14 @@ describe("BoardsPanel", () => {
         "Platform",
         [
           [N.platformAdmin, "/acme/boards?view=platform"],
-          [N.aiDelivery, "/acme/boards?view=ai-delivery"],
+          [N.aiDelivery, "/acme/boards"],
           [N.silicon, "/acme/boards?view=silicon"],
         ],
       ],
       [
         "Delivery",
         [
-          [N.delivery, "/acme/boards"],
+          [N.delivery, "/acme/boards?view=delivery"],
           [N.efficiency, "/acme/boards?view=task"],
           [N.missions, "/acme/overview?board=missions"],
         ],
@@ -113,12 +113,13 @@ describe("BoardsPanel", () => {
 
   it.each([
     ["/acme/overview", "board=missions", N.missions],
-    ["/acme/boards", "", N.delivery],
+    ["/acme/boards", "", N.aiDelivery],
     ["/acme/boards", "view=task", N.efficiency],
     ["/acme/boards", "view=squads", N.efficiency],
     ["/acme/boards", "view=pipeline", N.pipeline],
-    ["/acme/boards", "view=workbench", N.delivery],
+    ["/acme/boards", "view=workbench", N.aiDelivery],
     ["/acme/boards", "view=ai-delivery", N.aiDelivery],
+    ["/acme/boards", "view=delivery", N.delivery],
     ["/acme/repositories", "", N.pipeline],
     ["/acme/repositories/r-1/activity/a-1", "", N.pipeline],
     ["/acme/servers", "", N.ops],

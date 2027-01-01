@@ -54,7 +54,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
 } from "@multica/ui/components/ui/dropdown-menu";
-import { deliveryBoardSearch } from "../boards/board-views";
+import { aiDeliveryBoardSearch } from "../boards/board-views";
 import { useChatUnreadCount } from "../chat/use-chat-unread-count";
 import { useRowMenu } from "../common/point-menu";
 import { isDesktopShell } from "../platform/local-directory";
@@ -473,7 +473,7 @@ export function AppRail({
       fullLabel: t(($) => $.spaces.work),
     },
     boards: {
-      href: `${p.boards()}${deliveryBoardSearch()}`,
+      href: `${p.boards()}${aiDeliveryBoardSearch()}`,
       icon: routeIconForPath(p.boards()),
       label: t(($) => $.rail.boards),
       fullLabel: t(($) => $.spaces.boards),

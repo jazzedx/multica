@@ -4,8 +4,8 @@ export const BOARD_VIEWS = ["task", "pipeline", "ops", "delivery", "platform", "
 export type BoardView = (typeof BOARD_VIEWS)[number];
 
 export const BOARD_VIEW_PARAM = "view";
-/** Bare `/boards` opens the default board (Project delivery). */
-export const DEFAULT_BOARD_VIEW: BoardView = "delivery";
+/** Bare `/boards` opens the default board (AI delivery). */
+export const DEFAULT_BOARD_VIEW: BoardView = "ai-delivery";
 
 export const TASK_TABS = ["panel", "list", "stats"] as const;
 export type TaskTab = (typeof TASK_TABS)[number];

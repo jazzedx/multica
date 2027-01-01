@@ -17,6 +17,7 @@ import {
 } from "@multica/ui/components/ui/select";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { BoardLiveSync } from "@multica/views/boards/board-live-sync";
+import { deliveryBoardSearch } from "@multica/views/boards/board-views";
 import { useViewingTimezone } from "@multica/views/common/use-viewing-timezone";
 import { CollectionPageState } from "@multica/views/layout/collection-page";
 import { PageHeader } from "@multica/views/layout/page-header";
@@ -42,7 +43,7 @@ export function AiDeliveryBoardPage() {
 
   useEffect(() => {
     if (access.ready && !access.allowed) {
-      navigation.replace(paths.boards());
+      navigation.replace(`${paths.boards()}${deliveryBoardSearch()}`);
     }
   }, [access.ready, access.allowed, navigation, paths]);
 

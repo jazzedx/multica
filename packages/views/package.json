@@ -69,6 +69,7 @@
     "./boards/i18n": "./boards/i18n.ts",
     "./boards/board-live-sync": "./boards/board-live-sync.tsx",
     "./boards/board-accordion-section": "./boards/board-accordion-section.tsx",
+    "./boards/board-views": "./boards/board-views.ts",
     "./boards": "./boards/index.ts",
     "./explain": "./explain/index.ts",
     "./dashboard": "./dashboard/index.ts",
