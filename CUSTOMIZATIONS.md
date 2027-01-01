@@ -1998,7 +1998,7 @@ Seams in upstream files:
 | `server/internal/custom/platformusage/visibility.go` | 新增 `TotalsReader`，与统计事务的 `Totals` 口径一致 | Low. 纯追加。 |
 | `packages/core/company-usage/queries.ts` | 成员活动响应 schema 增加 `kpis`、`models_total`、`today_merged` | Low. 纯追加字段。 |
 | `packages/custom-overview/board-kpis.ts`、`ai-delivery-board/{queries.ts,kpi-row.tsx,kpi-row.css,icons.tsx}`、`silicon-board/silicon-board-model.ts` | 费用 KPI 补全抽为共用函数；KPI 组件改为七列共用样式，进度环样式放入 `kpi-row.css` 供三看板共用，成员数卡片位于智能体之后并以下方小字展示活跃数 | Low. 展示层重构，三看板共用。 |
-| `packages/custom-overview/platform-board/{platform-board-page.tsx,locales/*.json}` | 平台管理顶部 KPI 改用共用组件与服务端 `kpis`，移除原五项本地 KPI | Medium. 顶部 KPI 区替换。 |
+| `packages/custom-overview/platform-board/{platform-board-page.tsx,locales/*.json}` | 平台管理顶部 KPI 改用共用组件与服务端 `kpis`，移除原五项本地 KPI；周期为「今日」时隐藏趋势卡片 | Medium. 顶部 KPI 区替换。 |
 | `packages/custom-overview/{ai-delivery-board,silicon-board}/*.css` | 移除各看板独立的 KPI 网格样式，统一由 `kpi-row.css` 提供 | Low. 样式归并。 |
 
 ## 任务上下文一键导出（VTX-411）
