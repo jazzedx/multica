@@ -1,0 +1,17 @@
+{
+  "open_rate_table": "View reference rate table",
+  "title": "Reference rate table",
+  "description": "Cost estimates use the reference rates below. Usage a provider already priced keeps the provider-reported amount.",
+  "formula": "Estimate = input tokens × input rate + output tokens × output rate + cache-read tokens × cache-read rate + cache-write tokens × cache-write rate, per million tokens.",
+  "unit": "Unit: USD per million tokens",
+  "search_placeholder": "Search models",
+  "col_model": "Model",
+  "col_input": "Input",
+  "col_output": "Output",
+  "col_cache_read": "Cache read",
+  "col_cache_write": "Cache write",
+  "custom_badge": "Custom",
+  "custom_note": "Rows marked Custom use the local custom prices you set.",
+  "empty": "No matching models.",
+  "close": "Close"
+}

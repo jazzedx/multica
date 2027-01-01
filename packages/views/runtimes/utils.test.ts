@@ -14,11 +14,13 @@ import {
   estimateCost,
   estimateCostBreakdown,
   formatCredits,
+  formatEstimatedCostUsd,
   formatSpend,
   formatTokens,
   hasTokenFigure,
   isModelPriced,
   isSelfHealingRuntime,
+  listReferenceRates,
   sliceWindow,
   summarizeTaskUsage,
   summarizeTaskUsageAcross,
@@ -2421,5 +2423,27 @@ describe("credits usage", () => {
     expect(hasTokenFigure({ tokens: 0, credits: new Map([["qoder_cloud", 1]]) })).toBe(false);
     expect(hasTokenFigure({ tokens: 10, credits: new Map([["qoder_cloud", 1]]) })).toBe(true);
     expect(hasTokenFigure({ tokens: 0, credits: new Map() })).toBe(true);
+  });
+});
+
+describe("board cost formatting and reference rates", () => {
+  it("formats estimated costs the same way on every board", () => {
+    expect(formatEstimatedCostUsd(35_019)).toBe("$35,019");
+    expect(formatEstimatedCostUsd(12.5)).toBe("$12.50");
+    expect(formatEstimatedCostUsd(0)).toBe("$0.00");
+    expect(formatEstimatedCostUsd(0.004)).toBe("<$0.01");
+  });
+
+  it("lists the built-in reference rates sorted by model", () => {
+    const rows = listReferenceRates();
+    expect(rows.length).toBeGreaterThan(100);
+    expect(rows.find((row) => row.model === "claude-opus-5-5")).toMatchObject({
+      input: 4,
+      output: 20,
+      cacheRead: 0.2,
+      cacheWrite: 5,
+    });
+    const models = rows.map((row) => row.model);
+    expect(models).toEqual([...models].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
   });
 });

@@ -33,7 +33,7 @@
     "review": "排队等复核",
     "runs": "运行",
     "tokens": "token",
-    "cost": "折后价",
+    "cost": "成本费用",
     "failed": "失败 {{n}} 次",
     "today": "今日",
     "official": "官方价 {{cost}}"
@@ -97,5 +97,6 @@
   },
   "workspace_all": "全部工作区",
   "workspace_label": "工作区",
-  "period_label": "时间段"
+  "period_label": "时间段",
+  "cost_help": "按统一的参考费率表以美元估算。智能体 CLI 自报费用的占比极低，估算值几乎全部来自费率表，与服务商账单可能有差异。"
 }

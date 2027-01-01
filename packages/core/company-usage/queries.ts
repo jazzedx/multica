@@ -5,7 +5,8 @@ import { parseWithFallback } from "../api/schema";
 
 /** The periods the company usage page offers; the server refuses more than 90 days. */
 export const COMPANY_USAGE_PERIODS = [7, 30, 90] as const;
-export type CompanyUsagePeriod = (typeof COMPANY_USAGE_PERIODS)[number];
+/** 1 is today, offered by the platform management board. */
+export type CompanyUsagePeriod = (typeof COMPANY_USAGE_PERIODS)[number] | 1;
 
 export const COMPANY_USAGE_MEASURES = [
   "chats_started",

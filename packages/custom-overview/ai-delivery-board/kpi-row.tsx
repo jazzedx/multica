@@ -3,6 +3,7 @@
 import type { AiDeliveryKpi } from "./ai-delivery-board-model";
 import { KPI_ICONS } from "./icons";
 import { ProgressRing } from "./progress-ring";
+import { CostHelpTip } from "../reference-rates";
 
 function Sparkline({ label, values }: { label: string; values?: number[] }) {
   const series = values && values.length > 1 ? values : [0, 0, 0, 0, 0, 0, 0];
@@ -23,7 +24,7 @@ function Sparkline({ label, values }: { label: string; values?: number[] }) {
   );
 }
 
-function KpiCell({ kpi }: { kpi: AiDeliveryKpi }) {
+function KpiCell({ kpi, costHelp }: { kpi: AiDeliveryKpi; costHelp?: string }) {
   const Icon = KPI_ICONS[kpi.icon] ?? KPI_ICONS.agents!;
   const ring = kpi.ring;
   return (
@@ -36,6 +37,7 @@ function KpiCell({ kpi }: { kpi: AiDeliveryKpi }) {
         <span className="truncate" title={kpi.label}>
           {kpi.label}
         </span>
+        {kpi.key === "cost" && costHelp ? <CostHelpTip text={costHelp} /> : null}
         {kpi.hint ? <span className="truncate font-normal">· {kpi.hint}</span> : null}
       </dt>
       <dd className="m-0 flex items-baseline gap-1.5 text-display-sm font-medium tabular-nums">
@@ -65,14 +67,22 @@ function KpiCell({ kpi }: { kpi: AiDeliveryKpi }) {
   );
 }
 
-export function KpiRow({ kpis, ariaLabel }: { kpis: AiDeliveryKpi[]; ariaLabel: string }) {
+export function KpiRow({
+  kpis,
+  ariaLabel,
+  costHelp,
+}: {
+  kpis: AiDeliveryKpi[];
+  ariaLabel: string;
+  costHelp?: string;
+}) {
   return (
     <dl
       className="kpi-band grid overflow-hidden rounded-lg border border-border bg-card"
       aria-label={ariaLabel}
     >
       {kpis.map((kpi) => (
-        <KpiCell key={kpi.key} kpi={kpi} />
+        <KpiCell key={kpi.key} kpi={kpi} costHelp={costHelp} />
       ))}
     </dl>
   );

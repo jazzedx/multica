@@ -21,6 +21,7 @@
     "scope_mine": "My workspaces",
     "scope_workspace": "Workspace",
     "period_label": "Period",
+    "period_today": "Today",
     "period_7": "Last 7 days",
     "period_30": "Last 30 days",
     "period_90": "Last 90 days"

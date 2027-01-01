@@ -33,7 +33,7 @@
     "review": "Awaiting review",
     "runs": "Runs",
     "tokens": "tokens",
-    "cost": "Discounted",
+    "cost": "Cost",
     "failed": "{{n}} failed",
     "today": "today",
     "official": "List {{cost}}"
@@ -97,5 +97,6 @@
   },
   "workspace_all": "All workspaces",
   "workspace_label": "Workspace",
-  "period_label": "Period"
+  "period_label": "Period",
+  "cost_help": "Estimated from the shared reference rate table in USD. Agent CLIs rarely report cost themselves, so nearly all of this figure is a rate-table estimate and may differ from the provider's bill."
 }

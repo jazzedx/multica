@@ -18,7 +18,7 @@ export function AiDeliveryBoardView({ snapshot }: { snapshot: AiDeliverySnapshot
   const { pipeline } = snapshot;
   return (
     <div className="ai-delivery-board-view">
-      <KpiRow kpis={snapshot.kpis} ariaLabel={t(($) => $.kpi_aria)} />
+      <KpiRow kpis={snapshot.kpis} ariaLabel={t(($) => $.kpi_aria)} costHelp={t(($) => $.cost_help)} />
       <section className="board-shell">
         <StageNav nav={snapshot.stageNav} />
         <div className="board" ref={boardRef}>

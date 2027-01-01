@@ -13,6 +13,7 @@ import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
 import { BoardSelect } from "@multica/views/common/board-select";
 import { UsagePlot, formatUsageCost } from "./visual/usage-plot";
+import { CostHelpTip } from "../reference-rates";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { issueDetailOptions } from "@multica/core/issues/queries";
 import { AppLink } from "@multica/views/navigation";
@@ -159,7 +160,7 @@ function TokenTiles({
   avgSeconds: number | null;
 }) {
   const { t } = useT("overview");
-  const tiles: Array<{ label: string; value: string; detail?: string; tone?: "info" | "warning" | "success" }> = [
+  const tiles: Array<{ label: string; value: string; detail?: string; help?: string; tone?: "info" | "warning" | "success" }> = [
     { label: t(($) => $.usage_total_tokens), value: formatTokenCount(totals.tokens), tone: "info" },
     { label: t(($) => $.usage_input), value: formatTokenCount(totals.input) },
     { label: t(($) => $.usage_output), value: formatTokenCount(totals.output) },
@@ -183,6 +184,7 @@ function TokenTiles({
         partial: t(($) => $.usage_incomplete),
         unknown: t(($) => $.usage_no_price),
       }[cost.costCoverage],
+      help: t(($) => $.wl_cost_hint),
       tone: "warning",
     },
     { label: t(($) => $.usage_avg_latency), value: formatLatency(avgSeconds) },
@@ -199,7 +201,10 @@ function TokenTiles({
             !tile.tone && "bg-muted-foreground/40",
           )} />
           <CardHeader className="px-3 pb-0">
-            <span className="text-caption text-muted-foreground">{tile.label}</span>
+            <span className="flex items-center gap-1 text-caption text-muted-foreground">
+              {tile.label}
+              {tile.help ? <CostHelpTip text={tile.help} /> : null}
+            </span>
           </CardHeader>
           <CardContent className="px-3">
             <span className="block font-heading text-title-lg font-medium tabular-nums leading-none">{tile.value}</span>

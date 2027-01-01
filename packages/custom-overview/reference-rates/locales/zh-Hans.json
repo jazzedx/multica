@@ -1,0 +1,17 @@
+{
+  "open_rate_table": "查看参考费率表",
+  "title": "参考费率表",
+  "description": "费用估算按以下参考费率计算；服务商已上报费用的用量以实际上报金额为准。",
+  "formula": "估算金额 = 输入 Token × 输入费率 + 输出 Token × 输出费率 + 缓存读 Token × 缓存读费率 + 缓存写 Token × 缓存写费率（每百万 Token）。",
+  "unit": "单位：美元 / 百万 Token",
+  "search_placeholder": "搜索模型",
+  "col_model": "模型",
+  "col_input": "输入",
+  "col_output": "输出",
+  "col_cache_read": "缓存读",
+  "col_cache_write": "缓存写",
+  "custom_badge": "自定义",
+  "custom_note": "带「自定义」标记的模型使用你设置的本地自定义价格。",
+  "empty": "没有匹配的模型。",
+  "close": "关闭"
+}

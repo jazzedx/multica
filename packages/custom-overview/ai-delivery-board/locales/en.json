@@ -49,5 +49,6 @@
   "period_today": "Today",
   "period_7": "7 days",
   "period_30": "30 days",
-  "period_90": "90 days"
+  "period_90": "90 days",
+  "cost_help": "Estimated from the shared reference rate table in USD. Agent CLIs rarely report cost themselves, so nearly all of this figure is a rate-table estimate and may differ from the provider's bill."
 }

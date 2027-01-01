@@ -375,7 +375,7 @@ export function SiliconBoardView({
           </div>
         ) : null}
         <div className="silicon-kpi-wrap">
-          <KpiRow kpis={view.kpis} ariaLabel={t(($) => $.title)} />
+          <KpiRow kpis={view.kpis} ariaLabel={t(($) => $.title)} costHelp={t(($) => $.cost_help)} />
         </div>
 
         <Card size="sm" className="silicon-scene-card">

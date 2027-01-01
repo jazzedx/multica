@@ -118,6 +118,19 @@ export function formatUsd(n: number): string {
   return `$${n.toFixed(2)}`;
 }
 
+/**
+ * Estimated-cost USD for board KPIs: a sub-cent positive figure reads
+ * "<$0.01", $100 and above round to whole grouped dollars, and smaller
+ * amounts keep cents. Every board uses this one formatter so the same
+ * estimate reads the same in platform management, usage & cost, AI delivery
+ * and the silicon board.
+ */
+export function formatEstimatedCostUsd(n: number): string {
+  if (n > 0 && n < 0.01) return "<$0.01";
+  if (n >= 100) return `$${Math.round(n).toLocaleString("en-US")}`;
+  return `$${n.toFixed(2)}`;
+}
+
 export function formatCredits(n: number): string {
   if (n >= 1000) return formatTokens(n);
   if (n >= 100) return n.toFixed(0);
@@ -569,6 +582,26 @@ const MODEL_PRICING: Record<
   // unqualified. Price at the current Composer 2.5 Fast default.
   "cursor":                   { input: 3,    output: 15,   cacheRead: 0.5,    cacheWrite: 0 },
 };
+
+/** One built-in reference rate row, in USD per million tokens. */
+export interface ReferenceRateRow {
+  model: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/**
+ * Every built-in reference rate, sorted by model key. Used by the boards'
+ * reference-rate table so users can see the rates behind an estimated cost.
+ * Custom pricing for unmapped models is read separately from the store.
+ */
+export function listReferenceRates(): ReferenceRateRow[] {
+  return Object.entries(MODEL_PRICING)
+    .map(([model, rate]) => ({ model, ...rate }))
+    .sort((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : 0));
+}
 
 // Resolve a model string to its pricing tier. Exact match, with four
 // tolerances applied in order (plus Gemini effort/display-name normalization):
