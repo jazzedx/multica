@@ -489,6 +489,14 @@ it("keeps the toggled accordion header anchored when another section collapses",
   }
 });
 
+it("hides the trend card for the today period (VTX-601)", async () => {
+  answer(report({ days: 1, daily: [{ date: "2026-12-24", active_members: 100, chats_started: 10, messages_sent: 100, issues_created: 5, comments: 3, commits: 20 }] }));
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("kpi-band")).toBeTruthy());
+  expect(screen.queryByTestId("trend-card")).toBeNull();
+  expect(screen.queryByTestId("trend-chart")).toBeNull();
+});
+
 it("switches the trend between multi-line and single-line states from the legend", async () => {
   answer();
   render(page(<PlatformBoardPage />) as never);

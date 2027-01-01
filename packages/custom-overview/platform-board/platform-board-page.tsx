@@ -630,54 +630,56 @@ function PlatformBoardReport({
     <>
       <KpiRow kpis={kpis} ariaLabel={t(($) => $.kpi_aria)} costHelp={t(($) => $.kpi.cost_help)} />
 
-      <section className="rounded-lg border border-border bg-card" data-testid="trend-card">
-        <div className="px-4 pt-4">
-          <h2 className="text-body font-medium">{t(($) => $.trend.title)}</h2>
-          <p className="mt-0.5 text-caption text-muted-foreground" data-testid="trend-note">
-            {solo
-              ? t(($) => $.trend.note_solo, {
-                  label: t(($) => $.trend.dimensions[solo]),
-                  unit: t(($) => $.trend.units[solo]),
-                })
-              : t(($) => $.trend.note_multi)}
-          </p>
-        </div>
-        <div
-          className="flex flex-wrap gap-2 px-4 pt-2"
-          role="group"
-          aria-label={t(($) => $.trend.legend_label)}
-          data-testid="trend-legend"
-        >
-          {(["members", "created", "completed", "commits"] as const).map((key) => {
-            const on = solo === null || solo === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={on}
-                data-testid={`trend-legend-${key}`}
-                onClick={() => onSolo(solo === key ? null : key)}
-                className={cn(
-                  "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-                  on
-                    ? "border-border bg-surface-selected font-medium text-foreground"
-                    : "border-input text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn("size-2 rounded-full", !on && "opacity-35")}
-                  style={{ background: TREND_COLORS[key] }}
-                />
-                {t(($) => $.trend.dimensions[key])}
-              </button>
-            );
-          })}
-        </div>
-        <div className="px-3 pb-3 pt-1">
-          <TrendChart current={trend} previous={previousTrend} solo={solo} />
-        </div>
-      </section>
+      {data.days > 1 ? (
+        <section className="rounded-lg border border-border bg-card" data-testid="trend-card">
+          <div className="px-4 pt-4">
+            <h2 className="text-body font-medium">{t(($) => $.trend.title)}</h2>
+            <p className="mt-0.5 text-caption text-muted-foreground" data-testid="trend-note">
+              {solo
+                ? t(($) => $.trend.note_solo, {
+                    label: t(($) => $.trend.dimensions[solo]),
+                    unit: t(($) => $.trend.units[solo]),
+                  })
+                : t(($) => $.trend.note_multi)}
+            </p>
+          </div>
+          <div
+            className="flex flex-wrap gap-2 px-4 pt-2"
+            role="group"
+            aria-label={t(($) => $.trend.legend_label)}
+            data-testid="trend-legend"
+          >
+            {(["members", "created", "completed", "commits"] as const).map((key) => {
+              const on = solo === null || solo === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={on}
+                  data-testid={`trend-legend-${key}`}
+                  onClick={() => onSolo(solo === key ? null : key)}
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+                    on
+                      ? "border-border bg-surface-selected font-medium text-foreground"
+                      : "border-input text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn("size-2 rounded-full", !on && "opacity-35")}
+                    style={{ background: TREND_COLORS[key] }}
+                  />
+                  {t(($) => $.trend.dimensions[key])}
+                </button>
+              );
+            })}
+          </div>
+          <div className="px-3 pb-3 pt-1">
+            <TrendChart current={trend} previous={previousTrend} solo={solo} />
+          </div>
+        </section>
+      ) : null}
 
       <BoardAccordionSection
         testId="activity"
