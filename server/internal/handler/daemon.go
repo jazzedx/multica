@@ -4663,7 +4663,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			// describe what this run was handed.
 			if len(resp.FirstTurnIssue) > 0 {
 				if encoded, err := json.Marshal(buildIssueStateSnapshot(handed)); err == nil {
-					issueSnapshot = encoded
+					issueSnapshot = runrecovery.RefreshIssueSnapshot(issueSnapshot, encoded)
 				}
 			}
 		}

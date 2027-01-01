@@ -113,13 +113,32 @@ func GuardClaim(ctx context.Context, q *db.Queries, task db.AgentTaskQueue, a db
 		}
 		*drop = g.Rejected
 	}
+	return g.attach(snapshot)
+}
+
+func (g guard) attach(snapshot *[]byte) error {
 	var data map[string]json.RawMessage
-	if err = json.Unmarshal(*snapshot, &data); err != nil || data == nil {
+	if err := json.Unmarshal(*snapshot, &data); err != nil || data == nil {
 		return errors.New("missing issue snapshot")
 	}
 	data["resume_guard"], _ = json.Marshal(g)
-	*snapshot, err = json.Marshal(data)
-	return err
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	*snapshot = encoded
+	return nil
+}
+
+// RefreshIssueSnapshot updates the issue fields after a live description
+// flush. Keep the guard captured before the flush so a concurrent change
+// still fails the final claim check.
+func RefreshIssueSnapshot(current, refreshed []byte) []byte {
+	g := previous(current)
+	if g.Config == "" || g.attach(&refreshed) != nil {
+		return current
+	}
+	return refreshed
 }
 
 // Validate again at the final claim transaction and before launch. It is

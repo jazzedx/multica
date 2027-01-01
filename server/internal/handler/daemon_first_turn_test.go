@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/runevidence/runcheck"
 	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -618,4 +619,12 @@ func TestClaimFirstTurnIssueIgnoresPriorQuickCreateSession(t *testing.T) {
 	if len(resp.Task.FirstTurnIssue) == 0 {
 		t.Fatal("first_turn_issue omitted after prior quick_create task on the same agent")
 	}
+}
+
+func TestFirstTurnIssuePreservesSharedSession(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	withFirstTurnBudget(t, 30*time.Second)
+	runcheck.FirstTurnResume(t, dbfx, firstTurnClaimRequest, testHandler.ClaimTaskByRuntime)
 }
