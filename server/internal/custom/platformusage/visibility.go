@@ -205,6 +205,10 @@ type reader struct {
 
 func Reader(q db.DBTX) reader { return reader{DBTX: q} }
 
+// TotalsReader grants platform administrators aggregate counts, like Totals
+// does for a statistics transaction.
+func TotalsReader(q db.DBTX) reader { return reader{DBTX: q, totals: true} }
+
 // ModelTotalsReader keeps historical usage in platform-level provider/model sums.
 func ModelTotalsReader(q db.DBTX) reader { return reader{DBTX: q, totals: true} }
 

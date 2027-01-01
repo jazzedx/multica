@@ -619,7 +619,7 @@ func (h *Handler) readAiDeliveryAgentStatusCounts(ctx context.Context, issueIDs 
 	return total, working, idle, offline, rows.Err()
 }
 
-func (h *Handler) readAiDeliveryIssueCounts(ctx context.Context, today, until time.Time, issueIDs []pgtype.UUID) (aiDeliveryIssueCounts, error) {
+func (h *Handler) readAiDeliveryIssueCounts(ctx context.Context, today, until time.Time, issueIDs, workspaceIDs []pgtype.UUID) (aiDeliveryIssueCounts, error) {
 	var c aiDeliveryIssueCounts
 	err := platformusage.Reader(h.DB).QueryRow(ctx, `
 SELECT count(*)::bigint,
@@ -634,7 +634,8 @@ SELECT count(*)::bigint,
        count(*) FILTER (WHERE created_at >= $1 AND created_at < $2)::bigint,
        count(*) FILTER (WHERE status = 'done' AND status_changed_at >= $1 AND status_changed_at < $2)::bigint
 FROM issue
-WHERE ($3::uuid[] IS NULL OR id = ANY($3))`, today, until, issueIDs).Scan(
+WHERE ($3::uuid[] IS NULL OR id = ANY($3))
+  AND ($4::uuid[] IS NULL OR workspace_id = ANY($4))`, today, until, issueIDs, workspaceIDs).Scan(
 		&c.Total, &c.BacklogTodo, &c.ReqAnalysis, &c.Design, &c.Dev, &c.Blocked,
 		&c.Test, &c.Done, &c.Cancelled, &c.CreatedToday, &c.DoneToday,
 	)
@@ -1376,7 +1377,7 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
-	issues, err := h.readAiDeliveryIssueCounts(ctx, period.Start, now, filter.IssueIDs)
+	issues, err := h.readAiDeliveryIssueCounts(ctx, period.Start, now, filter.IssueIDs, filter.WorkspaceIDs)
 	if err != nil {
 		slog.Warn("ai delivery issues unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
@@ -1447,6 +1448,13 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load AI delivery board")
 		return
 	}
+	activeMembers := h.readBoardActiveMembers(ctx, workspaceIDs, tz, period.Start, now)
+	var members *int64
+	if people, peopleErr := h.readCompanyWorkspacePeople(ctx, workspaceIDs); peopleErr != nil {
+		slog.Warn("ai delivery members unavailable", append(logger.RequestAttrs(r), "error", peopleErr)...)
+	} else {
+		members = boardIntPtr(people)
+	}
 	events, err := h.readAiDeliveryEvents(ctx, loc, now, 5, filter.IssueIDs, period.Start)
 	if err != nil {
 		slog.Warn("ai delivery events unavailable", append(logger.RequestAttrs(r), "error", err)...)
@@ -1513,36 +1521,26 @@ func (h *Handler) GetAiDeliveryBoard(w http.ResponseWriter, r *http.Request) {
 	if denom := issues.Total - issues.Cancelled; denom > 0 {
 		progress = int(float64(issues.Done) / float64(denom) * 100)
 	}
-	todayValue, todayUnit := formatLineCount(todayLines)
-	totalValue, totalUnit := formatLineCount(totalLines)
-	ring := progress
 
-	kpis := []AiDeliveryKpi{
-		{
-			Key: "agents", Label: "智能体", Value: formatInt(agentTotal), Unit: "个", Icon: "agents", Tone: "blue",
-			Side: []AiDeliveryKpiSide{{Label: "运行中", Value: strconv.FormatInt(working, 10), Tone: "green"}, {Label: "空闲", Value: strconv.FormatInt(idle, 10)}},
-		},
-		{
-			Key: "today-output", Label: fmt.Sprintf("%s代码", period.Label), Value: todayValue, Unit: todayUnit, Icon: "code", Tone: "green",
-			Side: []AiDeliveryKpiSide{{Label: "提交", Value: fmt.Sprintf("%d 次", todayCommits)}, {Label: "完成", Value: fmt.Sprintf("%d 个", issues.DoneToday)}},
-		},
-		{
-			Key: "total-output", Label: "累计代码", Value: totalValue, Unit: totalUnit, Icon: "layers", Tone: "amber",
-			Side: []AiDeliveryKpiSide{{Label: "合并请求", Value: fmt.Sprintf("%d 个", totalMerged)}, {Label: "任务", Value: fmt.Sprintf("%d 个", issues.Total)}},
-		},
-		{
-			Key: "today-merge", Label: fmt.Sprintf("%s合入", period.Label), Value: formatInt(todayMerged), Unit: "个", Icon: "merge", Tone: "teal",
-			Side: []AiDeliveryKpiSide{{Label: period.SparkLabel, Tone: "spark"}}, Spark: spark,
-		},
-		{
-			Key: "cost", Label: "成本费用", Value: "—", Unit: "元", Icon: "cost", Tone: "red",
-			Side: []AiDeliveryKpiSide{{Label: period.Label, Value: "—"}, {Label: "单次合入", Value: "—"}},
-		},
-		{
-			Key: "progress", Label: "交付进度", Value: strconv.Itoa(progress), Unit: "%", Icon: "target", Tone: "purple", Ring: &ring,
-			Side: []AiDeliveryKpiSide{{Label: "已交付", Value: fmt.Sprintf("%d / %d 项", issues.Done, issues.Total-issues.Cancelled)}},
-		},
-	}
+	kpis := buildBoardKpis(boardKpiInputs{
+		PeriodLabel:    period.Label,
+		SparkLabel:     period.SparkLabel,
+		AgentTotal:     boardIntPtr(agentTotal),
+		Working:        boardIntPtr(working),
+		Idle:           boardIntPtr(idle),
+		PeriodLines:    boardIntPtr(todayLines),
+		PeriodCommits:  boardIntPtr(todayCommits),
+		TotalLines:     boardIntPtr(totalLines),
+		PeriodMerged:   boardIntPtr(todayMerged),
+		TotalMerged:    boardIntPtr(totalMerged),
+		Spark:          spark,
+		IssueTotal:     boardIntPtr(issues.Total),
+		IssueDone:      boardIntPtr(issues.Done),
+		IssueCancelled: boardIntPtr(issues.Cancelled),
+		IssueDoneToday: boardIntPtr(issues.DoneToday),
+		ActiveMembers:  activeMembers,
+		Members:        members,
+	})
 
 	stageNav := AiDeliveryStageNav{
 		Title:  "AI 协同交付看板",

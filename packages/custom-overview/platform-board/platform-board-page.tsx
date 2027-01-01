@@ -3,17 +3,12 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Bot,
   Building2,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   CircleHelp,
-  Coins,
   Layers,
   Shield,
-  TriangleAlert,
-  Users,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
@@ -57,11 +52,9 @@ import {
   RANK_LIMIT,
   SECTION_LIMIT,
   activePercent,
-  attentionSummary,
   buildPreviousTrend,
   buildTrend,
   cacheHitRatePercent,
-  changeOf,
   codeLinesText,
   codeRowState,
   completionRate,
@@ -82,7 +75,6 @@ import {
   projectUsageRows,
   projectProgress,
   projectSummary,
-  rateChangeOf,
   runSuccessRate,
   shortDate,
   sortCodeWorkspaceRows,
@@ -94,7 +86,6 @@ import {
   totalModelCost,
   totalModelTokens,
   usageDailyRows,
-  usdFromTicks,
   ownerDisplayName,
   workspaceCompany,
   workspaceMatchesCompany,
@@ -118,6 +109,8 @@ import {
 import { platformBoardOptions } from "./queries";
 import { usePlatformBoardAccess } from "./use-platform-board-access";
 import { CostHelpTip } from "../reference-rates";
+import { KpiRow } from "../ai-delivery-board/kpi-row";
+import { enrichBoardCostKpi } from "../board-kpis";
 
 type SectionId = "activity" | "members" | "agents" | "tasks" | "projects" | "models" | "code";
 type AggregateKey = "tasks" | "models" | "members";
@@ -619,119 +612,23 @@ function PlatformBoardReport({
   const { t } = usePlatformBoardT();
   const trend = useMemo(() => buildTrend(data), [data]);
   const previousTrend = useMemo(() => buildPreviousTrend(data), [data]);
-  const comparison = data.comparison;
   const summary = useMemo(() => projectSummary(data.project_rows), [data.project_rows]);
 
   const formatNumber = (value: number | null | undefined): string =>
     value === null || value === undefined ? t(($) => $.unavailable) : value.toLocaleString(locale);
 
-  const formatDelta = (delta: number | null, format: (value: number) => string): string => {
-    if (delta === null) return t(($) => $.no_rate);
-    if (delta === 0) return format(0);
-    const sign = delta > 0 ? "+" : "−";
-    return `${sign}${format(Math.abs(delta))}`;
-  };
-
-  const activeMembers = data.totals.active_members;
   const rate = completionRate(data.tasks);
   const success = runSuccessRate(data.agents);
   const cost = totalModelCost(data.models);
-  const unitCost = costPerMillionNonCache(cost, data.models === null ? null : tokenComposition(data.models));
-  const previousCost = usdFromTicks(comparison?.cost_usd_ticks);
   const blocked = data.tasks.blocked;
-  const attention = attentionSummary({
-    blocked,
-    runsFailed: data.agents.runs_failed,
-    atRisk: summary.atRisk,
-    previousBlocked: comparison?.blocked_tasks,
-    previousRunsFailed:
-      comparison && comparison.runs !== null && comparison.runs_succeeded !== null
-        ? comparison.runs - comparison.runs_succeeded
-        : null,
-  });
-  const previousRate = comparison
-    ? completionRate({ created: comparison.tasks_created, done: comparison.tasks_completed })
-    : null;
-  const previousSuccess = comparison
-    ? runSuccessRate({ runs_succeeded: comparison.runs_succeeded, runs_failed: comparison.runs === null || comparison.runs_succeeded === null ? null : comparison.runs - comparison.runs_succeeded })
-    : null;
+  const kpis = useMemo(
+    () => enrichBoardCostKpi(data.kpis, data.models, data.models_total, data.today_merged),
+    [data.kpis, data.models, data.models_total, data.today_merged],
+  );
 
   return (
     <>
-      <dl
-        className="grid grid-cols-1 overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-2 xl:grid-cols-5"
-        data-testid="kpi-band"
-      >
-        <KpiCell
-          icon={<Users aria-hidden="true" className="size-3.5" />}
-          label={t(($) => $.kpi.active_members)}
-          value={formatNumber(activeMembers)}
-          detail={t(($) => $.kpi.of_members, { n: data.totals.members.toLocaleString(locale) })}
-          sub={t(($) => $.kpi.vs_previous, {
-            delta: formatDelta(changeOf(activeMembers, comparison?.active_members), (v) => v.toLocaleString(locale)),
-          })}
-          testId="kpi-active-members"
-        />
-        <KpiCell
-          icon={<CheckCircle2 aria-hidden="true" className="size-3.5" />}
-          label={t(($) => $.kpi.completion_rate)}
-          value={rate === null ? t(($) => $.unavailable) : `${Math.round(rate * 100)}`}
-          detail={rate === null ? "" : "%"}
-          sub={t(($) => $.kpi.created_and_done, {
-            created: formatNumber(data.tasks.created),
-            done: formatNumber(data.tasks.done),
-          })}
-          extra={t(($) => $.kpi.vs_previous, {
-            delta: formatDelta(rateChangeOf(rate, previousRate), (v) => `${Math.round(v)}%`),
-          })}
-          testId="kpi-completion-rate"
-        />
-        <KpiCell
-          icon={<Bot aria-hidden="true" className="size-3.5" />}
-          label={t(($) => $.kpi.run_success_rate)}
-          value={success === null ? t(($) => $.unavailable) : `${Math.round(success * 100)}`}
-          detail={success === null ? "" : "%"}
-          sub={t(($) => $.kpi.runs_count, { n: formatNumber(data.agents.runs) })}
-          extra={t(($) => $.kpi.vs_previous, {
-            delta: formatDelta(rateChangeOf(success, previousSuccess), (v) => `${Math.round(v)}%`),
-          })}
-          testId="kpi-run-success-rate"
-        />
-        <KpiCell
-          icon={<Coins aria-hidden="true" className="size-3.5" />}
-          label={t(($) => $.kpi.cost)}
-          help={t(($) => $.kpi.cost_help)}
-          rateHelp
-          value={cost === null ? t(($) => $.unavailable) : formatUsdGrouped(cost)}
-          sub={
-            unitCost === null
-              ? t(($) => $.no_rate)
-              : t(($) => $.kpi.cost_per_million, { cost: formatUsdGrouped(unitCost) })
-          }
-          extra={t(($) => $.kpi.vs_previous, {
-            delta: formatDelta(
-              changeOf(cost, previousCost),
-              (v) => formatUsdGrouped(v),
-            ),
-          })}
-          testId="kpi-cost"
-        />
-        <KpiCell
-          icon={<TriangleAlert aria-hidden="true" className="size-3.5" />}
-          label={t(($) => $.kpi.attention)}
-          value={formatNumber(attention.value)}
-          detail={t(($) => $.kpi.attention_source[attention.source])}
-          sub={t(($) => $.kpi.attention_detail, {
-            failed: formatNumber(data.agents.runs_failed),
-            risk: summary.atRisk.toLocaleString(locale),
-          })}
-          extra={t(($) => $.kpi.vs_previous, {
-            delta: formatDelta(changeOf(attention.value, attention.previous), (v) => v.toLocaleString(locale)),
-          })}
-          warn={(blocked ?? 0) > 0}
-          testId="kpi-attention"
-        />
-      </dl>
+      <KpiRow kpis={kpis} ariaLabel={t(($) => $.kpi_aria)} costHelp={t(($) => $.kpi.cost_help)} />
 
       <section className="rounded-lg border border-border bg-card" data-testid="trend-card">
         <div className="px-4 pt-4">
@@ -936,51 +833,6 @@ function PlatformBoardReport({
       </BoardAccordionSection>
 
     </>
-  );
-}
-
-function KpiCell({
-  icon,
-  label,
-  help,
-  rateHelp = false,
-  value,
-  detail,
-  sub,
-  extra,
-  warn = false,
-  testId,
-}: {
-  icon: ReactNode;
-  label: string;
-  help?: string;
-  rateHelp?: boolean;
-  value: string;
-  detail?: string;
-  sub?: string;
-  extra?: string;
-  warn?: boolean;
-  testId: string;
-}) {
-  return (
-    <div className="flex flex-col gap-1.5 border-border p-3 first:border-l-0 xl:border-l" data-testid={testId}>
-      <dt className="flex items-center gap-1.5 text-caption font-medium text-muted-foreground">
-        {icon}
-        {label}
-        {help ? rateHelp ? <CostHelpTip text={help} /> : <HelpTip text={help} /> : null}
-      </dt>
-      <dd
-        className={cn(
-          "m-0 flex items-baseline gap-1.5 text-display-sm font-medium tabular-nums",
-          warn && "text-warning",
-        )}
-      >
-        <span>{value}</span>
-        {detail ? <span className="text-caption font-normal text-muted-foreground">{detail}</span> : null}
-      </dd>
-      {sub ? <span className="text-caption text-muted-foreground">{sub}</span> : null}
-      {extra ? <span className="text-caption text-muted-foreground">{extra}</span> : null}
-    </div>
   );
 }
 

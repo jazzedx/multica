@@ -37,6 +37,7 @@
     "hustcad": "天喻",
     "other": "其他"
   },
+  "kpi_aria": "核心指标",
   "kpi": {
     "active_members": "活跃成员",
     "of_members": "/ {{n}} 人",

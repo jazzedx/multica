@@ -151,6 +151,32 @@ export const CompanyWorkspaceMemberModelSchema = CompanyModelUsageSchema.extend(
   user_name: z.string().catch(""),
 }).loose();
 
+const BoardKpiSideSchema = z
+  .object({
+    label: z.string().catch(""),
+    value: z.string().optional(),
+    tone: z.enum(["green", "spark"]).optional(),
+  })
+  .loose();
+
+/** One cell of the shared KPI band of the platform, AI delivery and silicon boards. */
+export const BoardKpiSchema = z
+  .object({
+    key: z.string().catch(""),
+    label: z.string().catch(""),
+    hint: z.string().optional(),
+    value: z.string().catch(""),
+    unit: z.string().optional(),
+    icon: z.string().catch(""),
+    tone: z.enum(["green", "amber", "blue", "red", "cyan", "teal", "purple"]).catch("blue"),
+    side: z.array(BoardKpiSideSchema).catch([]),
+    ring: z.number().nullable().optional(),
+    spark: z.array(z.number()).optional(),
+  })
+  .loose();
+
+export type BoardKpi = z.infer<typeof BoardKpiSchema>;
+
 const CompanyWorkspaceMemberStatSchema = z
   .object({
     user_id: z.string().catch(""),
@@ -345,6 +371,9 @@ export const CompanyMemberActivitySchema = z
     code: CompanyCodeSchema,
     comparison: CompanyComparisonSchema.nullable().catch(null),
     project_rows: z.array(CompanyProjectRowSchema).catch([]),
+    kpis: z.array(BoardKpiSchema).catch([]),
+    models_total: z.array(CompanyModelUsageSchema).nullable().catch(null),
+    today_merged: z.number().catch(0),
   })
   .loose();
 

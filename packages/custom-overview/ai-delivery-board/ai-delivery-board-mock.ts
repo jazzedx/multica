@@ -74,6 +74,15 @@ export const AI_DELIVERY_MOCK = {
       ring: 68,
       side: [{ label: "已交付", value: "30 / 44 项" }],
     },
+    {
+      key: "active-members",
+      label: "活跃成员",
+      value: "42",
+      unit: "人",
+      icon: "users",
+      tone: "cyan",
+      side: [{ label: "成员总数", value: "198" }],
+    },
   ],
 
   stageNav: {

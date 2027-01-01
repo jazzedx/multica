@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -771,7 +770,7 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	for _, model := range modelsToday {
 		tokensToday += model.InputTokens + model.OutputTokens + model.CacheReadTokens + model.CacheWriteTokens
 	}
-	aiIssues, err := h.readAiDeliveryIssueCounts(ctx, since, now, issueIDs)
+	aiIssues, err := h.readAiDeliveryIssueCounts(ctx, since, now, issueIDs, workspaceIDs)
 	if err != nil {
 		slog.Warn("silicon board kpi issues unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load silicon board")
@@ -805,39 +804,32 @@ func (h *Handler) GetSiliconBoard(w http.ResponseWriter, r *http.Request) {
 	case 90:
 		periodLabel, sparkLabel = "90天", "近 90 日趋势"
 	}
-	progress := 0
-	if denom := aiIssues.Total - aiIssues.Cancelled; denom > 0 {
-		progress = int(float64(aiIssues.Done) / float64(denom) * 100)
+	activeMembers := h.readBoardActiveMembers(ctx, codeWorkspaceIDs, tz, since, now)
+	var members *int64
+	if people, peopleErr := h.readCompanyWorkspacePeople(ctx, codeWorkspaceIDs); peopleErr != nil {
+		slog.Warn("silicon board members unavailable", append(logger.RequestAttrs(r), "error", peopleErr)...)
+	} else {
+		members = boardIntPtr(people)
 	}
-	todayValue, todayUnit := formatLineCount(todayLines)
-	totalValue, totalUnit := formatLineCount(totalLines)
-	ring := progress
-	kpis := []AiDeliveryKpi{
-		{
-			Key: "agents", Label: "智能体", Value: formatInt(totalAgents), Unit: "个", Icon: "agents", Tone: "blue",
-			Side: []AiDeliveryKpiSide{{Label: "运行中", Value: strconv.FormatInt(workingAgents, 10), Tone: "green"}, {Label: "空闲", Value: strconv.FormatInt(idleAgents, 10)}},
-		},
-		{
-			Key: "today-output", Label: fmt.Sprintf("%s代码", periodLabel), Value: todayValue, Unit: todayUnit, Icon: "code", Tone: "green",
-			Side: []AiDeliveryKpiSide{{Label: "提交", Value: fmt.Sprintf("%d 次", todayCommits)}, {Label: "完成", Value: fmt.Sprintf("%d 个", aiIssues.DoneToday)}},
-		},
-		{
-			Key: "total-output", Label: "累计代码", Value: totalValue, Unit: totalUnit, Icon: "layers", Tone: "amber",
-			Side: []AiDeliveryKpiSide{{Label: "合并请求", Value: fmt.Sprintf("%d 个", totalMerged)}, {Label: "任务", Value: fmt.Sprintf("%d 个", aiIssues.Total)}},
-		},
-		{
-			Key: "today-merge", Label: fmt.Sprintf("%s合入", periodLabel), Value: formatInt(todayMerged), Unit: "个", Icon: "merge", Tone: "teal",
-			Side: []AiDeliveryKpiSide{{Label: sparkLabel, Tone: "spark"}}, Spark: spark,
-		},
-		{
-			Key: "cost", Label: "成本费用", Value: "—", Unit: "元", Icon: "cost", Tone: "red",
-			Side: []AiDeliveryKpiSide{{Label: periodLabel, Value: "—"}, {Label: "单次合入", Value: "—"}},
-		},
-		{
-			Key: "progress", Label: "交付进度", Value: strconv.Itoa(progress), Unit: "%", Icon: "target", Tone: "purple", Ring: &ring,
-			Side: []AiDeliveryKpiSide{{Label: "已交付", Value: fmt.Sprintf("%d / %d 项", aiIssues.Done, aiIssues.Total-aiIssues.Cancelled)}},
-		},
-	}
+	kpis := buildBoardKpis(boardKpiInputs{
+		PeriodLabel:    periodLabel,
+		SparkLabel:     sparkLabel,
+		AgentTotal:     boardIntPtr(totalAgents),
+		Working:        boardIntPtr(workingAgents),
+		Idle:           boardIntPtr(idleAgents),
+		PeriodLines:    boardIntPtr(todayLines),
+		PeriodCommits:  boardIntPtr(todayCommits),
+		TotalLines:     boardIntPtr(totalLines),
+		PeriodMerged:   boardIntPtr(todayMerged),
+		TotalMerged:    boardIntPtr(totalMerged),
+		Spark:          spark,
+		IssueTotal:     boardIntPtr(aiIssues.Total),
+		IssueDone:      boardIntPtr(aiIssues.Done),
+		IssueCancelled: boardIntPtr(aiIssues.Cancelled),
+		IssueDoneToday: boardIntPtr(aiIssues.DoneToday),
+		ActiveMembers:  activeMembers,
+		Members:        members,
+	})
 	_ = aiTasks
 
 	agentByID := make(map[string]siliconAgentRow, len(pool))

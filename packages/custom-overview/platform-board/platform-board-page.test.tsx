@@ -174,6 +174,76 @@ function workspace(index: number, overrides: Record<string, unknown> = {}) {
   };
 }
 
+function boardKpis() {
+  return [
+    {
+      key: "agents",
+      label: "智能体",
+      value: "24",
+      unit: "个",
+      icon: "agents",
+      tone: "blue",
+      side: [{ label: "运行中", value: "5", tone: "green" }, { label: "空闲", value: "19" }],
+    },
+    {
+      key: "today-output",
+      label: "30天代码",
+      value: "1.50",
+      unit: "万行",
+      icon: "code",
+      tone: "green",
+      side: [{ label: "提交", value: "240 次" }, { label: "完成", value: "72 个" }],
+    },
+    {
+      key: "total-output",
+      label: "累计代码",
+      value: "2.00",
+      unit: "万行",
+      icon: "layers",
+      tone: "amber",
+      side: [{ label: "合并请求", value: "12 个" }, { label: "任务", value: "90 个" }],
+    },
+    {
+      key: "today-merge",
+      label: "30天合入",
+      value: "12",
+      unit: "个",
+      icon: "merge",
+      tone: "teal",
+      side: [{ label: "近 30 日趋势", tone: "spark" }],
+      spark: [1, 2, 3, 4, 5, 6, 7],
+    },
+    {
+      key: "cost",
+      label: "成本费用",
+      value: "—",
+      unit: "元",
+      icon: "cost",
+      tone: "red",
+      side: [{ label: "30天", value: "—" }, { label: "单次合入", value: "—" }],
+    },
+    {
+      key: "progress",
+      label: "交付进度",
+      value: "80",
+      unit: "%",
+      icon: "target",
+      tone: "purple",
+      ring: 80,
+      side: [{ label: "已交付", value: "72 / 90 项" }],
+    },
+    {
+      key: "active-members",
+      label: "活跃成员",
+      value: "150",
+      unit: "人",
+      icon: "users",
+      tone: "cyan",
+      side: [{ label: "成员总数", value: "198" }],
+    },
+  ];
+}
+
 function report(overrides: Record<string, unknown> = {}) {
   const workspaces = Array.from({ length: 12 }, (_, i) => workspace(i + 1));
   return {
@@ -261,6 +331,9 @@ function report(overrides: Record<string, unknown> = {}) {
       { workspace_id: "ws-5", workspace_name: "Workspace 05", project_id: "p5", project_name: "Next project", owner_name: "Dan", status: "in_progress", due_date: "2027-01-10", issues_total: 8, issues_done: 1, risk: "none" },
       { workspace_id: "ws-6", workspace_name: "Workspace 06", project_id: "p6", project_name: "Other project", owner_name: "Eve", status: "in_progress", due_date: "2027-02-01", issues_total: 3, issues_done: 0, risk: "none" },
     ],
+    kpis: boardKpis(),
+    models_total: [model("claude-opus-5-5", 20_000)],
+    today_merged: 12,
     ...overrides,
   };
 }
@@ -308,8 +381,9 @@ it("renders the KPI band, trend and activity ranking", async () => {
   await waitFor(() => expect(screen.getByTestId("kpi-band")).toBeTruthy());
   expect(screen.getByTestId("trend-chart")).toBeTruthy();
   expect(screen.getByTestId("activity-ranking")).toBeTruthy();
+  expect(document.querySelectorAll("[data-kpi]")).toHaveLength(7);
   expect(screen.getByTestId("kpi-active-members").textContent).toContain("150");
-  expect(screen.getByTestId("kpi-attention").textContent).toContain("15");
+  expect(screen.getByTestId("kpi-progress").textContent).toContain("80");
   const rows = within(screen.getByTestId("activity-ranking")).getAllByRole("listitem");
   expect(rows).toHaveLength(10);
   expect(screen.getByTestId("rank-rest")).toBeTruthy();
@@ -738,11 +812,22 @@ it("shows the code accordion with agent commit share rows", async () => {
 });
 
 it("shows unavailable instead of zero when a measure could not be read", async () => {
-  answer(report({ models: null, agents: { total: null, runs: null, runs_succeeded: null, runs_failed: null, runs_cancelled: null, daily: [] } }));
+  answer(
+    report({
+      models: null,
+      models_total: null,
+      kpis: boardKpis().map((kpi) =>
+        kpi.key === "agents"
+          ? { ...kpi, value: "—", side: [{ label: "运行中", value: "—" }, { label: "空闲", value: "—" }] }
+          : kpi,
+      ),
+      agents: { total: null, runs: null, runs_succeeded: null, runs_failed: null, runs_cancelled: null, daily: [] },
+    }),
+  );
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("kpi-band")).toBeTruthy());
-  expect(screen.getByTestId("kpi-cost").textContent).toContain("unavailable");
-  expect(screen.getByTestId("kpi-run-success-rate").textContent).toContain("unavailable");
+  expect(screen.getByTestId("kpi-cost").textContent).toContain("—");
+  expect(screen.getByTestId("kpi-agents").textContent).toContain("—");
 });
 
 it("shows the empty state when no workspace matches", async () => {
@@ -1185,11 +1270,11 @@ it("shows the estimated cost as the page-level headline with unit cost as the su
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("kpi-cost")).toBeTruthy());
   const cell = screen.getByTestId("kpi-cost");
-  expect(cell.textContent).toContain("kpi.cost");
-  expect(cell.textContent).not.toContain("kpi.cost_coverage");
+  expect(cell.textContent).toContain("成本费用");
   const headline = cell.querySelector("dd")?.textContent ?? "";
   expect(headline).toMatch(/^\$[0-9.,]+/);
-  expect(cell.textContent).toContain("kpi.cost_per_million");
+  expect(cell.textContent).toContain("累计费用");
+  expect(cell.textContent).toContain("单次合入");
 });
 
 it("opens the reference rate table from the estimated cost help bubble", async () => {
@@ -1257,60 +1342,25 @@ it("orders the seven sections from activity to members (VTX-482)", async () => {
   expect(order).toEqual(["activity", "agents", "tasks", "projects", "models", "code", "members"]);
 });
 
-it("shows the largest attention value without warning color when nothing is blocked (VTX-482)", async () => {
-  answer(
-    report({
-      tasks: {
-        created: 90,
-        done: 72,
-        closed: 6,
-        completed: 72,
-        blocked: 0,
-        daily: days.map((date, i) => ({ date, created: 5 + i, completed: 4 + i })),
-      },
-      agents: {
-        total: 24,
-        runs: 2000,
-        runs_succeeded: 437,
-        runs_failed: 1563,
-        runs_cancelled: 5,
-        daily: [],
-      },
-    }),
-  );
+it("renders the shared seven-cell KPI band from the server (VTX-601)", async () => {
+  answer();
   render(page(<PlatformBoardPage />) as never);
-  await waitFor(() => expect(screen.getByTestId("kpi-attention")).toBeTruthy());
-  const cell = screen.getByTestId("kpi-attention");
-  expect(cell.querySelector("dd")?.textContent).toContain("1,563");
-  expect(cell.querySelector("dd")?.className).not.toContain("text-warning");
-});
-
-it("warns on the attention value when blocked tasks exist (VTX-482)", async () => {
-  answer(
-    report({
-      tasks: {
-        created: 90,
-        done: 72,
-        closed: 6,
-        completed: 72,
-        blocked: 5,
-        daily: days.map((date, i) => ({ date, created: 5 + i, completed: 4 + i })),
-      },
-      agents: {
-        total: 24,
-        runs: 200,
-        runs_succeeded: 196,
-        runs_failed: 4,
-        runs_cancelled: 0,
-        daily: [],
-      },
-    }),
-  );
-  render(page(<PlatformBoardPage />) as never);
-  await waitFor(() => expect(screen.getByTestId("kpi-attention")).toBeTruthy());
-  const cell = screen.getByTestId("kpi-attention");
-  expect(cell.querySelector("dd")?.textContent).toContain("5");
-  expect(cell.querySelector("dd")?.className).toContain("text-warning");
+  await waitFor(() => expect(screen.getByTestId("kpi-band")).toBeTruthy());
+  const keys = Array.from(document.querySelectorAll("[data-kpi]")).map((node) => node.getAttribute("data-kpi"));
+  expect(keys).toEqual([
+    "agents",
+    "today-output",
+    "total-output",
+    "today-merge",
+    "cost",
+    "progress",
+    "active-members",
+  ]);
+  const active = screen.getByTestId("kpi-active-members");
+  expect(active.textContent).toContain("活跃成员");
+  expect(active.textContent).toContain("150");
+  expect(active.textContent).toContain("成员总数");
+  expect(active.textContent).toContain("198");
 });
 
 it("expands and collapses the remaining workspaces in tasks, models and members (VTX-482)", async () => {

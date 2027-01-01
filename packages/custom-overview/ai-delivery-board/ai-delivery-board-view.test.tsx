@@ -39,7 +39,8 @@ afterEach(cleanup);
 
 it("renders the KPI band, stage nav, three columns, closure rule and event stream", () => {
   render(<AiDeliveryBoardView snapshot={AI_DELIVERY_MOCK} />);
-  expect(document.querySelectorAll("[data-kpi]")).toHaveLength(6);
+  expect(document.querySelectorAll("[data-kpi]")).toHaveLength(7);
+  expect(screen.getByTestId("kpi-active-members").textContent).toContain("42");
   expect(screen.getByText("开发与修复")).toBeTruthy();
   expect(screen.getAllByText("调度中心").length).toBeGreaterThan(0);
   expect(screen.getByText("门禁检查")).toBeTruthy();
